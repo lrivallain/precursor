@@ -1,4 +1,4 @@
-.PHONY: help hooks sync dev backend frontend docs build wheel check lockcheck ratchet ratchet-update api-types test migration migrate
+.PHONY: help hooks sync dev backend frontend docs build wheel check lockcheck ratchet ratchet-update api-types icons test migration migrate
 
 # Lockfiles are resolved by CI, never locally: a corporate package mirror
 # rewrites artifact URLs and weakens their integrity metadata. UV_FROZEN keeps
@@ -79,6 +79,10 @@ ratchet-update:  ## Record improved complexity/size/duplication numbers
 # Frontend API types come from the backend's Pydantic schemas (OpenAPI).
 api-types:  ## Regenerate frontend/src/lib/generated/apiTypes.ts
 	uv run python scripts/gen_api_types.py
+
+# The PNG/ICO icons are drawn from logo.svg and icons/icon.svg (needs Chrome or Edge).
+icons:  ## Re-render frontend/public icons from their SVG sources
+	python3 scripts/render_icons.py
 
 changelog:  ## Fold changelog.d/ fragments into CHANGELOG.md [Unreleased]
 	python3 scripts/changelog_fragments.py assemble
