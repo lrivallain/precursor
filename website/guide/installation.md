@@ -77,7 +77,8 @@ install: its runtime is a one-click download in **Settings → Agents**. Other
 | Work on Precursor | a source checkout; see the [contribution guide](/contributing/) (needs Node.js) |
 
 **As a browser app (PWA).** Chromium browsers offer *Install Precursor…* (address
-bar or browser menu) for a standalone window. It has no offline cache: it only
+bar or browser menu) for a standalone window, with the blue Precursor icon and a
+title bar that follows the light or dark theme. It has no offline cache: it only
 works while the local instance is running.
 
 ## Platform notes

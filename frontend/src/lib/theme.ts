@@ -8,10 +8,26 @@ function systemPrefersDark(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
+// The page background (--bg) per theme; an installed app paints its title bar
+// with it, so it follows the theme chosen in Precursor, not only the OS one.
+export const THEME_COLORS = { light: "#ffffff", dark: "#0b0d10" } as const;
+
+type ThemeColorMeta = { content: string; removeAttribute(name: string): void };
+
+/** Point every theme-color meta at the active theme's colour, dropping the
+ * per-scheme `media` that index.html uses until the app has loaded. */
+export function syncThemeColor(metas: Iterable<ThemeColorMeta>, dark: boolean): void {
+  for (const meta of metas) {
+    meta.removeAttribute("media");
+    meta.content = dark ? THEME_COLORS.dark : THEME_COLORS.light;
+  }
+}
+
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   const dark = theme === "dark" || (theme === "system" && systemPrefersDark());
   root.classList.toggle("dark", dark);
+  syncThemeColor(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'), dark);
 }
 
 export function applyInitialTheme(): void {
