@@ -144,8 +144,9 @@ Conventions that keep this reusable:
   "active" (`useIsActiveTab()`, the registry's active workspace, the address
   bar); a tab on screen in another pane is "visible" (`useIsVisibleTab()`,
   `workspaceRegistry.visible()`), so it polls and reads but takes no keys.
-  The one sidebar is the focused workspace's, portaled into the window's
-  sidebar slot (`SidebarSlotContext`). The same target may be open in two
+  Each pane is a column (its tab bar on top, then its tab's workspace with
+  that tab's own sidebar), so nothing in a workspace knows about panes. The
+  same target may be open in two
   panes: state shared by conversation belongs in a store keyed by it, not in
   a panel's `useState`. `scripts/check_tabs_split.js` checks the main flows.
 - A component holds layout; state and effects that are more than a few lines

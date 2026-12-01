@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { maxPanes, dragSizes, type Pane } from "../../lib/panes";
 import { useMouseDrag } from "../../lib/resizeCore";
 import { ActiveTabContext, TabIdContext, VisibleTabContext } from "../../lib/tabContext";
@@ -6,13 +6,14 @@ import { getTabsStore } from "../../lib/tabsStore";
 import { useIsNarrow } from "../../lib/useMediaQuery";
 import { RouteSourceProvider } from "../../lib/useRoute";
 import { ResizeHandle } from "../ResizeHandle";
-import { SidebarSlotContext } from "../shell/sidebarSlot";
 import { TabWorkspace } from "../shell/TabWorkspace";
 import { TabBar } from "./TabBar";
 import { useTabs } from "./useTabs";
 
 /**
- * The panes, left to right, each with the workspaces of its mounted tabs on
+ * The panes, left to right. Each is a column: its tab bar on top (with a
+ * single pane, the shell draws the bar across the window instead), then the
+ * workspaces of its mounted tabs, each with its own sidebar and main area, on
  * their own route sources. A tab that is not on screen stays fully mounted,
  * effects included, so nothing is torn down or reset on a switch: it is only
  * hidden (`display: none`) and `inert`. Its window key and pointer handlers
@@ -23,30 +24,26 @@ import { useTabs } from "./useTabs";
 export function TabHost() {
   const tabs = useTabs();
   const narrow = useIsNarrow();
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   usePaneCap(rowRef);
   const panes = tabs.panes();
   const split = panes.length > 1 && !narrow;
   const focusedId = tabs.focused().id;
   return (
-    <SidebarSlotContext.Provider value={slot}>
-      <div ref={setSlot} className="contents" data-sidebar-slot />
-      <div ref={rowRef} className="flex min-w-0 flex-1">
-        {panes.map((pane, i) => (
-          <PaneView
-            key={pane.id}
-            pane={pane}
-            index={i}
-            split={split}
-            focused={pane.id === focusedId}
-            shown={!narrow || pane.id === focusedId}
-            last={i === panes.length - 1}
-            rowRef={rowRef}
-          />
-        ))}
-      </div>
-    </SidebarSlotContext.Provider>
+    <div ref={rowRef} className="flex min-w-0 flex-1">
+      {panes.map((pane, i) => (
+        <PaneView
+          key={pane.id}
+          pane={pane}
+          index={i}
+          split={split}
+          focused={pane.id === focusedId}
+          shown={!narrow || pane.id === focusedId}
+          last={i === panes.length - 1}
+          rowRef={rowRef}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -100,7 +97,7 @@ function PaneView({ pane, index, split, focused, shown, last, rowRef }: PaneView
       }}
     >
       {split && <TabBar pane={pane} split />}
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1">
         {pane.tabs.map((tab) => {
           if (!tabs.isMounted(tab.id)) return null;
           const visible = shown && tab.id === pane.activeId;

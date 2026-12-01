@@ -57,7 +57,7 @@ write in a chat, or read a topic next to a workspace file. Each pane has its
 own tab bar, like editor groups in a code editor, and any section can sit in
 any pane.
 
-<Screenshot src="/screenshots/tabs-split.png" alt="Precursor split into two panes: a topic on the left, a chat on the right with an Agents tab next to it, each pane with its own tab bar" caption="Two panes, each with its own tabs. The focused pane (the right one here, with the coloured line above its tabs) drives the address bar, the sidebar and the shortcuts." />
+<Screenshot src="/screenshots/tabs-split.png" alt="Precursor split into two panes: a topic on the left, a chat on the right with an Agents tab next to it, each pane with its tab bar on top and its own sidebar" caption="Two panes, each with its own tabs, and each tab with its own sidebar. The focused pane (the right one here, with the coloured line above its tabs) drives the address bar and the shortcuts." />
 
 | To | Do |
 | --- | --- |
@@ -67,8 +67,11 @@ any pane.
 | Resize panes | Drag the line between them. |
 | Close a pane | Close its last tab; its neighbour takes the space. **Reopen closed tab** brings the tab back in its pane. |
 
-One pane is **focused**: it drives the address bar, the window title, the
-sidebar, ⌘K and the keyboard shortcuts. The other panes stay live: replies
+The tab bars sit side by side across the top of the window, each over its
+pane. Below it, each pane shows its tab as it would on its own, sidebar
+included: collapse a tab's sidebar to give its pane more room. One pane is
+**focused**: it drives the address bar, the window title, ⌘K and the keyboard
+shortcuts. The other panes stay live: replies
 stream, lists refresh and a conversation you can see is marked read. The same
 topic or chat can be open in two panes, each with its own scroll and panes;
 its status dot and the window's count of tabs waiting on you count it once.

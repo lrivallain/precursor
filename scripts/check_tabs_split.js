@@ -1,6 +1,7 @@
 // Smoke check of side-by-side panes (#546) against the seeded demo: "Open to
 // the side" from a sidebar menu, ⌥-click, `t s`, `t ←` / `t →`, focus by
-// click, the address bar and title following the focused pane, an unfocused
+// click, tab bars on top with a sidebar per pane, the address bar and title
+// following the focused pane, an unfocused
 // pane keeping its own route, reload, closing a pane, and phones showing one
 // pane. Run it like check_tabs_keepalive.js:
 //
@@ -55,7 +56,11 @@ async function run() {
   check("Open to the side makes a second pane, focused", l.urls.length === 2 && l.focused === 1, JSON.stringify(l));
   check("the address bar shows the focused pane", path(page) === "/chats/tighten-the-on-call-handoff", path(page));
   check("both panes are on screen", (await page.locator("section[data-pane-id]").filter({ visible: true }).count()) === 2);
-  check("one sidebar, outside the panes", (await page.locator("aside:not(section[data-pane-id] aside)").filter({ visible: true }).count()) === 1);
+  // Each pane: its tab bar at the top edge, its tab's own sidebar below it.
+  const bars = await page.locator("section[data-pane-id] > [role=tablist]").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  check("each pane's tab bar sits at the top of the window", bars.length === 2 && bars.every((top) => top === 0), bars.join(","));
+  const sidebars = await page.locator("section[data-pane-id]").evaluateAll((els) => els.map((e) => [...e.querySelectorAll("aside")].some((a) => a.offsetParent !== null)));
+  check("each pane shows its tab's own sidebar", sidebars.length === 2 && sidebars.every(Boolean), sidebars.join(","));
 
   // Focus by click, and with the keys.
   await page.locator("section[data-pane-id]").first().locator("main").click({ position: { x: 200, y: 500 } });
