@@ -25,6 +25,7 @@ import type {
 import { api } from "../lib/api";
 import { useSettings } from "../lib/settingsStore";
 import { useSummaryTemplates } from "../lib/useSummaryTemplates";
+import { applyResolved, liveCaptureStore, mergeTranscript } from "../lib/liveCaptureStore";
 import {
   listAudioInputDevices,
   useConversationTranscriber,
@@ -50,7 +51,7 @@ import { Markdown } from "./Markdown";
 import { HighlightedText } from "../lib/searchHighlight";
 import { shiftIndex, shiftMarkers } from "../lib/transcriptSelection";
 import { useTranscriptSelection } from "./useTranscriptSelection";
-import { RecordingBoundary, SegmentTextEditor } from "./LiveTranscriptParts";
+import { CaptureErrorBar, RecordingBoundary, SegmentTextEditor } from "./LiveTranscriptParts";
 import { SelectGutter, TranscriptSelectToggle, TranscriptSelectionBar } from "./TranscriptSelectionBar";
 
 // Persisted audio-capture preferences (input device + mic mix-in). Kept in
@@ -184,8 +185,6 @@ interface LiveViewProps {
   onDeleted: () => void | Promise<void>;
   /** Archive the session (hide from the list, keep restorable). */
   onArchived?: () => void | Promise<void>;
-  /** Report the recording session id (or null) so the sidebar can show a dot. */
-  onRecordingChange?: (sessionId: number | null) => void;
 }
 
 /**
@@ -200,7 +199,6 @@ export function LiveView({
   onUpdated,
   onDeleted,
   onArchived,
-  onRecordingChange,
 }: LiveViewProps) {
   const confirmAction = useConfirm();
   const settings = useSettings();
@@ -208,7 +206,6 @@ export function LiveView({
 
   const [busy, setBusy] = useState(false);
   const [segments, setSegments] = useState<MeetingSegment[]>([]);
-  const [interim, setInterim] = useState("");
   const [devices, setDevices] = useState<AudioInputDevice[]>([]);
   const [deviceId, setDeviceId] = useState<string>(readStoredDeviceId);
   const [captureMic, setCaptureMic] = useState<boolean>(readStoredCaptureMic);
@@ -369,6 +366,7 @@ export function LiveView({
     translateNextRef.current = shiftIndex(order, removed, translateNextRef.current);
     setTranslateStart((t) => (t === null ? t : shiftIndex(order, removed, t)));
     setSegments((prev) => prev.filter((s) => !removed.has(s.id)));
+    liveCaptureStore.discardUnsaved(session.id, removed);
   });
 
   const isEnded = session.status === "ended";
@@ -397,83 +395,48 @@ export function LiveView({
   // it as a comment on this issue.
   const topicIssueNumber = linkedTopic?.github_issue_number ?? null;
 
-  const handleFinalSegment = useCallback(
-    (seg: { text: string; speakerLabel: string | null; offsetMs: number }) => {
-      // Scope the raw diarization label to the current recording run.
-      const scopedLabel = seg.speakerLabel ? `${runRef.current}:${seg.speakerLabel}` : null;
-      pushSuggestion(seg.text, scopedLabel);
-      void (async () => {
-        try {
-          const saved = await api.meetings.appendSegment(session.id, {
-            text: seg.text,
-            speaker_label: scopedLabel,
-            offset_ms: seg.offsetMs,
-          });
-          setSegments((prev) => [...prev, saved]);
-        } catch {
-          setSegments((prev) => [
-            ...prev,
-            {
-              id: -Date.now(),
-              session_id: session.id,
-              speaker_label: scopedLabel,
-              text: seg.text,
-              offset_ms: seg.offsetMs,
-              created_at: new Date().toISOString(),
-            },
-          ]);
-        }
-      })();
+  // Saved by the capture store; a reload may have fetched it too (id check).
+  const handleSegment = useCallback(
+    (saved: MeetingSegment) => {
+      pushSuggestion(saved.text, saved.speaker_label);
+      setSegments((prev) => (prev.some((s) => s.id === saved.id) ? prev : [...prev, saved]));
     },
-    [session.id, pushSuggestion],
+    [pushSuggestion],
   );
+
+  // A phrase whose write had failed was resent and saved.
+  const handleResolved = useCallback((localId: number, saved: MeetingSegment) =>
+    setSegments((prev) => applyResolved(prev, localId, saved)), []);
 
   // A transparent reconnect (Azure ~20-min 1006 drop, recovered without a hard
   // cut) re-numbers speakers, so start a fresh voice-attribution run and mark
   // the boundary as a reconnect.
   const handleReconnect = useCallback(() => {
-    runRef.current += 1;
     if (segCountRef.current > 0) {
       setRecordingBoundaries((b) => [...b, { index: segCountRef.current, kind: "reconnect" }]);
     }
   }, []);
 
+  // The recording lives in liveCaptureStore and outlives this view.
   const transcriber = useConversationTranscriber({
-    onFinalSegment: handleFinalSegment,
-    onInterim: setInterim,
+    sessionId: session.id,
+    title: session.title,
     enabled: sttReady,
     lang: session.language || undefined,
     deviceId: deviceId || undefined,
     captureMic,
+    lastRun: () => runRef.current,
+    onSegment: handleSegment,
     onReconnect: handleReconnect,
+    onResolved: handleResolved,
   });
   const recording = transcriber.listening;
   const starting = transcriber.starting;
+  const interim = transcriber.interim;
 
-  // While recording, guard against a full page unload (reload, tab/window close,
-  // or app quit) silently dropping the capture. The browser shows its native
-  // "leave site?" prompt; in-app navigation is guarded separately in App.
-  useEffect(() => {
-    if (!recording) return;
-    function onBeforeUnload(e: BeforeUnloadEvent): void {
-      e.preventDefault();
-      e.returnValue = "";
-    }
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [recording]);
-
-  // Report recording state to the sidebar (red dot) + clear on unmount.
-  useEffect(() => {
-    onRecordingChange?.(recording ? session.id : null);
-  }, [recording, session.id, onRecordingChange]);
-  useEffect(() => () => onRecordingChange?.(null), [onRecordingChange]);
-
-  // When a new recording run starts, bump the run ordinal so its diarization
-  // labels are namespaced to this run; draw a boundary separator on a resume.
+  // Draw a boundary separator when a recording resumes on this transcript.
   useEffect(() => {
     if (recording && !prevListeningRef.current) {
-      runRef.current += 1;
       if (segCountRef.current > 0) {
         setRecordingBoundaries((b) => [...b, { index: segCountRef.current, kind: "resume" }]);
       }
@@ -509,7 +472,6 @@ export function LiveView({
   useEffect(() => {
     let cancelled = false;
     setSegments([]);
-    setInterim("");
     setInsights([]);
     setSuggestion(null);
     assistLastTextRef.current = "";
@@ -526,10 +488,12 @@ export function LiveView({
     void api.meetings.listSegments(session.id)
       .then((rows) => {
         if (!cancelled) {
-          setSegments(rows);
+          // Keep phrases saved after the fetch's snapshot, and unsaved ones.
+          setSegments((prev) =>
+            mergeTranscript(rows, prev, liveCaptureStore.unsavedFor(session.id)),
+          );
           lastAnalyzedRef.current = rows.length;
-          // Continue run numbering above any run already present in the
-          // stored transcript so a restart never reuses a prior run's labels.
+          // Highest stored run; the capture store also tracks runs it handed out.
           runRef.current = rows.reduce((m, r) => Math.max(m, labelRun(r.speaker_label)), 0);
         }
       })
@@ -754,7 +718,7 @@ export function LiveView({
 
   async function setStatus(next: "active" | "ended"): Promise<void> {
     if (busy) return;
-    if (next === "ended" && transcriber.listening) transcriber.stop();
+    if (next === "ended") transcriber.stop();
     setBusy(true);
     try {
       // Persist any in-progress notes and recap edits with the status change.
@@ -859,7 +823,7 @@ export function LiveView({
       confirmLabel: "Delete",
     });
     if (!ok) return;
-    if (transcriber.listening) transcriber.stop();
+    transcriber.stop();
     setBusy(true);
     try {
       await api.meetings.deleteSession(session.id);
@@ -877,7 +841,7 @@ export function LiveView({
       confirmLabel: "Archive",
     });
     if (!ok) return;
-    if (transcriber.listening) transcriber.stop();
+    transcriber.stop();
     setBusy(true);
     try {
       await api.meetings.archiveSession(session.id);
@@ -1631,11 +1595,7 @@ export function LiveView({
         </div>
       </div>
 
-      {transcriber.error && (
-        <div className="border-b border-border bg-red-500/10 px-4 py-1.5 text-[12px] text-red-500">
-          {transcriber.error}
-        </div>
-      )}
+      <CaptureErrorBar capture={transcriber} />
       {!sttReady && (
         <div className="border-b border-border bg-amber-500/10 px-4 py-1.5 text-[12px] text-amber-700 dark:text-amber-300">
           Azure Speech isn&apos;t configured — set a Speech key + endpoint in

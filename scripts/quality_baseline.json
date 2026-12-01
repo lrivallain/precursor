@@ -5,7 +5,7 @@
     "frontend/src/components/ChatPanel.tsx": 899,
     "frontend/src/components/CommandPalette.tsx": 830,
     "frontend/src/components/DefinitionsMigrationWizard.tsx": 1111,
-    "frontend/src/components/LiveView.tsx": 1666,
+    "frontend/src/components/LiveView.tsx": 1626,
     "frontend/src/components/PluginsSettings.tsx": 1083,
     "frontend/src/components/Sidebar.tsx": 1514,
     "frontend/src/components/TopicSettingsPanel.tsx": 870,
@@ -262,7 +262,6 @@
     "frontend/src/lib/useChatsController.ts::eslint(max-lines-per-function)": 1,
     "frontend/src/lib/useChatsController.ts::react-hooks(exhaustive-deps)": 2,
     "frontend/src/lib/useConversation.ts::eslint(max-lines-per-function)": 1,
-    "frontend/src/lib/useConversationTranscriber.ts::eslint(max-lines-per-function)": 1,
     "frontend/src/lib/useGlobalShortcuts.ts::eslint(complexity)": 1,
     "frontend/src/lib/useGlobalShortcuts.ts::react-hooks(exhaustive-deps)": 2,
     "frontend/src/lib/useIssueContext.ts::react-hooks(exhaustive-deps)": 1,
@@ -285,7 +284,7 @@
     "frontend/src/lib/workflows.ts::eslint(complexity)": 2
   },
   "duplication": {
-    "duplicated-lines": 2528
+    "duplicated-lines": 2491
   },
   "untyped-responses": {
     "DELETE /api/plugins/installed/{plugin_id}": 1,

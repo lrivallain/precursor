@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BusEvent } from "./events";
 import { refetchesOn } from "./fakeEventBus";
+import { liveCaptureStore } from "./liveCaptureStore";
 import { LiveSessionStore } from "./liveSessionStore";
 
 const fetchAll = vi.hoisted(() => vi.fn(async () => [] as never[]));
@@ -16,5 +17,14 @@ describe("LiveSessionStore", () => {
 
   it("ignores them before the first load", async () => {
     expect(await refetches({ type: "meeting.changed", meeting_session_id: 1 })).toBe(false);
+  });
+
+  it("follows them while a capture runs, even before the first load", async () => {
+    liveCaptureStore.sessionId = 1;
+    try {
+      expect(await refetches({ type: "meeting.changed", meeting_session_id: 1 })).toBe(true);
+    } finally {
+      liveCaptureStore.sessionId = null;
+    }
   });
 });

@@ -9,6 +9,7 @@ import { useRouteSource } from "../lib/useRoute";
 import { findNode } from "../lib/topicTree";
 import type { Collection, TopicNode } from "../lib/types";
 import type { LiveSessionsController } from "../lib/useLiveSessionsController";
+import { useLiveCapture } from "../lib/liveCaptureStore";
 
 // The live section's pieces of the app shell. Each one renders into a slot App
 // owns (header, main pane, sidebar, home launcher) and reads its state from the
@@ -92,7 +93,6 @@ export function LiveMain({
     activeSession,
     setMeetingSessions,
     setActiveSessionId,
-    setLiveRecordingId,
     loadMeetingSessions,
   } = controller;
   return activeSession ? (
@@ -117,7 +117,6 @@ export function LiveMain({
         setActiveSessionId(null);
         route.navigate(liveUrl(null));
       }}
-      onRecordingChange={setLiveRecordingId}
     />
   ) : (
     <LiveStartHero
@@ -150,10 +149,10 @@ export function LiveHomeSurface({
 
 // The sidebar's live slot.
 export function LiveSidebarList({ controller }: { controller: LiveSessionsController }) {
+  const capture = useLiveCapture();
   const {
     meetingSessions,
     activeSessionId,
-    liveRecordingId,
     handleSelectSession,
     handleRenameSession,
     handleArchiveSessions,
@@ -162,7 +161,7 @@ export function LiveSidebarList({ controller }: { controller: LiveSessionsContro
     <LiveList
       sessions={meetingSessions}
       activeId={activeSessionId}
-      recordingId={liveRecordingId}
+      recordingId={capture.listening ? capture.sessionId : null}
       onSelect={handleSelectSession}
       onRename={handleRenameSession}
       onArchiveMany={handleArchiveSessions}
