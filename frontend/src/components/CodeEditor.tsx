@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Ref } from "react";
 import { api } from "../lib/api";
+import { useTabId } from "../lib/tabContext";
 import {
   EDITOR_FONT,
   conflictDecorations,
@@ -63,7 +64,7 @@ export interface CodeEditorProps {
  * Monaco editing one workspace file. Its model lives as long as the component,
  * so keep it mounted (hidden) to preserve undo history across a preview.
  */
-// Editors open on each model (by URI), so closing one tab keeps another's.
+// Editors open on each model (by URI), so closing one keeps another's.
 const modelUsers = new Map<string, number>();
 
 export function CodeEditor({
@@ -80,6 +81,7 @@ export function CodeEditor({
   handle,
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
+  const tabId = useTabId();
   const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const callbacks = useRef({ onChange, onSave, onCursorChange });
@@ -112,8 +114,10 @@ export function CodeEditor({
   }, [modelKey]);
 
   function mount(element: HTMLElement): () => void {
-    // A file: URI so monaco-yaml's schema globs match the file's name.
-    const uri = monaco.Uri.from({ scheme: "file", path: `/${modelKey}` });
+    // A file: URI so monaco-yaml's schema globs (`**/*.kind.yaml`) match the
+    // file's name. Each tab gets its own buffer (the tab id leads the path):
+    // opening the file in another tab must not overwrite unsaved edits here.
+    const uri = monaco.Uri.from({ scheme: "file", path: tabId ? `/tab-${tabId}/${modelKey}` : `/${modelKey}` });
     const model =
       monaco.editor.getModel(uri) ??
       monaco.editor.createModel(latestValue.current, languageFor(path), uri);

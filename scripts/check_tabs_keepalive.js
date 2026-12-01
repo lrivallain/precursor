@@ -35,6 +35,7 @@ async function run() {
       tab("file", "/ws/definitions/workflows/weekly-digest.workflow.yaml"),
       tab("agent", "/agents"),
       tab("home", "/"),
+      tab("file2", "/ws/definitions/workflows/weekly-digest.workflow.yaml"),
     ],
     activeId: "chat",
     closed: [],
@@ -49,7 +50,7 @@ async function run() {
   });
   const count = (path) => fetches.get(path) ?? 0;
   // Tabs by their place in the bar: titles change once a tab has been shown.
-  const ORDER = { chat: 0, workflows: 1, file: 2, agents: 3, home: 4 };
+  const ORDER = { chat: 0, workflows: 1, file: 2, agents: 3, home: 4, file2: 5 };
   const show = async (name) => {
     await page.getByRole("tab").nth(ORDER[name]).click();
     await sleep(700);
@@ -81,6 +82,15 @@ async function run() {
   await page.keyboard.type("#unsaved");
   const editorText = () =>
     page.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-lines")].find((v) => v.getClientRects().length)?.textContent ?? "");
+
+  // The same file opened in a second tab loads from disk into its own buffer.
+  await show("file2");
+  await page.locator(".monaco-editor").filter({ visible: true }).first().waitFor();
+  check("a second tab on the same file starts from disk", !(await editorText()).includes("unsaved"));
+  await show("file");
+  check("the first tab keeps its unsaved edit", (await editorText()).includes("unsaved"));
+  await show("file2");
+  check("the two tabs keep separate buffers", !(await editorText()).includes("unsaved"));
 
   // The agent start form with a task typed in.
   await show("agents");
