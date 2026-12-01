@@ -31,14 +31,15 @@ export interface DropMark<K extends string> {
 }
 
 /**
- * The row's mark, only for the drag that set it: once that drag ends (or a
- * new one starts) a mark left over from it no longer shows.
+ * The row's mark, only for the drag that set it (`session`, from
+ * `DragGroup.session()`): once that drag ends, or another starts, even of
+ * the same item, a mark left over from it no longer shows.
  */
 export function currentMark<K extends string>(
-  hover: (DropMark<K> & { drag: K }) | null,
-  dragId: K | null,
+  hover: (DropMark<K> & { session: number }) | null,
+  session: number | null,
 ): DropMark<K> | null {
-  return hover && dragId !== null && hover.drag === dragId ? { id: hover.id, side: hover.side } : null;
+  return hover && session !== null && hover.session === session ? { id: hover.id, side: hover.side } : null;
 }
 
 /** The side a drop on item `id` takes: the mark's when it is on that item, else before it. */
@@ -54,11 +55,15 @@ const onItem = (e: DragEvent): boolean => !!(e.target as Element | null)?.closes
  */
 export class DragGroup<K extends string> {
   private id: K | null = null;
+  private serial = 0;
   private readonly emitter = new Emitter();
   readonly get = (): K | null => this.id;
+  /** The drag under way, one number per drag (null between drags). */
+  readonly session = (): number | null => (this.id === null ? null : this.serial);
   readonly subscribe = (callback: () => void): (() => void) => this.emitter.subscribe(callback);
   set(id: K | null): void {
     if (id === this.id) return;
+    if (id !== null) this.serial += 1;
     this.id = id;
     this.emitter.emit();
   }
@@ -78,10 +83,11 @@ export function useDragReorder<K extends string>(
   const [own] = useState(() => new DragGroup<K>());
   const drag = group ?? own;
   const dragId = useSyncExternalStore(drag.subscribe, drag.get);
-  const [hover, setHover] = useState<(DropMark<K> & { drag: K }) | null>(null);
-  const over = currentMark(hover, dragId);
+  const session = drag.session();
+  const [hover, setHover] = useState<(DropMark<K> & { session: number }) | null>(null);
+  const over = currentMark(hover, session);
   const mark = (id: K, side: DropSide) => {
-    if (dragId !== null && (over?.id !== id || over.side !== side)) setHover({ id, side, drag: dragId });
+    if (session !== null && (over?.id !== id || over.side !== side)) setHover({ id, side, session });
   };
   const unmark = (e: DragEvent, id: K) => {
     // Moving onto the item's own label or dot is not leaving it.

@@ -101,6 +101,36 @@ const tabIds = (page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem("precursor.tabs")).panes.map((p) => p.tabs.map((t) => t.id)));
 const tabEl = (page, id) => page.locator(`[role=tab][data-tab-id="${id}"]`);
 
+// Drop marks across bars, with synthetic drag events (Playwright's mouse
+// drag fires no dragover until the drop): a bar's trailing mark clears when
+// the drag moves on to the other bar, and none is left for the next drag.
+async function checkMarks(page) {
+  const fire = (sel, type, related) =>
+    page.evaluate(([sel, type, related]) => {
+      window.__probeDt ??= new DataTransfer();
+      const el = document.querySelector(sel);
+      const r = el.getBoundingClientRect();
+      const init = { bubbles: true, cancelable: true, dataTransfer: window.__probeDt, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+      el.dispatchEvent(new DragEvent(type, { ...init, relatedTarget: related ? document.querySelector(related) : null }));
+    }, [sel, type, related]);
+  const marks = () => page.locator("[role=tab] span.bg-accent").count();
+  const [barA, barB] = ['[data-pane-bar]:nth-of-type(1) [role=tablist]', '[data-pane-bar]:nth-of-type(2) [role=tablist]'];
+  await fire(`${barA} [role=tab]`, "dragstart");
+  await fire(barA, "dragover");
+  await sleep(100);
+  const onA = await marks();
+  await fire(barA, "dragleave", `${barB} [role=tab]`);
+  await fire(`${barB} [role=tab]`, "dragover");
+  await sleep(100);
+  const onB = await marks();
+  await fire(`${barA} [role=tab]`, "dragend");
+  await fire(`${barA} [role=tab]`, "dragstart");
+  await sleep(100);
+  const next = await marks();
+  await fire(`${barA} [role=tab]`, "dragend");
+  check("one drop mark at a time across bars, none left for the next drag", onA === 1 && onB === 1 && next === 0, `${onA},${onB},${next}`);
+}
+
 // Drag and drop (#547): onto the right edge (a new pane), onto another pane's
 // bar (at the drop spot), and the last tab out of a pane (it closes). The
 // moved tab keeps its node, draft, scroll and Monaco edit.
@@ -128,6 +158,7 @@ async function checkDrag(page) {
   check("its draft is kept", (await (await paneWorkspace(page, 1)).locator("textarea[data-composer]").inputValue()) === "draft across a drag");
   check("its scroll is kept", scrolled != null && kept.scroll === scrolled, `${scrolled} -> ${kept.scroll}`);
   check("no edge zone shows once the drag is over", (await page.locator("[data-pane-drop]").count()) === 0);
+  await checkMarks(page);
 
   await tabEl(page, fileTab).click();
   const monaco = (await paneWorkspace(page, 0)).locator(".monaco-editor");

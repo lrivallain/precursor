@@ -1,4 +1,4 @@
-import { newPaneSite, paneOf, type PanesState } from "./panes";
+import { moveToPane, newPaneSite, paneOf, type PanesState } from "./panes";
 import type { Tab } from "./tabs";
 import { DragGroup, type DropSide } from "./useDragReorder";
 
@@ -31,4 +31,18 @@ export function edgeZones(
     return !!site && canSplit(site.beside);
   };
   return { left: ok("edge-left"), right: ok("edge-right") };
+}
+
+const PREVIEW_ID = "\u0000preview";
+
+/**
+ * The share of the row (0 to 1) the new pane takes when a tab drops on an
+ * edge: the move itself, played on a copy, so the highlight matches where the
+ * tab lands (a closing source pane's width included). 0 when it can't move.
+ */
+export function edgeShare(st: PanesState, tabId: string, edge: "left" | "right"): number {
+  const next = moveToPane(st, tabId, edge === "left" ? "edge-left" : "edge-right", PREVIEW_ID, 0);
+  const total = next.panes.reduce((sum, p) => sum + p.size, 0);
+  const pane = next.panes.find((p) => p.id === PREVIEW_ID);
+  return pane && total > 0 ? pane.size / total : 0;
 }
