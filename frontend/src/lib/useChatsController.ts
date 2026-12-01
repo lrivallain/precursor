@@ -9,6 +9,7 @@ import { openNotes } from "./notesOpen";
 import { chatUrl, type AppRoute } from "./routes";
 import { useRouteSource } from "./useRoute";
 import { convKey, streamStore } from "./streamStore";
+import { useTranscriptReload } from "./useTranscriptReload";
 import { holdView, isViewHeld } from "./viewHolds";
 import type { Attachment, Chat } from "./types";
 import { windowFocused } from "./windowFocus";
@@ -95,6 +96,8 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
 
   // Mirror activeChat into a ref for the (registered-once) event subscription.
   const activeChatRef = useRef<Chat | null>(activeChat);
+  // Another copy of this chat (a pane beside) changed its transcript.
+  useTranscriptReload("chat", () => activeChatRef.current?.id ?? null, () => setActiveChatReloadKey((k) => k + 1));
   useEffect(() => {
     activeChatRef.current = activeChat;
   }, [activeChat]);

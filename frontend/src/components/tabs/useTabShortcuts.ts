@@ -54,8 +54,9 @@ export const APP_TAB_ACTIONS: Partial<Record<ShortcutId, (tabs: TabsStore, count
   appTabPrev: (tabs) => () => tabs.cycle(-1),
   appTabNew: (tabs) => () => void tabs.openHome(),
   appTabReopen: (tabs) => () => tabs.reopenClosed(),
-  // One tab: ⌘W closes the window as it always did.
-  appTabClose: (tabs, count) => (count > 1 ? () => tabs.close() : null),
+  // One tab in one pane: ⌘W closes the window as it always did. Otherwise the
+  // focused tab, and its pane with it when it was the pane's last.
+  appTabClose: (tabs, count) => (count > 1 || tabs.panes().length > 1 ? () => tabs.close() : null),
   appTabGoto: (tabs, count, digit) => (count > 1 ? () => tabs.activateNumber(digit) : null),
 };
 

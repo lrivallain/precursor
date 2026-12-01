@@ -44,6 +44,8 @@ import { useTurnTimeline, type TurnTimeline } from "./useTurnTimeline";
 import { useWindowedMessages } from "./useWindowedMessages";
 import { useDiscussionTarget, useMessageJump } from "./useMessageLink";
 import type { ComposerAttachments } from "../components/Composer";
+import { useTabId } from "./tabContext";
+import { withTranscriptSync } from "./transcriptSync";
 import type { Message, WorkspaceTurnContext } from "./types";
 
 /**
@@ -52,10 +54,10 @@ import type { Message, WorkspaceTurnContext } from "./types";
  * reappear. A reply still streaming is stopped first; otherwise its tail would
  * be persisted after the clear, orphaned from its prompt.
  */
-export async function clearConversation(kind: ConvKind, id: number): Promise<void> {
+export async function clearConversation(kind: ConvKind, id: number, origin: string | null = null): Promise<void> {
   const key = convKey(kind, id);
   streamStore.stop(key);
-  await api.container(kind, id).clearMessages();
+  await withTranscriptSync(api.container(kind, id), key, origin).clearMessages();
   streamStore.clear(key);
 }
 
@@ -169,7 +171,12 @@ export function useConversation({
   reloadSignal,
 }: UseConversationOptions): Conversation {
   const confirmAction = useConfirm();
-  const containerApi = useMemo(() => api.container(kind, id), [kind, id]);
+  // Its transcript mutations tell the other copies (panes side by side).
+  const tabId = useTabId();
+  const containerApi = useMemo(
+    () => withTranscriptSync(api.container(kind, id), convKey(kind, id), tabId),
+    [kind, id, tabId],
+  );
   const handledCommands = useMemo(() => commandsForSurface(kind), [kind]);
   const fetchPage = useCallback(
     (opts: { limit: number; beforeId?: number }) => containerApi.listMessages(opts),
@@ -631,7 +638,7 @@ export function useConversation({
     )
       return;
     try {
-      await clearConversation(kind, id);
+      await clearConversation(kind, id, tabId);
       setPersisted([]);
       onUpdated();
     } catch (err) {

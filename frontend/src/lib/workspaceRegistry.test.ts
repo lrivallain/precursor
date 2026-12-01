@@ -78,4 +78,20 @@ describe("WorkspaceRegistry", () => {
     off();
     expect(listener).toHaveBeenCalledTimes(4);
   });
+
+  it("elects one reader on screen per match, the active one first", () => {
+    const registry = new WorkspaceRegistry<Handle>();
+    registry.register("a", handle("a"));
+    registry.register("b", handle("b"));
+    registry.register("c", handle("c"));
+    registry.setVisible("b", true);
+    registry.setVisible("c", true);
+    const isBorC = (h: Handle) => h.name !== "a";
+    expect(registry.isReader("b", isBorC)).toBe(true);
+    expect(registry.isReader("c", isBorC)).toBe(false);
+    registry.activate("c");
+    expect(registry.isReader("c", isBorC)).toBe(true);
+    expect(registry.isReader("b", () => false)).toBe(true);
+  });
 });
+

@@ -103,13 +103,26 @@ export class WorkspaceRegistry<H> extends VersionedStore {
     else this.visibleKeys.delete(id);
   }
 
+  // The keys on screen: the active one first, then the other visible panes'.
+  private visibleOrder(): string[] {
+    const keys = [this.activeKey, ...[...this.visibleKeys].filter((k) => k !== this.activeKey)];
+    return keys.filter((k): k is string => k != null && this.handles.has(k));
+  }
+
   /** The workspaces on screen: the active one first, then the other visible panes'. */
   visible(): H[] {
-    const keys = [this.activeKey, ...[...this.visibleKeys].filter((k) => k !== this.activeKey)];
-    return keys.flatMap((k) => {
-      const handle = k == null ? undefined : this.handles.get(k)?.current;
-      return handle == null ? [] : [handle];
-    });
+    return this.visibleOrder().map((k) => this.handles.get(k)!.current);
+  }
+
+  /**
+   * Whether `id` is the one workspace that acts for whatever `matches` (a
+   * conversation shown twice, side by side): the first on screen that matches,
+   * the active one first. True when none on screen matches, so a workspace
+   * not registered yet still acts.
+   */
+  isReader(id: string, matches: (handle: H) => boolean): boolean {
+    const reader = this.visibleOrder().find((k) => matches(this.handles.get(k)!.current));
+    return reader == null || reader === id;
   }
 
   /** Whether any workspace on screen matches `fn`. */
