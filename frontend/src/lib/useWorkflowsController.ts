@@ -10,6 +10,7 @@ import {
 } from "./routes";
 import { useRouteSource } from "./useRoute";
 import { useWorkflowCollection } from "./useWorkflowCollection";
+import { workflowListStore } from "./workflowListStore";
 
 // Workflow run states worth interrupting the user for, and what to say. Only
 // terminal-ish transitions notify: a run advancing between steps is noise.
@@ -83,12 +84,10 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
   const [activeWorkflowRunSeg, setActiveWorkflowRunSeg] = useState<string | null>(
     () => parseAppRoute(route.location()).workflowRunRef,
   );
-  const [workflowReloadKey, setWorkflowReloadKey] = useState(0);
   const [workflowEditor, setWorkflowEditor] = useState<WorkflowEditor>(null);
 
   const workflowCollection = useWorkflowCollection(
     agentsEnabled && sidebarMode === "workflows" && !atHome,
-    workflowReloadKey,
   );
 
   // Editors are transient; returning to a section never revives an old draft.
@@ -150,10 +149,8 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
     const off = eventBus.subscribe((event) => {
       if (event.type === "workflow.changed") {
         // A workflow was created, advanced a step, or finished (possibly in the
-        // background via the coordinator). Bump the reload key so the cockpit
-        // re-fetches; the WorkflowsSection owns its own collection. The agents
-        // controller refreshes the roster from the same event.
-        setWorkflowReloadKey((k) => k + 1);
+        // background via the coordinator). The workflow and agent list stores
+        // refetch on their own; this only notifies.
         maybeNotifyWorkflow(
           event.workflow_id ?? null,
           event.workflow_status ?? null,
@@ -185,9 +182,9 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
     closeMobileNav();
   }
 
-  // Bump the reload key so the collection re-fetches (e.g. after a restore).
+  // Re-fetch the shared list (e.g. after a restore).
   function refreshWorkflows(): void {
-    setWorkflowReloadKey((k) => k + 1);
+    workflowListStore.refresh();
   }
 
   // The workflows branch of App's mount + back/forward URL sync.

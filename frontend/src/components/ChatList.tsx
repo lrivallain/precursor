@@ -17,6 +17,8 @@ import {
   StickyNote,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { chatListStore } from "../lib/chatListStore";
+import { useStoreVersion } from "../lib/externalStore";
 import { SectionHeader, useCollapsedSections } from "./CollapsibleSection";
 import { InlineTitle } from "./InlineTitle";
 import type { Chat } from "../lib/types";
@@ -25,9 +27,10 @@ import { useScrollActiveIntoView } from "../lib/useScrollActiveIntoView";
 import { SelectToggleButton, SelectionToolbar, SelectionCheckbox } from "./ListSelection";
 import { ContextMenu } from "./ContextMenu";
 
+const NO_CHATS: Chat[] = [];
+
 interface ChatListProps {
   activeId: number | null;
-  reloadKey: number;
   streamingIds: number[];
   /** Chat ids with a fired reminder, flagged with an alarm icon. */
   reminderChatIds?: Set<number>;
@@ -35,8 +38,6 @@ interface ChatListProps {
   /** Open the chat settings drawer (archive/delete/rename/promote live there). */
   onOpenSettings: (chat: Chat) => void;
   onChatsChanged?: () => void;
-  /** Reports the total unread count across chats after each refresh. */
-  onUnreadChange?: (total: number) => void;
   /** Bulk-archive the selected chats. Enables multi-select when provided. */
   onArchiveMany?: (ids: number[]) => void | Promise<void>;
   onOpenReminder: (chat: Chat) => void;
@@ -45,18 +46,17 @@ interface ChatListProps {
 
 export function ChatList({
   activeId,
-  reloadKey,
   streamingIds,
   reminderChatIds,
   onSelect,
   onOpenSettings,
   onChatsChanged,
-  onUnreadChange,
   onArchiveMany,
   onOpenReminder,
   onOpenNotes,
 }: ChatListProps) {
-  const [chats, setChats] = useState<Chat[]>([]);
+  useStoreVersion(chatListStore);
+  const chats = chatListStore.list() ?? NO_CHATS;
   const [query, setQuery] = useState("");
   const sel = useMultiSelect();
   const [busy, setBusy] = useState(false);
@@ -69,20 +69,15 @@ export function ChatList({
     "precursor:chats:collapsedSections",
   );
 
+  // The list is shared with the controller (which keeps it current); refetch
+  // after a change made here so every reader sees it at once.
   async function refresh(): Promise<void> {
-    try {
-      const list = await api.chats.list();
-      setChats(list);
-      onUnreadChange?.(list.reduce((n, c) => n + (c.unread_count ?? 0), 0));
-    } catch {
-      setChats([]);
-      onUnreadChange?.(0);
-    }
+    await chatListStore.load().catch(() => {});
   }
 
   useEffect(() => {
-    void refresh();
-  }, [reloadKey]);
+    chatListStore.refresh();
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

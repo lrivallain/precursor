@@ -34,17 +34,38 @@ export class Emitter {
   };
 }
 
-/** Base for class-based stores: `subscribe`, `getSnapshot` and `notify()`. */
+/**
+ * Base for class-based stores: `subscribe`, `getSnapshot` and `notify()`.
+ * `onActive` / `onIdle` run when the first listener arrives and the last one
+ * leaves, so a store can hold an outside subscription only while it is read.
+ */
 export abstract class VersionedStore {
   private readonly changes = new Emitter();
+  private listenerCount = 0;
 
-  subscribe = this.changes.subscribe;
+  subscribe = (listener: Listener): (() => void) => {
+    const off = this.changes.subscribe(listener);
+    if (++this.listenerCount === 1) this.onActive();
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      off();
+      if (--this.listenerCount === 0) this.onIdle();
+    };
+  };
 
   getSnapshot = this.changes.getVersion;
 
   protected notify(): void {
     this.changes.emit();
   }
+
+  /** The first listener subscribed. */
+  protected onActive(): void {}
+
+  /** The last listener unsubscribed. */
+  protected onIdle(): void {}
 }
 
 /** Re-render the calling component whenever `store` notifies. */

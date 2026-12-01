@@ -4,7 +4,8 @@ import type { SidebarMode } from "../components/Sidebar";
 import type { useConfirm } from "../components/ConfirmDialog";
 import { api } from "./api";
 import { agentCanStart, agentsWaitingCount } from "./agents";
-import { coalesce, eventBus } from "./events";
+import { agentListStore } from "./agentListStore";
+import { useStoreVersion } from "./externalStore";
 import { notifyIfUnfocused, notifyNow } from "./notifications";
 import {
   agentUrl,
@@ -56,7 +57,7 @@ export interface AgentsControllerDeps {
 
 export interface AgentsController {
   agents: AgentSession[] | null;
-  setAgents: Dispatch<SetStateAction<AgentSession[] | null>>;
+  setAgents: (update: (prev: AgentSession[] | null) => AgentSession[] | null) => void;
   showWorkflowAgents: boolean;
   setShowWorkflowAgents: Dispatch<SetStateAction<boolean>>;
   agentsError: string | null;
@@ -115,10 +116,11 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
   } = deps;
 
   const [agentSettingsOpen, setAgentSettingsOpen] = useState(false);
-  // Agents are loaded lazily when the user first enters agents mode.
-  const [agents, setAgents] = useState<AgentSession[] | null>(null);
+  // The roster is a store every view shares; it follows the event bus itself.
+  useStoreVersion(agentListStore);
+  const agents = agentListStore.list();
+  const agentsError = agentListStore.error();
   const [showWorkflowAgents, setShowWorkflowAgents] = useState(true);
-  const [agentsError, setAgentsError] = useState<string | null>(null);
   const [startingAgentIds, setStartingAgentIds] = useState<Set<number>>(() => new Set());
   const [agentRunError, setAgentRunError] = useState<AgentRunError | null>(null);
   const [activeAgentId, setActiveAgentId] = useState<number | null>(
@@ -269,53 +271,32 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
     return () => window.removeEventListener("precursor:open-agent", onOpenAgent);
   }, []);
 
-  // Live sync across windows: agent roster changes arrive over the shared event
-  // bus. `start()` is idempotent, so every controller starting it is harmless.
-  useEffect(() => {
-    eventBus.start();
-    // A running agent emits SDK events at token cadence and each one lands here
-    // as `agent.changed`. Coalesce the roster refresh so a burst costs one
-    // `/api/agents` round-trip per window rather than one per event.
-    const refreshAgents = coalesce(async () => {
-      const list = await loadAgents();
-      // Keep the session the user is actively viewing marked read as it
-      // produces output, so its badge doesn't resurrect when they navigate
-      // away (mirrors how a chat/topic is re-marked read on turn completion).
-      // Gate on a settled status so we mark once per turn, not per streamed
-      // event; markAgentRead doesn't publish, so this can't loop.
-      const activeId = activeAgentIdRef.current;
-      if (activeId == null || !isViewing("agent", activeId) || !windowFocused()) return;
-      const active = list.find((a) => a.id === activeId);
-      if (active && active.unread_count > 0 && AGENT_SETTLED_STATUSES.has(active.status)) {
-        try {
-          await api.agents.markRead(activeId);
-          await loadAgents();
-        } catch {
-          // non-fatal
+  // Every load of the shared roster, whichever view asked for it, notifies on
+  // background completions and approval requests. After a bus-triggered one,
+  // keep the session the user is actively viewing marked read as it produces
+  // output, so its badge doesn't resurrect when they navigate away (mirrors
+  // how a chat/topic is re-marked read on turn completion). Gate on a settled
+  // status so we mark once per turn, not per streamed event; markAgentRead
+  // doesn't publish, so this can't loop.
+  useEffect(
+    () =>
+      agentListStore.onLoaded(async (list, viaBus) => {
+        notifyAgentChanges(list);
+        if (!viaBus) return;
+        const activeId = activeAgentIdRef.current;
+        if (activeId == null || !isViewing("agent", activeId) || !windowFocused()) return;
+        const active = list.find((a) => a.id === activeId);
+        if (active && active.unread_count > 0 && AGENT_SETTLED_STATUSES.has(active.status)) {
+          try {
+            await api.agents.markRead(activeId);
+            await loadAgents();
+          } catch {
+            // non-fatal
+          }
         }
-      }
-    });
-    const off = eventBus.subscribe((event) => {
-      if (event.type === "read.changed") {
-        // Another tab marked a conversation read. A chat id wins over an agent
-        // id, as in the chats controller and App's handler, which own the other
-        // read.changed branches.
-        if (event.chat_id == null && event.agent_session_id != null) refreshAgents();
-      } else if (event.type === "agent.changed") {
-        // An agent session was created, advanced, or finished (possibly in the
-        // background). Refresh the list so statuses/badges stay current; the
-        // AgentView refreshes its own timeline.
-        refreshAgents();
-      } else if (event.type === "workflow.changed") {
-        // Workflow steps run as agent sessions, so the roster moves with the run.
-        refreshAgents();
-      }
-    });
-    return () => {
-      off();
-      refreshAgents.cancel();
-    };
-  }, []);
+      }),
+    [],
+  );
 
   async function handleRenameAgent(id: number, title: string): Promise<void> {
     await api.agents.rename(id, title);
@@ -414,61 +395,61 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
 
   async function loadAgents(): Promise<AgentSession[]> {
     try {
-      const list = await api.agents.list();
-      // Notify for sessions whose unread grew since the last load — i.e. a
-      // background/scheduled agent produced a new reply — skipping the very
-      // first load and whichever session is currently open. Mirrors how a
-      // finished topic turn notifies (see maybeNotify).
-      const prev = agentUnreadRef.current;
-      if (prev && notificationsEnabledRef.current) {
-        for (const a of list) {
-          const before = prev.get(a.id) ?? 0;
-          if (a.unread_count > before && a.id !== activeAgentIdRef.current) {
-            notifyIfUnfocused({
-              title: a.title,
-              body: "Agent has a new update.",
-              tag: `precursor-agent-${a.id}`,
-            });
-          }
-        }
-      }
-      // Out-of-band waiting signal: fire once when an agent transitions INTO
-      // needs_approval, even if the user is looking at another part of the app,
-      // so a blocked background agent never stalls unnoticed. Clicking jumps
-      // straight to it.
-      const prevStatus = agentStatusRef.current;
-      if (prevStatus && notificationsEnabledRef.current) {
-        for (const a of list) {
-          const was = prevStatus.get(a.id);
-          if (
-            a.status === "needs_approval" &&
-            was != null &&
-            was !== "needs_approval" &&
-            a.id !== activeAgentIdRef.current
-          ) {
-            const detail = a.pending_permission?.title;
-            notifyNow({
-              title: `🔔 ${a.title} needs approval`,
-              body: detail ? `Waiting on: ${detail}` : "An agent is blocked waiting for you.",
-              tag: `precursor-agent-approval-${a.id}`,
-              requireInteraction: true,
-              onClick: () => {
-                setSidebarMode("agents");
-                setActiveAgentId(a.id);
-              },
-            });
-          }
-        }
-      }
-      agentUnreadRef.current = new Map(list.map((a) => [a.id, a.unread_count ?? 0]));
-      agentStatusRef.current = new Map(list.map((a) => [a.id, a.status]));
-      setAgentsError(null);
-      setAgents(list);
-      return list;
-    } catch (err) {
-      setAgentsError(err instanceof Error ? err.message : "Could not load agents.");
-      return agentsRef.current ?? [];
+      return await agentListStore.load();
+    } catch {
+      // The store keeps the error for the section's retry state.
+      return agentListStore.list() ?? [];
     }
+  }
+
+  function notifyAgentChanges(list: AgentSession[]): void {
+    // Notify for sessions whose unread grew since the last load — i.e. a
+    // background/scheduled agent produced a new reply — skipping the very
+    // first load and whichever session is currently open. Mirrors how a
+    // finished topic turn notifies (see maybeNotify).
+    const prev = agentUnreadRef.current;
+    if (prev && notificationsEnabledRef.current) {
+      for (const a of list) {
+        const before = prev.get(a.id) ?? 0;
+        if (a.unread_count > before && a.id !== activeAgentIdRef.current) {
+          notifyIfUnfocused({
+            title: a.title,
+            body: "Agent has a new update.",
+            tag: `precursor-agent-${a.id}`,
+          });
+        }
+      }
+    }
+    // Out-of-band waiting signal: fire once when an agent transitions INTO
+    // needs_approval, even if the user is looking at another part of the app,
+    // so a blocked background agent never stalls unnoticed. Clicking jumps
+    // straight to it.
+    const prevStatus = agentStatusRef.current;
+    if (prevStatus && notificationsEnabledRef.current) {
+      for (const a of list) {
+        const was = prevStatus.get(a.id);
+        if (
+          a.status === "needs_approval" &&
+          was != null &&
+          was !== "needs_approval" &&
+          a.id !== activeAgentIdRef.current
+        ) {
+          const detail = a.pending_permission?.title;
+          notifyNow({
+            title: `🔔 ${a.title} needs approval`,
+            body: detail ? `Waiting on: ${detail}` : "An agent is blocked waiting for you.",
+            tag: `precursor-agent-approval-${a.id}`,
+            requireInteraction: true,
+            onClick: () => {
+              setSidebarMode("agents");
+              setActiveAgentId(a.id);
+            },
+          });
+        }
+      }
+    }
+    agentUnreadRef.current = new Map(list.map((a) => [a.id, a.unread_count ?? 0]));
+    agentStatusRef.current = new Map(list.map((a) => [a.id, a.status]));
   }
 
   // Mark the active agent read (and refresh badges) whenever it changes to a
@@ -493,7 +474,7 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
 
   return {
     agents,
-    setAgents,
+    setAgents: (update) => agentListStore.patch(update),
     showWorkflowAgents,
     setShowWorkflowAgents,
     agentsError,

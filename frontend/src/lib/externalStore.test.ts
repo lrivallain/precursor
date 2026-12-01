@@ -93,3 +93,30 @@ describe("ListResourceStore", () => {
     error.mockRestore();
   });
 });
+
+class Watched extends VersionedStore {
+  active = 0;
+  idle = 0;
+  protected override onActive(): void {
+    this.active++;
+  }
+  protected override onIdle(): void {
+    this.idle++;
+  }
+}
+
+describe("VersionedStore activity", () => {
+  it("runs onActive for the first listener and onIdle after the last", () => {
+    const store = new Watched();
+    const offA = store.subscribe(() => {});
+    const offB = store.subscribe(() => {});
+    expect(store.active).toBe(1);
+    offA();
+    offA();
+    expect(store.idle).toBe(0);
+    offB();
+    expect(store.idle).toBe(1);
+    store.subscribe(() => {});
+    expect(store.active).toBe(2);
+  });
+});

@@ -228,7 +228,7 @@ export default function App() {
     void remindersCtl.loadReminders();
     void topicsCtl.refreshTree();
     void topicsCtl.refreshCollections();
-    void chatsCtl.refreshChatsUnread();
+    chatsCtl.reloadChatList();
     void skillsStore.load();
     void rolesStore.load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -988,10 +988,10 @@ export default function App() {
             if (activeTopic?.id === id) topicsCtl.setActiveTopic(null);
             await topicsCtl.refreshTree();
           }}
-          onChatRestored={() => chatsCtl.setChatListReloadKey((k) => k + 1)}
+          onChatRestored={() => chatsCtl.reloadChatList()}
           onChatDeleted={(id) => {
             if (activeChat?.id === id) chatsCtl.setActiveChat(null);
-            chatsCtl.setChatListReloadKey((k) => k + 1);
+            chatsCtl.reloadChatList();
           }}
           onAgentRestored={() => void agentsCtl.loadAgents()}
           onAgentDeleted={(id) => {

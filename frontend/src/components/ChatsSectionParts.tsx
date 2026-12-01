@@ -105,7 +105,7 @@ export function ChatsMain({
     refreshActiveChat,
     handleStartChat,
     setActiveChat,
-    setChatListReloadKey,
+    reloadChatList,
   } = controller;
   return activeChat ? (
     <ChatSessionPanel
@@ -114,7 +114,7 @@ export function ChatsMain({
       onChatUpdated={refreshActiveChat}
       onArchived={() => {
         setActiveChat(null);
-        setChatListReloadKey((k) => k + 1);
+        reloadChatList();
       }}
       onRemindersChanged={onRemindersChanged}
       onSetRole={onSetRole}
@@ -146,7 +146,7 @@ export function ChatsSettingsModal({
     chatSettingsOpen,
     setChatSettingsOpen,
     setActiveChat,
-    setChatListReloadKey,
+    reloadChatList,
     setActiveChatReloadKey,
   } = controller;
   if (!chatSettingsOpen || !activeChat) return null;
@@ -157,7 +157,7 @@ export function ChatsSettingsModal({
       onClose={() => setChatSettingsOpen(false)}
       onSaved={(updated) => {
         setActiveChat(updated);
-        setChatListReloadKey((k) => k + 1);
+        reloadChatList();
       }}
       onCleared={() => {
         setActiveChatReloadKey((k) => k + 1);
@@ -166,18 +166,18 @@ export function ChatsSettingsModal({
       onArchived={() => {
         setActiveChat(null);
         setChatSettingsOpen(false);
-        setChatListReloadKey((k) => k + 1);
+        reloadChatList();
       }}
       onDeleted={() => {
         setActiveChat(null);
         setChatSettingsOpen(false);
-        setChatListReloadKey((k) => k + 1);
+        reloadChatList();
       }}
       onPromoted={async (topic) => {
         // The chat became a topic: leave Chats, switch to Topics, select it.
         setChatSettingsOpen(false);
         setActiveChat(null);
-        setChatListReloadKey((k) => k + 1);
+        reloadChatList();
         await onPromoted(topic);
       }}
     />
@@ -198,19 +198,16 @@ export function ChatsSidebarList({
 }) {
   const {
     activeChat,
-    chatListReloadKey,
     handleSelectChat,
     setActiveChat,
     setChatSettingsOpen,
     refreshActiveChat,
-    setChatsUnread,
     handleArchiveChats,
     handleOpenChatNotes,
   } = controller;
   return (
     <ChatList
       activeId={activeChat?.id ?? null}
-      reloadKey={chatListReloadKey}
       streamingIds={streamingIds}
       reminderChatIds={reminderChatIds}
       onSelect={handleSelectChat}
@@ -219,7 +216,6 @@ export function ChatsSidebarList({
         setChatSettingsOpen(true);
       }}
       onChatsChanged={() => void refreshActiveChat()}
-      onUnreadChange={setChatsUnread}
       onArchiveMany={handleArchiveChats}
       onOpenReminder={onOpenReminder}
       onOpenNotes={(chat) => void handleOpenChatNotes(chat)}

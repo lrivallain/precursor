@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
 import { api } from "./api";
+import { chatListStore } from "./chatListStore";
 import { eventBus } from "./events";
+import { useStoreVersion } from "./externalStore";
 import { openNotes } from "./notesOpen";
 import { chatUrl, type AppRoute } from "./routes";
 import { useRouteSource } from "./useRoute";
@@ -39,15 +41,13 @@ export interface ChatsController {
   activeChat: Chat | null;
   setActiveChat: Dispatch<SetStateAction<Chat | null>>;
   activeChatRef: RefObject<Chat | null>;
-  chatListReloadKey: number;
-  setChatListReloadKey: Dispatch<SetStateAction<number>>;
+  /** Refetch the shared chat list (after a change this window made). */
+  reloadChatList: () => void;
   activeChatReloadKey: number;
   setActiveChatReloadKey: Dispatch<SetStateAction<number>>;
   chatSettingsOpen: boolean;
   setChatSettingsOpen: Dispatch<SetStateAction<boolean>>;
   chatsUnread: number;
-  setChatsUnread: Dispatch<SetStateAction<number>>;
-  refreshChatsUnread: () => Promise<void>;
   handleSelectChat: (chat: Chat) => Promise<void>;
   selectChatById: (id: number) => Promise<void>;
   handleArchiveChats: (ids: number[]) => Promise<void>;
@@ -84,12 +84,12 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
   } = deps;
 
   const [activeChat, setActiveChat] = useState<Chat | null>(null);
-  const [chatListReloadKey, setChatListReloadKey] = useState(0);
   const [activeChatReloadKey, setActiveChatReloadKey] = useState(0);
   const [chatSettingsOpen, setChatSettingsOpen] = useState(false);
-  // Total unread across chats, lifted from ChatList so the mode switcher can
+  // The chat list is a store shared with ChatList, so the mode switcher can
   // badge the Chats tab even when that list isn't mounted.
-  const [chatsUnread, setChatsUnread] = useState(0);
+  useStoreVersion(chatListStore);
+  const chatsUnread = chatListStore.unread();
 
   // Mirror activeChat into a ref for the (registered-once) event subscription.
   const activeChatRef = useRef<Chat | null>(activeChat);
@@ -102,16 +102,8 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
   // the resolved chat is selected.
   const pendingChatRouteRef = useRef(false);
 
-  // Total chat unread, kept current in App (not just in ChatList) so the mode
-  // switcher can badge the Chats tab from any mode. ChatList also reports its
-  // own total via onUnreadChange for instant updates while it's mounted.
-  async function refreshChatsUnread(): Promise<void> {
-    try {
-      const list = await api.chats.list();
-      setChatsUnread(list.reduce((n, c) => n + (c.unread_count ?? 0), 0));
-    } catch {
-      // transient — keep the previous total
-    }
+  function reloadChatList(): void {
+    chatListStore.refresh();
   }
 
   // A side chat opened and left without being used is discarded, so starting
@@ -129,7 +121,7 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
     api.sideChats
       .discard(prev.id)
       .then(() => {
-        setChatListReloadKey((k) => k + 1);
+        reloadChatList();
         setActiveChat((cur) => (cur?.id === prev.id ? null : cur));
       })
       .catch(() => {
@@ -153,16 +145,27 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
   }, [route, activeChat, sidebarMode, atHome]);
 
   // Live sync across windows: chat changes arrive over the shared event bus.
-  // `start()` is idempotent, so every controller starting it is harmless. The
-  // topics controller's handler keeps the topic branches of the event types
-  // both sections share; a chat id wins over a topic or agent id there.
+  // `chatListStore` refetches the list itself; this keeps what depends on the
+  // open chat. The topics controller's handler keeps the topic branches of the
+  // event types both sections share; a chat id wins over a topic or agent id.
   useEffect(() => {
+    // A chat turn changed in the chat the user is viewing (e.g. a linked agent
+    // posted into it): keep it read before the list refetches, so its unread
+    // badge doesn't resurrect when the user navigates away.
+    const offHook = chatListStore.onBusEvent(async (event) => {
+      if (event.type !== "message.changed" || event.chat_id == null) return;
+      if (!isViewing("chat", event.chat_id) || !windowFocused()) return;
+      try {
+        await api.chats.markRead(event.chat_id);
+      } catch {
+        // non-fatal
+      }
+    });
     eventBus.start();
     const off = eventBus.subscribe((event) => {
       if (event.type === "chat.changed") {
         // A chat's own metadata moved — most often auto-naming replacing the
-        // placeholder title. Refresh the list, and the open chat if it's this one.
-        setChatListReloadKey((k) => k + 1);
+        // placeholder title. Refresh the open chat if it's this one.
         const active = activeChatRef.current;
         if (active && (event.chat_id == null || event.chat_id === active.id)) {
           void (async () => {
@@ -173,31 +176,10 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
             }
           })();
         }
-      } else if (event.type === "approval.changed") {
-        if (event.chat_id != null) setChatListReloadKey((k) => k + 1);
       } else if (event.type === "message.changed") {
-        if (event.chat_id != null) {
-          const chatId = event.chat_id;
-          const isActive = isViewing("chat", chatId);
-          // A chat turn changed — refresh the list badges and, if the user is
-          // viewing it, remount the panel so it re-fetches from scratch. When
-          // the change lands in the actively-viewed chat (e.g. a linked agent
-          // posted into it), keep it read so its unread badge doesn't resurrect
-          // when the user navigates away.
-          void (async () => {
-            if (isActive && windowFocused()) {
-              try {
-                await api.chats.markRead(chatId);
-              } catch {
-                // non-fatal
-              }
-            }
-            setChatListReloadKey((k) => k + 1);
-            void refreshChatsUnread();
-          })();
-          if (isActive) {
-            setActiveChatReloadKey((k) => k + 1);
-          }
+        // The user is viewing it: remount the panel so it re-fetches from scratch.
+        if (event.chat_id != null && isViewing("chat", event.chat_id)) {
+          setActiveChatReloadKey((k) => k + 1);
         }
       } else if (event.type === "stream.started") {
         if (event.chat_id != null) {
@@ -206,21 +188,12 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
       } else if (event.type === "stream.ended") {
         if (event.chat_id != null) {
           streamStore.setRemoteStreaming(convKey("chat", event.chat_id), false);
-          setChatListReloadKey((k) => k + 1);
-          void refreshChatsUnread();
-        }
-      } else if (event.type === "read.changed") {
-        // Another tab marked a chat read. Refetch the chat unread state so this
-        // tab's badge + counter clear in sync. This never re-marks anything, so
-        // it can't loop with the active-view read logic.
-        if (event.chat_id != null) {
-          setChatListReloadKey((k) => k + 1);
-          void refreshChatsUnread();
         }
       }
     });
     return () => {
       off();
+      offHook();
     };
   }, []);
 
@@ -231,7 +204,7 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
       if (!chat) return;
       setAtHome(false);
       setSidebarMode("chats");
-      setChatListReloadKey((k) => k + 1);
+      reloadChatList();
       void handleSelectChat(chat);
     }
     window.addEventListener(OPEN_CHAT_EVENT, onOpenChat);
@@ -248,8 +221,7 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
         // non-fatal
       }
     }
-    setChatListReloadKey((k) => k + 1);
-    void refreshChatsUnread();
+    reloadChatList();
   }
 
   async function handleOpenChatNotes(chat: Chat): Promise<void> {
@@ -262,7 +234,7 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
     setActiveChat(chat);
     try {
       await api.chats.markRead(chat.id);
-      setChatListReloadKey((k) => k + 1);
+      reloadChatList();
     } catch {
       // non-fatal
     }
@@ -277,12 +249,12 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
   async function handleArchiveChats(ids: number[]): Promise<void> {
     await Promise.all(ids.map((id) => api.chats.archive(id)));
     if (activeChat && ids.includes(activeChat.id)) setActiveChat(null);
-    setChatListReloadKey((k) => k + 1);
+    reloadChatList();
   }
 
   // Re-fetch the active chat + nudge the list (after rename / pin / clear).
   async function refreshActiveChat(): Promise<void> {
-    setChatListReloadKey((k) => k + 1);
+    reloadChatList();
     const active = activeChatRef.current;
     if (!active) return;
     try {
@@ -296,13 +268,13 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
     if (!activeChat) return;
     const updated = await api.chats.update(activeChat.id, { pinned: !activeChat.pinned });
     setActiveChat(updated);
-    setChatListReloadKey((k) => k + 1);
+    reloadChatList();
   }
 
   async function handleRenameChat(id: number, title: string): Promise<void> {
     const updated = await api.chats.update(id, { title });
     if (activeChatRef.current?.id === id) setActiveChat(updated);
-    setChatListReloadKey((k) => k + 1);
+    reloadChatList();
   }
 
   // Start hero: create a fresh chat and immediately send the user's first
@@ -327,7 +299,7 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
     }
     opts.reveal?.();
     setActiveChat(chat);
-    setChatListReloadKey((k) => k + 1);
+    reloadChatList();
     void streamStore.start(
       convKey("chat", chat.id),
       text || "(attachment attached)",
@@ -386,7 +358,7 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
         setActiveChat(c);
         try {
           await api.chats.markRead(c.id);
-          setChatListReloadKey((k) => k + 1);
+          reloadChatList();
         } catch {
           // non-fatal
         }
@@ -410,15 +382,12 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
     activeChat,
     setActiveChat,
     activeChatRef,
-    chatListReloadKey,
-    setChatListReloadKey,
+    reloadChatList,
     activeChatReloadKey,
     setActiveChatReloadKey,
     chatSettingsOpen,
     setChatSettingsOpen,
     chatsUnread,
-    setChatsUnread,
-    refreshChatsUnread,
     handleSelectChat,
     selectChatById,
     handleArchiveChats,
