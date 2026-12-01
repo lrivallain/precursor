@@ -9,7 +9,8 @@ import { AssessmentPanel } from "./AssessmentPanel";
 import { DocumentEditor, useDocumentDraft } from "./DocumentEditor";
 import { PlanChat } from "./PlanChat";
 import { draftNotice } from "./StepDraftButton";
-import { BTN_PRIMARY, BTN_SECONDARY, INPUT, OverflowMenu, StaleBadge } from "./StepUi";
+import { OverflowMenu } from "../OverflowMenu";
+import { BTN_PRIMARY, BTN_SECONDARY, INPUT, StaleBadge } from "./StepUi";
 import { useProposals } from "./useProposals";
 import { WorkTabs } from "./WorkTabs";
 

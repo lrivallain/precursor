@@ -1,0 +1,1 @@
+- **The topic header fits on a phone.** Below 768px wide, its summary, side chat, step by step, pin and settings buttons fold into one **⋯** menu instead of crowding out the topic's title.

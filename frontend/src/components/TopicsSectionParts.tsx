@@ -1,11 +1,4 @@
-import {
-  ChevronRight,
-  FileText,
-  MessageSquarePlus,
-  Pin,
-  PinOff,
-  Settings as SettingsIcon,
-} from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
 import { InlineTitle } from "./InlineTitle";
 import { IssueStatusBadge } from "./IssueStatusBadge";
@@ -13,11 +6,9 @@ import { IssueLabelChip, IssueStateBadge } from "./IssueTags";
 import { TopicStartHero } from "./StartHero";
 import { TopicSettingsPanel } from "./TopicSettingsPanel";
 import { api } from "../lib/api";
-import { startSideChat } from "../lib/sideChats";
 import { useIsVisibleTab } from "../lib/tabContext";
 import { windowFocused } from "../lib/windowFocus";
-import { StartStepPlanButton } from "./steps/StartStepPlanButton";
-import { toggleTopicSummary } from "../lib/summaryOpen";
+import { TopicHeaderActions } from "./TopicHeaderActions";
 import { topicAncestors } from "../lib/topicTree";
 import type { TopicsController } from "../lib/useTopicsController";
 
@@ -92,49 +83,11 @@ export function TopicsHeader({
           </div>
         )}
       {activeTopic && (
-        <button
-          className="p-2 rounded hover:bg-surface shrink-0"
-          aria-label="Toggle topic summary"
-          data-tooltip={"Topic summary\nStatus, open actions and key information"}
-          onClick={() => toggleTopicSummary(activeTopic.id)}
-        >
-          <FileText size={18} />
-        </button>
-      )}
-      {activeTopic && (
-        <button
-          className="p-2 rounded hover:bg-surface shrink-0"
-          aria-label="New side chat"
-          data-tooltip={"New side chat\nStart a chat linked to this topic, to explore a tangent without adding it here"}
-          onClick={() => void startSideChat(activeTopic.id).catch(() => {})}
-        >
-          <MessageSquarePlus size={18} />
-        </button>
-      )}
-      {activeTopic && <StartStepPlanButton topicId={activeTopic.id} />}
-      {activeTopic && (
-        <button
-          className="p-2 rounded hover:bg-surface shrink-0"
-          aria-label={activeTopic.pinned ? "Unpin topic" : "Pin topic"}
-          data-tooltip={activeTopic.pinned ? "Unpin topic" : "Pin topic"}
-          onClick={togglePin}
-        >
-          {activeTopic.pinned ? (
-            <PinOff size={18} className="text-accent" />
-          ) : (
-            <Pin size={18} />
-          )}
-        </button>
-      )}
-      {activeTopic && (
-        <button
-          className="p-2 rounded hover:bg-surface shrink-0"
-          aria-label="Topic settings"
-          data-tooltip="Topic settings"
-          onClick={() => openTopicSettings("settings")}
-        >
-          <SettingsIcon size={18} />
-        </button>
+        <TopicHeaderActions
+          topic={activeTopic}
+          togglePin={togglePin}
+          openSettings={() => openTopicSettings("settings")}
+        />
       )}
     </>
   );
