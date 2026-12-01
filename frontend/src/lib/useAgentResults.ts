@@ -91,12 +91,13 @@ function useArtifactPermalink(
   const route = useRouteSource();
   useEffect(() => {
     if (!ready || artifacts.length === 0) return;
-    const loc = route.location();
-    const query = new URLSearchParams(loc.search);
-    const raw = query.get("artifact");
+    const raw = new URLSearchParams(route.location().search).get("artifact");
     if (!raw) return;
     const target = artifacts.find((a) => String(a.id) === raw);
     if (target) openArtifact(target);
+    // Read the route again: opening the artifact may have left an event link.
+    const loc = route.location();
+    const query = new URLSearchParams(loc.search);
     query.delete("artifact");
     const qs = query.toString();
     route.navigate(loc.pathname + (qs ? `?${qs}` : "") + loc.hash, { replace: true });
