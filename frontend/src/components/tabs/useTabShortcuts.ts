@@ -118,7 +118,12 @@ function useLeaderSequence(onPickTab: () => void): void {
     };
     function onKey(e: KeyboardEvent): void {
       // A held key repeats: holding `t` must not turn into `t t`.
-      if (e.repeat || (armedAt == null && (isTypingTarget(e) || isModalOpen()))) return;
+      if (e.repeat) return;
+      // Focus moved into a field or a dialog after `t`: the key is typed, not a command.
+      if (isTypingTarget(e) || isModalOpen()) {
+        if (armedAt != null) disarm();
+        return;
+      }
       const step = leaderStep(armedAt, e, Date.now());
       if (step.type === "pass") return;
       if (step.type === "arm") {

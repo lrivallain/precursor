@@ -193,7 +193,7 @@ function ShellPalette({
       tabItems={tabPaletteItems(tabs, onClose)}
       tabCommands={tabCommandItems(tabs, onClose, onPickTab)}
       tabsOnly={tabsOnly}
-      initialQuery={paletteActions.initialQuery()}
+      initialQuery={tabsOnly ? "" : paletteActions.initialQuery()}
     />
   );
 }
