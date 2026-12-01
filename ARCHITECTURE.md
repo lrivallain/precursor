@@ -101,6 +101,7 @@ Conventions that keep this reusable:
 | Hover hints | `data-tooltip="..."` (not `title`) | `components/Tooltip.tsx` |
 | A confirmation dialog | `useConfirm()` | `components/ConfirmDialog.tsx` |
 | A dropdown | `Select` | `components/Select.tsx` |
+| A "⋯" menu of secondary actions (a toolbar that folds on a phone, a screen's less common actions) | `OverflowMenu` (`items`, `buttonClassName` to match the toolbar) | `components/OverflowMenu.tsx` |
 | An async action with a busy flag and an inline error | `useBusyAction()` | `lib/useBusyAction.ts` |
 | A "Copied!" style feedback that clears itself | `useFlash(ms)` | `lib/useFlash.ts` |
 | Something app-wide (once per window): a modal, a global shortcut, a window listener, a single store callback | `AppShell`; a workspace opens its panels through `useShell()` (`openPalette`, `openSettings`, `openArchive`) | `components/shell/AppShell.tsx`, `components/shell/shellContext.ts` |

@@ -11,12 +11,11 @@ import { useProposals } from "./useProposals";
 import { WorkTabs } from "./WorkTabs";
 import { AssessmentPanel } from "./AssessmentPanel";
 import { GuidancePanel, useStepDraft } from "./StepDraftButton";
+import { OverflowMenu, type MenuItem } from "../OverflowMenu";
 import {
   BTN_PRIMARY,
   BTN_SECONDARY,
-  OverflowMenu,
   StepStatusPill,
-  type MenuItem,
 } from "./StepUi";
 import type { Step } from "../../lib/types";
 

@@ -30,6 +30,7 @@ collections, search, list, persona footer). Tap outside it, **×**, or press
 | [Workspaces](/features/workspaces) | File tree → file is a list → detail flow, with a back arrow. |
 | Workspace discussion | Opens **over** the workspace (below **1024px**, so tablets keep tree and editor side by side). |
 | Conversation stats | Hidden. |
+| Topic header buttons | Summary, side chat, step by step, pin and settings fold into one **⋯** menu, so the title keeps its room. |
 
 Your desktop panel sizes and preferences are kept for when the screen is wide
 enough again.

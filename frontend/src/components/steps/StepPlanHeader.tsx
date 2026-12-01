@@ -14,14 +14,13 @@ import { LinkTopicDialog } from "./LinkTopicDialog";
 import { dropPlanDrafts } from "../../lib/stepDrafts";
 import { TabIdContext } from "../../lib/tabContext";
 import { stepsHeaderSlotId } from "./StepsSectionParts";
+import { OverflowMenu, type MenuItem } from "../OverflowMenu";
 import {
   BTN_PRIMARY,
   ErrorBanner,
-  OverflowMenu,
   PlanStatusPill,
   ProvisionalBadge,
   StaleBadge,
-  type MenuItem,
 } from "./StepUi";
 import type { StepSelection } from "./WorkingView";
 
