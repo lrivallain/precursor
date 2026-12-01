@@ -15,7 +15,6 @@ import { useRouteSource } from "./useRoute";
 import { useConfirm } from "../components/ConfirmDialog";
 import { archiveTopic } from "./sideChats";
 import { convKey, streamStore } from "./streamStore";
-import { useTranscriptReload } from "./useTranscriptReload";
 import { collectionListStore, topicTreeStore } from "./topicStores";
 import { totalUnread } from "./topicTree";
 import type { Collection, Topic, TopicNode } from "./types";
@@ -121,8 +120,6 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
   // Mirror activeTopic into a ref so the onComplete callback (set up once)
   // can read the current value without resubscribing on every change.
   const activeTopicRef = useRef<Topic | null>(activeTopic);
-  // Another copy of this topic (a pane beside) changed its transcript.
-  useTranscriptReload("topic", () => activeTopicRef.current?.id ?? null, () => setChatReloadKey((k) => k + 1));
   useEffect(() => {
     activeTopicRef.current = activeTopic;
   }, [activeTopic]);

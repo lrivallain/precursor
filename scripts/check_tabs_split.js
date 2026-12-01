@@ -4,7 +4,8 @@
 // following the focused pane, an unfocused
 // pane keeping its own route, reload, closing a pane, and phones showing one
 // pane, and moving a tab between panes without remounting it (draft, scroll,
-// Monaco edit). Run it like check_tabs_keepalive.js:
+// Monaco edit), and a sibling copy refetching an edit while it keeps its
+// draft and pending undo. Run it like check_tabs_keepalive.js:
 //
 //   ./scripts/demo_server.sh &
 //   NODE_PATH=.demo/node_modules node scripts/check_tabs_split.js
@@ -77,6 +78,41 @@ async function leader(page, key) {
   await page.keyboard.press("t");
   await page.keyboard.press(key);
   await sleep(300);
+}
+
+// One chat in two panes: an edit on the left reaches the right copy, which
+// refetches in place and keeps its draft and its pending (undoable) delete.
+// The edit is restored at the end, so the demo data is left as it was.
+async function checkSiblingRefetch(page) {
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto(`${BASE}/chats/regex-for-semver-tags`, { waitUntil: "networkidle" });
+  await leader(page, "s");
+  await sleep(800);
+  const [left, right] = [await paneWorkspace(page, 0), await paneWorkspace(page, 1)];
+  const reply = (ws) => ws.getByText("Anchoring both ends").last();
+  await right.locator("textarea[data-composer]").fill("right draft");
+  await reply(right).hover();
+  await right.getByRole("button", { name: "Delete message" }).last().click();
+  await reply(left).hover();
+  await left.getByRole("button", { name: "Edit reply" }).last().click();
+  const editor = left.getByRole("textbox", { name: "Edit reply" });
+  const original = await editor.inputValue();
+  await editor.fill(`${original} (edited in the left pane)`);
+  await left.getByRole("button", { name: "Save", exact: true }).click();
+  await sleep(800);
+  check("the right copy keeps its draft", (await right.locator("textarea[data-composer]").inputValue()) === "right draft");
+  const undo = right.getByRole("button", { name: /^Undo: restore/ });
+  check("the right copy keeps its pending delete", await undo.isVisible());
+  await undo.click();
+  await sleep(500);
+  check("the right copy refetched the edit", (await right.getByText("(edited in the left pane)").count()) > 0);
+  // Put the reply back as it was.
+  await reply(left).hover();
+  await left.getByRole("button", { name: "Edit reply" }).last().click();
+  await left.getByRole("textbox", { name: "Edit reply" }).fill(original);
+  await left.getByRole("button", { name: "Save", exact: true }).click();
+  await sleep(800);
+  check("the demo reply is restored", (await right.getByText("(edited in the left pane)").count()) === 0);
 }
 
 async function run() {
@@ -177,6 +213,8 @@ async function run() {
   await leader(page, "s");
   const after3 = await layout(page);
   check("t s does nothing when the focused pane is too narrow", after3.urls.length === 3, JSON.stringify(after3));
+
+  await checkSiblingRefetch(page);
 
   // Phones: the focused pane only.
   await page.setViewportSize({ width: 600, height: 900 });

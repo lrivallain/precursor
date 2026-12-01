@@ -20,6 +20,17 @@ export function onTranscriptChanged(fn: Listener): () => void {
   return () => void listeners.delete(fn);
 }
 
+/**
+ * Run `refetch` when another copy (not tab `self`) changed conversation `key`.
+ * Returns the unsubscribe. The copy refetches its messages in place: its
+ * panel isn't remounted, so its draft, attachments and pending undo stay.
+ */
+export function onSiblingChange(key: string, self: string | null, refetch: () => void): () => void {
+  return onTranscriptChanged((changed, origin) => {
+    if (changed === key && (origin == null || origin !== self)) refetch();
+  });
+}
+
 /** `api` whose transcript mutations, once they succeed, notify the other copies of `key`. */
 export function withTranscriptSync(api: ContainerApi, key: string, origin: string | null): ContainerApi {
   const after =

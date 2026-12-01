@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ContainerApi } from "./api";
-import { onTranscriptChanged, withTranscriptSync } from "./transcriptSync";
+import { onSiblingChange, onTranscriptChanged, transcriptChanged, withTranscriptSync } from "./transcriptSync";
 
 describe("withTranscriptSync", () => {
   it("tells the other copies after a mutation succeeds, never after a failure", async () => {
@@ -22,3 +22,24 @@ describe("withTranscriptSync", () => {
     expect(seen).toEqual([["chat:1", "tab-a"]]);
   });
 });
+
+describe("onSiblingChange", () => {
+  it("refetches the other copies in place, never the copy that made the change", () => {
+    const left = vi.fn();
+    const right = vi.fn();
+    const offLeft = onSiblingChange("chat:1", "tab-left", left);
+    const offRight = onSiblingChange("chat:1", "tab-right", right);
+    // A reply deleted on the left: only the right copy refetches (its panel
+    // is not remounted, so its draft and pending undo are left alone).
+    transcriptChanged("chat:1", "tab-left");
+    transcriptChanged("chat:2", "tab-left");
+    expect(left).not.toHaveBeenCalled();
+    expect(right).toHaveBeenCalledTimes(1);
+    // A clear from outside a tab (a settings panel) refetches every copy.
+    transcriptChanged("chat:1", null);
+    expect(left).toHaveBeenCalledTimes(1);
+    offLeft();
+    offRight();
+  });
+});
+

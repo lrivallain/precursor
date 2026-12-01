@@ -45,7 +45,7 @@ import { useWindowedMessages } from "./useWindowedMessages";
 import { useDiscussionTarget, useMessageJump } from "./useMessageLink";
 import type { ComposerAttachments } from "../components/Composer";
 import { useTabId } from "./tabContext";
-import { withTranscriptSync } from "./transcriptSync";
+import { onSiblingChange, withTranscriptSync } from "./transcriptSync";
 import type { Message, WorkspaceTurnContext } from "./types";
 
 /**
@@ -419,6 +419,18 @@ export function useConversation({
     // re-running on its identity would cancel the in-flight reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streaming, streamKey]);
+
+  // Another copy of this conversation (a pane beside) changed its transcript:
+  // refetch the messages in place, keeping this copy's draft, attachments and
+  // pending undo (a remount would drop them, and commit a pending delete).
+  useEffect(
+    () =>
+      onSiblingChange(streamKey, tabId, () => {
+        if (!streamStore.isStreaming(streamKey)) void reloadMessages();
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [streamKey, tabId],
+  );
 
   const seenReloadSignal = useRef(reloadSignal);
   useEffect(() => {
