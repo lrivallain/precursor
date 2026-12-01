@@ -708,3 +708,20 @@ export function mergeConversation(
 export function useStreamVersion(): number {
   return useStoreVersion(streamStore);
 }
+
+/**
+ * One conversation's live stream state, re-rendering on every store change.
+ * Read through a hook so the React Compiler treats the values as frozen and
+ * can keep the memos that depend on them.
+ */
+export function useStreamView(key: string) {
+  useStreamVersion();
+  return {
+    streaming: streamStore.isStreaming(key),
+    pendingContent: streamStore.pendingContent(key),
+    pendingReasoning: streamStore.pendingReasoning(key),
+    queued: streamStore.queued(key),
+    buffered: streamStore.bufferedMessages(key),
+    hasSession: streamStore.hasSession(key),
+  };
+}

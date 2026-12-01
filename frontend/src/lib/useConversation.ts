@@ -23,7 +23,7 @@ import {
   convKey,
   mergeConversation,
   streamStore,
-  useStreamVersion,
+  useStreamView,
   type ConvKind,
 } from "./streamStore";
 import { failedTurnUserMessageId } from "./systemNotice";
@@ -208,16 +208,11 @@ export function useConversation({
 
   // Subscribe to the global streaming store. The store owns the AbortController
   // and SSE handler so a stream survives switching conversations.
-  useStreamVersion();
   const streamKey = convKey(kind, id);
+  const { streaming, pendingContent, pendingReasoning, queued, buffered, hasSession } =
+    useStreamView(streamKey);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<{ key: string; message: string } | null>(null);
-  const streaming = streamStore.isStreaming(streamKey);
-  const pendingContent = streamStore.pendingContent(streamKey);
-  const pendingReasoning = streamStore.pendingReasoning(streamKey);
-  const queued = streamStore.queued(streamKey);
-  const buffered = streamStore.bufferedMessages(streamKey);
-  const hasSession = streamStore.hasSession(streamKey);
   const messages = useMemo<Message[]>(
     () => (hasSession ? mergeConversation(persisted, buffered) : persisted),
     [persisted, buffered, hasSession],
