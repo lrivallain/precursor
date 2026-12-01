@@ -65,6 +65,16 @@ const probed = (page, tabId) =>
     return { tag: el?.dataset.probe ?? null, scroll: el?.querySelector("[data-probe-scroll]")?.scrollTop ?? null };
   }, tabId);
 
+// Click the editor's first line and type at its start. Monaco renders only
+// the lines in view, and a narrow pane (a 360 px pane is mostly its tab's
+// sidebar) may leave room for a single line: the edit must be on line 1 to
+// be readable from the DOM after a move.
+async function editAtTop(page, monaco) {
+  const box = await monaco.boundingBox();
+  await page.mouse.click(box.x + 80, box.y + 8);
+  await page.keyboard.press("Home");
+}
+
 // ⌘-click an in-app link: a background tab in the focused pane.
 async function openInBackground(page, url) {
   await page.evaluate((href) => {
@@ -164,9 +174,8 @@ async function checkDrag(page) {
   await tabEl(page, fileTab).click();
   const monaco = (await paneWorkspace(page, 0)).locator(".monaco-editor");
   await monaco.waitFor();
-  await monaco.click();
-  await page.keyboard.press("ControlOrMeta+End");
-  await page.keyboard.type("#dragged");
+  await editAtTop(page, monaco);
+  await page.keyboard.type("#dragged ");
   await probe(page, fileTab);
   await drag(page, tabEl(page, fileTab), tabEl(page, topicTab), "end");
   l = await layout(page);
@@ -370,9 +379,8 @@ async function run() {
   await rightTabs.filter({ hasText: /weekly-digest|Files|Workspaces/ }).click();
   const monaco = (await paneWorkspace(page, 1)).locator(".monaco-editor");
   await monaco.waitFor();
-  await monaco.click();
-  await page.keyboard.press("ControlOrMeta+End");
-  await page.keyboard.type("#unsaved");
+  await editAtTop(page, monaco);
+  await page.keyboard.type("#unsaved ");
   const fileTab = await (await paneWorkspace(page, 1)).getAttribute("data-tab-id");
   await probe(page, fileTab);
   await rightTabs.filter({ hasText: /weekly-digest|Files|Workspaces/ }).click({ button: "right" });
