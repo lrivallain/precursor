@@ -114,6 +114,7 @@ Conventions that keep this reusable:
 | A polling timer in a workspace (paused while its tab is hidden) | `useTabInterval(fn, ms, enabled)` | `lib/useTabInterval.ts` |
 | Open an item in a background tab: ⌘/Ctrl-click and middle click on a row that isn't a link, the "Open in new tab" menu row | `newTabClickProps(url, onSelect)`, `openInNewTabItem(url)`, `openInBackgroundTab(url)` | `components/tabs/openInNewTab.ts` |
 | Drag-reorder a row of items (tabs, sidebar sections) | `useDragReorder(onMove, axis)` | `lib/useDragReorder.ts` |
+| A keyboard shortcut: declare it in the registry (keys, help text, matcher), test it with `matchesShortcut(id, e)`; the help dialog lists it | `SHORTCUTS`, `matchesShortcut`, `shortcutGroups` | `lib/shortcuts.ts` |
 | A bare-key shortcut that must not fire while typing | `isTypingTarget(e)`; the `t` tab sequence: `leaderStep` | `lib/typingTarget.ts`, `lib/tabLeader.ts` |
 | Live speech capture that outlives its view (one at a time), its state and stop action | `liveCaptureStore` / `useLiveCapture()`; the Live view's handle is `useConversationTranscriber` | `lib/liveCaptureStore.ts`, `lib/liveCaptureSession.ts` |
 | The M365 agenda (WorkIQ) and its Past / Current & upcoming list; hide M365 surfaces when WorkIQ is off | `useAgenda()`, `MeetingAgendaList`, `useM365Enabled()` | `lib/useAgenda.ts`, `components/MeetingAgendaList.tsx`, `lib/settingsStore.ts` |

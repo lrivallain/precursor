@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { isModalOpen } from "./openModal";
+import { matchesShortcut } from "./shortcuts";
 import { isTypingTarget } from "./typingTarget";
 import { useIsActiveTab } from "./tabContext";
 
@@ -75,19 +76,19 @@ export function useGlobalShortcuts(deps: GlobalShortcutsDeps): void {
   // same rules as "/": never while typing, never over a dialog.
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.shiftKey && e.key.toLowerCase() === "k") {
+      if (matchesShortcut("askIQ", e)) {
         e.preventDefault();
         if (isModalOpen(OTHER_MODAL)) return;
         setPaletteOpen(false);
         askRef.current(selectedText());
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      if (matchesShortcut("palette", e)) {
         e.preventDefault();
         setPaletteOpen((o) => !o);
         return;
       }
-      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (matchesShortcut("paletteSlash", e)) {
         if (isTypingTarget(e)) return;
         // Any open modal (including the palette itself) keeps the key.
         if (isModalOpen()) return;
@@ -95,10 +96,10 @@ export function useGlobalShortcuts(deps: GlobalShortcutsDeps): void {
         setPaletteOpen(true);
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-      const isHelp = e.key === "?";
-      const isComposer = e.key === "c" && !e.shiftKey;
-      const isNew = e.key === "n" && !e.shiftKey;
+      if (e.repeat) return;
+      const isHelp = matchesShortcut("help", e);
+      const isComposer = matchesShortcut("focusComposer", e);
+      const isNew = matchesShortcut("newItem", e);
       if (!isHelp && !isComposer && !isNew) return;
       if (isTypingTarget(e) || isModalOpen()) return;
       if (isHelp) {

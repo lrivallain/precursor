@@ -3,26 +3,18 @@
 // keeps ⌘/Ctrl+T, W, Tab and 1…9 for itself, so these are the tab keys that
 // always work. Pure: components/tabs/useTabShortcuts.ts feeds it key presses.
 
-export type LeaderAction =
-  | { kind: "new" }
-  | { kind: "close" }
-  | { kind: "reopen" }
-  | { kind: "goto"; n: number }
-  | { kind: "cycle"; delta: 1 | -1 }
-  | { kind: "pick" };
+import { SHORTCUTS, shortcutsWith, type LeaderAction } from "./shortcuts";
+
+export type { LeaderAction };
 
 /** How long after `t` the next key still counts. */
 export const LEADER_TIMEOUT_MS = 1500;
 
-/** The keys that may follow `t`, for the hint and the help. */
-export const LEADER_KEYS: { keys: string; label: string }[] = [
-  { keys: "n", label: "New tab" },
-  { keys: "w", label: "Close tab" },
-  { keys: "u", label: "Reopen closed tab" },
-  { keys: "1…9", label: "Go to tab" },
-  { keys: "] [", label: "Next / previous tab" },
-  { keys: "t", label: "Go to tab…" },
-];
+/** The keys that may follow `t`, for the hint (from the shortcut registry). */
+export const LEADER_KEYS: { keys: string; label: string }[] = shortcutsWith("leader").map(([id, l]) => ({
+  keys: l.key,
+  label: SHORTCUTS[id].description.replace(/ \(.*\)$/, ""),
+}));
 
 /** The parts of a key press the sequence reads. */
 export interface LeaderKey {
@@ -43,14 +35,10 @@ export type LeaderStep =
   | { type: "cancel"; consume: boolean }
   | { type: "action"; action: LeaderAction };
 
-const LETTERS: Record<string, LeaderAction> = {
-  n: { kind: "new" },
-  w: { kind: "close" },
-  u: { kind: "reopen" },
-  t: { kind: "pick" },
-  "]": { kind: "cycle", delta: 1 },
-  "[": { kind: "cycle", delta: -1 },
-};
+// The letters after `t`, from the registry; digits are read apart.
+const LETTERS: Record<string, LeaderAction> = Object.fromEntries(
+  shortcutsWith("leader").flatMap(([, l]) => (l.action.kind === "goto" ? [] : [[l.key, l.action]])),
+);
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "OS"]);
 

@@ -11,6 +11,8 @@ export interface ShellServices {
   /** Open the settings, on `category` when given. */
   openSettings: (category?: string) => void;
   openArchive: () => void;
+  /** The keyboard shortcuts list (also `?`). */
+  openShortcuts: () => void;
   /** `null` until the first fetch resolves. */
   pluginDescriptors: PluginDescriptor[] | null;
   enabledSections: SectionPlugin[];

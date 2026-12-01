@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Emitter } from "../../lib/externalStore";
 import { isModalOpen } from "../../lib/openModal";
+import { IS_MAC, isInstalledApp, shortcutsWith, type ShortcutId } from "../../lib/shortcuts";
 import { LEADER_TIMEOUT_MS, leaderStep, type LeaderAction } from "../../lib/tabLeader";
 import { getTabsStore, type TabsStore } from "../../lib/tabsStore";
 import { isTypingTarget } from "../../lib/typingTarget";
@@ -12,13 +13,6 @@ import { isTypingTarget } from "../../lib/typingTarget";
 //   never overridden. Only ⌘ counts on a Mac, so ⌃T (transpose) and friends
 //   keep working in text fields. Keys are read from `code`.
 
-function isInstalledApp(): boolean {
-  return ["standalone", "window-controls-overlay", "minimal-ui"].some(
-    (mode) => window.matchMedia?.(`(display-mode: ${mode})`).matches,
-  );
-}
-
-const IS_MAC = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform);
 
 type TabAction = () => void;
 
@@ -46,23 +40,26 @@ function modifierOf(e: KeyboardEvent, mac: boolean): "meta" | "ctrl" | null {
   return held[0] === "meta" && !mac ? null : held[0];
 }
 
-const CHORDS: Record<string, (tabs: TabsStore, count: number) => TabAction | null> = {
-  "ctrl+Tab": (tabs) => () => tabs.cycle(1),
-  "ctrl+shift+Tab": (tabs) => () => tabs.cycle(-1),
-  "mod+KeyT": (tabs) => () => void tabs.openHome(),
-  "mod+shift+KeyT": (tabs) => () => tabs.reopenClosed(),
+// What each of the installed app's chords does, by registry id (lib/shortcuts.ts holds the keys).
+export const APP_TAB_ACTIONS: Partial<Record<ShortcutId, (tabs: TabsStore, count: number, digit: number) => TabAction | null>> = {
+  appTabNext: (tabs) => () => tabs.cycle(1),
+  appTabPrev: (tabs) => () => tabs.cycle(-1),
+  appTabNew: (tabs) => () => void tabs.openHome(),
+  appTabReopen: (tabs) => () => tabs.reopenClosed(),
   // One tab: ⌘W closes the window as it always did.
-  "mod+KeyW": (tabs, count) => (count > 1 ? () => tabs.close() : null),
+  appTabClose: (tabs, count) => (count > 1 ? () => tabs.close() : null),
+  appTabGoto: (tabs, count, digit) => (count > 1 ? () => tabs.activateNumber(digit) : null),
 };
+
+const CHORD_IDS = new Map(shortcutsWith("chord").map(([id, chord]) => [chord, id]));
 
 /** The installed app's tab action for a key press, or null. */
 export function tabShortcut(e: KeyboardEvent, tabCount: number): TabAction | null {
   const chord = chordOf(e, { installed: isInstalledApp(), mac: IS_MAC });
   if (!chord) return null;
-  const tabs = getTabsStore();
   const digit = /^mod\+Digit([1-9])$/.exec(chord);
-  if (digit) return tabCount > 1 ? () => tabs.activateNumber(Number(digit[1])) : null;
-  return CHORDS[chord]?.(tabs, tabCount) ?? null;
+  const id = CHORD_IDS.get(digit ? "mod+Digit" : chord);
+  return (id && APP_TAB_ACTIONS[id]?.(getTabsStore(), tabCount, Number(digit?.[1] ?? 0))) || null;
 }
 
 /** What a `t` sequence does. */

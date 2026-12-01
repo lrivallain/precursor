@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { RefineTextarea } from "./RefineTextarea";
 import { focusTextareaAt } from "../lib/markdownCaret";
 import type { ReplyEditSelection } from "../lib/useReplyEdit";
+import { matchesShortcut } from "../lib/shortcuts";
 
 interface Props {
   content: string;
@@ -54,7 +55,7 @@ export function ReplyEditor({ content, selection, saving, error, onSave, onCance
           if (e.key === "Escape") {
             e.preventDefault();
             onCancel();
-          } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && changed) {
+          } else if (matchesShortcut("submit", e) && changed) {
             e.preventDefault();
             onSave(text);
           }

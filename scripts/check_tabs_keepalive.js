@@ -269,6 +269,15 @@ async function checkGestures(browser) {
   const highlighted = await page.locator(".search-hl").filter({ visible: true }).count();
   check("the hit's tab, once shown, keeps ?q= and highlights", highlighted > 0 && page.url().includes("q=semver"), `${highlighted} marks, ${page.url()}`);
 
+  // The persona menu opens the shortcut list, which shows this context's keys.
+  await page.getByRole("button", { name: /Guest/ }).filter({ visible: true }).first().click();
+  await page.getByRole("menuitem", { name: /Keyboard shortcuts/ }).click();
+  const help = page.getByRole("dialog");
+  const helpRows = async (id) => help.locator(`[data-shortcut="${id}"]`).count();
+  check("the persona menu opens the shortcut list", await help.isVisible());
+  check("in a browser tab, the list has the t keys and not the app's ⌘T", (await helpRows("tabNew")) === 1 && (await helpRows("appTabNew")) === 0);
+  await page.keyboard.press("Escape");
+
   // A workflow tab's dot.
   await page.evaluate(() => sessionStorage.clear());
   await page.goto(`${BASE}/workflows/1`, { waitUntil: "networkidle" });

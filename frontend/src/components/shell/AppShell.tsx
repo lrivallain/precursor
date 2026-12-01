@@ -101,6 +101,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       openPalette: () => setPaletteOpen(true),
       openSettings,
       openArchive: () => setArchiveOpen(true),
+      openShortcuts: () => setShortcutsOpen(true),
       pluginDescriptors,
       enabledSections,
     }),

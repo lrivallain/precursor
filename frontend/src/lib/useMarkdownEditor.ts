@@ -1,6 +1,7 @@
 import { useCallback, type KeyboardEvent, type RefObject } from "react";
 
 import { applyMarkdown, type MarkdownAction } from "./markdownFormat";
+import { matchesShortcut, type ShortcutId } from "./shortcuts";
 
 export interface UseMarkdownEditor {
   /** Apply a formatting action to the current selection of the textarea. */
@@ -12,23 +13,17 @@ export interface UseMarkdownEditor {
   handleKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean;
 }
 
-/** ⌘/Ctrl + key → formatting action. ⇧ is required only for strikethrough. */
+const FORMAT_SHORTCUTS: [ShortcutId, MarkdownAction][] = [
+  ["bold", "bold"],
+  ["italic", "italic"],
+  ["link", "link"],
+  ["code", "code"],
+  ["strike", "strikethrough"],
+];
+
+/** ⌘/Ctrl + key → formatting action (keys from the shortcut registry). */
 function actionForKey(e: KeyboardEvent<HTMLTextAreaElement>): MarkdownAction | null {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
-  const key = e.key.toLowerCase();
-  if (e.shiftKey) return key === "x" ? "strikethrough" : null;
-  switch (key) {
-    case "b":
-      return "bold";
-    case "i":
-      return "italic";
-    case "k":
-      return "link";
-    case "e":
-      return "code";
-    default:
-      return null;
-  }
+  return FORMAT_SHORTCUTS.find(([id]) => matchesShortcut(id, e))?.[1] ?? null;
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { CodeEditorProps } from "./CodeEditor";
+import { isSaveShortcut } from "../lib/useSaveShortcut";
 
 /**
  * The editor when Monaco's chunk can't be loaded (typically a tab left open
@@ -13,7 +14,7 @@ export function PlainTextEditor({ value, onChange, onSave }: CodeEditorProps) {
       spellCheck={false}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        if (isSaveShortcut(e)) {
           e.preventDefault();
           onSave(e.currentTarget.value);
         }

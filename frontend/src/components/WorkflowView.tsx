@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTabInterval } from "../lib/useTabInterval";
+import { matchesShortcut } from "../lib/shortcuts";
 import {
   Archive,
   ArrowLeft,
@@ -1115,10 +1116,9 @@ export function WorkflowView({
               value={brief}
               onChange={(e) => setBrief(e.target.value.slice(0, 8000))}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  void startRun(true);
-                }
+                if (!matchesShortcut("submit", e)) return;
+                e.preventDefault();
+                void startRun(true);
               }}
               rows={3}
               placeholder="e.g. Analyse /data/q3-sales.csv — focus on the EMEA region and flag anything below target."

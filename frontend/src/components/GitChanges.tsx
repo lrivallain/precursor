@@ -23,6 +23,7 @@ import type {
   GitFileStatus,
 } from "../lib/types";
 import type { ConfirmOptions } from "./ConfirmDialog";
+import { matchesShortcut } from "../lib/shortcuts";
 
 // Monaco's diff editor, in the same lazy chunk family as the file editor.
 const DiffEditor = lazy(() =>
@@ -168,7 +169,7 @@ export function ChangesPanel({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    if (matchesShortcut("submit", e)) {
       e.preventDefault();
       void commit(false);
     }

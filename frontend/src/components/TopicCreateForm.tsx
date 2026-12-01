@@ -4,6 +4,7 @@ import { Select } from "./Select";
 import { RefineTextarea } from "./RefineTextarea";
 import { useSettings } from "../lib/settingsStore";
 import type { Collection, Topic, TopicNode } from "../lib/types";
+import { matchesShortcut } from "../lib/shortcuts";
 
 interface Props {
   /**
@@ -131,7 +132,7 @@ export function TopicCreateForm({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
+            if (matchesShortcut("submit", e)) void submit();
           }}
           placeholder="Short, descriptive title"
           className="w-full bg-surface border border-border rounded px-2 py-1.5 text-sm outline-none focus:border-accent"

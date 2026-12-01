@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chordOf } from "./useTabShortcuts";
+import { shortcutsWith } from "../../lib/shortcuts";
+import { APP_TAB_ACTIONS, chordOf } from "./useTabShortcuts";
 
 function key(init: Partial<KeyboardEvent> & { tag?: string }): KeyboardEvent {
   const target = { tagName: init.tag ?? "BODY", isContentEditable: false, closest: () => null };
@@ -29,5 +30,11 @@ describe("chordOf", () => {
     expect(chordOf(key({ altKey: true, code: "Digit2" }), browserMac)).toBeNull();
     expect(chordOf(key({ altKey: true, code: "KeyT" }), appMac)).toBeNull();
     expect(chordOf(key({ code: "KeyT" }), browserMac)).toBeNull();
+  });
+});
+
+describe("the installed app's tab keys", () => {
+  it("handles exactly the chords the registry lists", () => {
+    expect(Object.keys(APP_TAB_ACTIONS).sort()).toEqual(shortcutsWith("chord").map(([id]) => id).sort());
   });
 });

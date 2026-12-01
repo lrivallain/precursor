@@ -4,8 +4,11 @@ title: Keyboard shortcuts
 
 # Keyboard shortcuts
 
-Press **?** anywhere (or pick **Keyboard shortcuts** in the ⌘K palette) to see
-the list in the app. On Windows and Linux, read ⌘ as **Ctrl**.
+Press **?** anywhere, or pick **Keyboard shortcuts** in the ⌘K palette or in
+the menu under your name (bottom of the sidebar), to see the list in the app.
+It shows the keys that apply where you are: in a browser tab or the installed
+app, on macOS or on Windows and Linux. On Windows and Linux, read ⌘ as
+**Ctrl**.
 
 ## Anywhere
 
@@ -63,6 +66,33 @@ See [Tabs](/features/tabs).
 | **Shift+Enter** (or **Option/Alt+Enter**) | Insert a newline. |
 | **↑** / **↓** | Recall earlier messages. |
 | **Esc** | Stop the reply that is streaming. |
+
+## Command palette
+
+| Keys | Action |
+| --- | --- |
+| **↑** / **↓** | Move through the results |
+| **Enter** | Open the highlighted result |
+| **0…9** | Open that numbered row (before you type) |
+| **Tab** | Ask IQ the question you typed |
+| **⌘-click**, middle click | Open a search hit in a background tab |
+
+## Text and Markdown fields
+
+| Keys | Action |
+| --- | --- |
+| **⌘B** / **⌘I** / **⌘E** | Bold, italic, inline code |
+| **⌘K** | Link (in a Markdown field) |
+| **⌘⇧X** | Strikethrough |
+| **⌘Enter** | Submit the form: a new topic, a commit message, an edited reply, a workflow brief |
+| **Esc** | Cancel an inline edit (a title, a reply) |
+
+## Files and editors
+
+| Keys | Action |
+| --- | --- |
+| **⌘S** | Save the open file or document |
+| **+** / **−** / **0** | Zoom in, out or reset an image or text preview (also ⌘ + mouse wheel) |
 
 ## Floating quick actions
 

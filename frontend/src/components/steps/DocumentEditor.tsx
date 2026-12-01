@@ -8,6 +8,7 @@ import { RefineTextarea } from "../RefineTextarea";
 import { EditPreviewTabs, type EditPreview } from "./EditPreviewTabs";
 import { BTN_SECONDARY, BTN_SMALL } from "./StepUi";
 import { VersionHistory, type VersionRow } from "./VersionHistory";
+import { isSaveShortcut } from "../../lib/useSaveShortcut";
 
 /**
  * The unsaved text of a versioned document (a step's artifact, a plan's final
@@ -169,7 +170,7 @@ export function DocumentEditor({
             markdown
             rows={16}
             onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+              if (isSaveShortcut(e)) {
                 e.preventDefault();
                 void save();
               }

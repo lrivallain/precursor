@@ -1,11 +1,10 @@
+import { matchesShortcut, type KeyLike } from "./shortcuts";
 import { useEffect, useRef } from "react";
 import { useIsActiveTab } from "./tabContext";
 
-type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
-
 /** Cmd+S on macOS, Ctrl+S elsewhere (either is accepted, as Monaco does). */
 export function isSaveShortcut(e: KeyLike): boolean {
-  return (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s";
+  return matchesShortcut("save", e);
 }
 
 /**
