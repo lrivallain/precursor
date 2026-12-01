@@ -2,11 +2,9 @@ import { useEffect, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
 // Shell state the window-level shortcuts drive. Both setters are React state
-// setters, so they're stable: each listener registers exactly when it did
-// inline in App — the drawer's only while it's open, the palette's once.
+// setters, so they're stable: the listener registers once, in the app shell.
+// "n" and ⌘⇧K act on the active workspace.
 export interface GlobalShortcutsDeps {
-  mobileNavOpen: boolean;
-  setMobileNavOpen: Dispatch<SetStateAction<boolean>>;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
   setShortcutsOpen: Dispatch<SetStateAction<boolean>>;
   /** ⌘⇧K: open the IQ section, seeding the question with the selected text. */
@@ -61,17 +59,14 @@ function isTypingTarget(e: KeyboardEvent): boolean {
   return false;
 }
 
-// Kept as two listeners rather than one: the drawer's Escape handler is only
-// attached while the drawer is open, so folding it into the palette's
-// always-on listener would change when (and in which order) it's registered.
-export function useGlobalShortcuts(deps: GlobalShortcutsDeps): void {
-  const { mobileNavOpen, setMobileNavOpen, setPaletteOpen, setShortcutsOpen, onAskIQ, onNew } = deps;
-  // The listener registers once; read the latest callback through a ref.
-  const askRef = useRef(onAskIQ);
-  askRef.current = onAskIQ;
-  const newRef = useRef(onNew);
-  newRef.current = onNew;
-
+// Escape closes a workspace's mobile drawer. Kept apart from the shell's
+// listener below: it is only attached while the drawer is open, so folding it
+// into the always-on listener would change when (and in which order) it's
+// registered.
+export function useDrawerEscape(
+  mobileNavOpen: boolean,
+  setMobileNavOpen: Dispatch<SetStateAction<boolean>>,
+): void {
   useEffect(() => {
     if (!mobileNavOpen) return;
     function onKeyDown(e: KeyboardEvent): void {
@@ -80,6 +75,15 @@ export function useGlobalShortcuts(deps: GlobalShortcutsDeps): void {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileNavOpen]);
+}
+
+export function useGlobalShortcuts(deps: GlobalShortcutsDeps): void {
+  const { setPaletteOpen, setShortcutsOpen, onAskIQ, onNew } = deps;
+  // The listener registers once; read the latest callback through a ref.
+  const askRef = useRef(onAskIQ);
+  askRef.current = onAskIQ;
+  const newRef = useRef(onNew);
+  newRef.current = onNew;
 
   // Global ⌘K / Ctrl+K toggles the command palette — a width-independent way to
   // jump to any section regardless of the sidebar's horizontal overflow. A bare

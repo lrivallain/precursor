@@ -1,17 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useMemo, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { api } from "./api";
-import { eventBus } from "./events";
-import { notifyIfUnfocused } from "./notifications";
+import { useStoreVersion } from "./externalStore";
+import { reminderListStore } from "./reminderListStore";
 import type { ReminderItem } from "./types";
 import type { ChatsController } from "./useChatsController";
 import type { TopicsController } from "./useTopicsController";
 
-// What the reminders read or drive. The once-registered event bus subscription
-// below and App's early mount effect keep the first render's `loadReminders`,
-// so it only touches refs and state setters.
+// What the reminders read or drive. The workspace's early mount effect keeps
+// the first render's `loadReminders`, so it only touches the shared store.
 export interface RemindersControllerDeps {
-  notificationsEnabledRef: RefObject<boolean>;
   topics: TopicsController;
   chats: ChatsController;
   confirmLeaveRecording: () => Promise<boolean>;
@@ -37,14 +35,16 @@ export interface RemindersController {
   handleReminderDone: (item: ReminderItem) => Promise<void>;
 }
 
-export function useRemindersController(deps: RemindersControllerDeps): RemindersController {
-  const { notificationsEnabledRef, topics, chats, confirmLeaveRecording, enterSection } = deps;
+const EMPTY: ReminderItem[] = [];
 
-  // Fired reminders awaiting acknowledgment, surfaced in the sidebar.
-  const [reminders, setReminders] = useState<ReminderItem[]>([]);
+export function useRemindersController(deps: RemindersControllerDeps): RemindersController {
+  const { topics, chats, confirmLeaveRecording, enterSection } = deps;
+
+  // Fired reminders awaiting acknowledgment, surfaced in the sidebar. The
+  // store refetches on `reminder.changed` while it is read.
+  useStoreVersion(reminderListStore);
+  const reminders = reminderListStore.list() ?? EMPTY;
   const [sidebarReminder, setSidebarReminder] = useState<SidebarReminderTarget | null>(null);
-  // Ids already seen as fired, so we only notify on newly-fired ones.
-  const seenFiredRef = useRef<Set<number>>(new Set());
   // Conversations with a fired reminder, so their list rows can flag it.
   const reminderTopicIds = useMemo(
     () =>
@@ -61,48 +61,11 @@ export function useRemindersController(deps: RemindersControllerDeps): Reminders
     [reminders],
   );
 
-  // Reload fired reminders and fire a browser notification for any that became
-  // fired since the last load (when enabled + window unfocused).
+  // Reload the fired reminders. Transient errors keep the previous list; the
+  // app shell notifies for newly fired ones (see useAppNotifications).
   async function loadReminders(): Promise<void> {
-    let items: ReminderItem[];
-    try {
-      items = await api.reminders.list();
-    } catch {
-      return; // transient — keep the previous list
-    }
-    if (notificationsEnabledRef.current) {
-      for (const item of items) {
-        if (!seenFiredRef.current.has(item.id)) {
-          notifyIfUnfocused({
-            title: item.title,
-            body: item.note?.trim() ? `⏰ ${item.note.trim()}` : "⏰ Reminder",
-            tag: `precursor-reminder-${item.id}`,
-          });
-        }
-      }
-    }
-    seenFiredRef.current = new Set(items.map((i) => i.id));
-    setReminders(items);
+    await reminderListStore.load().catch(() => undefined);
   }
-
-  // Live sync across windows: any mutation in another tab/process pushes an
-  // event over /api/events. Echoes (events tagged with our own client id)
-  // are filtered out inside the bus. The section controllers handle their own
-  // events; this one handles the reminders.
-  useEffect(() => {
-    eventBus.start();
-    const off = eventBus.subscribe((event) => {
-      if (event.type === "reminder.changed") {
-        // A reminder was set, fired, or cleared (possibly by the background
-        // ticker). Reload the sidebar section; loadReminders also notifies for
-        // any newly-fired ones.
-        void loadReminders();
-      }
-    });
-    return () => {
-      off();
-    };
-  }, []);
 
   // Open the conversation behind a fired reminder, switching mode if needed.
   // Fetch it first, then switch and select in one batch: switching first would

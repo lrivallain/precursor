@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
-import { eventBus } from "./events";
-import { notifyIfUnfocused, notifyNow } from "./notifications";
 import {
   parseAppRoute,
   workflowUrl,
@@ -11,27 +9,14 @@ import {
 import { useRouteSource } from "./useRoute";
 import { useWorkflowCollection } from "./useWorkflowCollection";
 
-// Workflow run states worth interrupting the user for, and what to say. Only
-// terminal-ish transitions notify: a run advancing between steps is noise.
-// `awaiting_approval` is the important one — the run is *blocked* on a human,
-// so without a notification a background pipeline can wait indefinitely.
-const WORKFLOW_NOTICES: Record<string, string> = {
-  awaiting_approval: "⏸ Waiting for your approval to continue.",
-  completed: "✅ Workflow finished.",
-  failed: "⚠️ Workflow failed.",
-};
-
 export type WorkflowEditor = { id: number | null } | null;
 
-// Shell state the workflows section reads or drives. The once-registered event
-// bus listener below keeps the first render's deps, so it only touches refs and
-// state setters.
+// Shell state the workflows section reads or drives.
 export interface WorkflowsControllerDeps {
   sidebarMode: SidebarMode;
   atHome: boolean;
   settingsReady: boolean;
   agentsEnabled: boolean;
-  notificationsEnabledRef: RefObject<boolean>;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
   setAtHome: Dispatch<SetStateAction<boolean>>;
   closeWsRoute: () => void;
@@ -65,7 +50,6 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
     atHome,
     settingsReady,
     agentsEnabled,
-    notificationsEnabledRef,
     setSidebarMode,
     setAtHome,
     closeWsRoute,
@@ -94,36 +78,6 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
     if (sidebarMode !== "workflows") setWorkflowEditor(null);
   }, [sidebarMode]);
 
-  // Fire a notification when a workflow reaches a state worth interrupting for.
-  // A background pipeline is invisible otherwise — and an approval checkpoint
-  // *blocks* until someone answers, so parking on one is the single most
-  // important thing to surface. Deduped per (workflow, state) so the repeated
-  // `workflow.changed` events a run emits don't notify twice for the same
-  // transition.
-  const workflowNoticeRef = useRef<Map<number, string>>(new Map());
-  function maybeNotifyWorkflow(
-    workflowId: number | null,
-    status: string | null,
-    name: string | null,
-  ): void {
-    if (workflowId == null || !status) return;
-    const notice = WORKFLOW_NOTICES[status];
-    if (!notice) {
-      // Any other state (running, paused…) clears the marker so the *next*
-      // completion of this workflow notifies again.
-      workflowNoticeRef.current.delete(workflowId);
-      return;
-    }
-    if (workflowNoticeRef.current.get(workflowId) === status) return;
-    workflowNoticeRef.current.set(workflowId, status);
-    if (!notificationsEnabledRef.current) return;
-    const title = name?.trim() || "Workflow";
-    // An approval blocks the run, so it's worth showing even when the app is
-    // focused — the other outcomes only interrupt an unfocused window.
-    const notify = status === "awaiting_approval" ? notifyNow : notifyIfUnfocused;
-    notify({ title, body: notice, tag: `precursor-workflow-${workflowId}` });
-  }
-
   // activeWorkflowId (+ run seg) -> /workflows/<id>[/run/<n|latest>] (or
   // /workflows for the gallery). A workflow id change is a navigation (pushState
   // so Back returns to the gallery / previous workflow); a run-seg-only change
@@ -140,27 +94,6 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
     }
     prevWorkflowIdRef.current = activeWorkflowId;
   }, [route, activeWorkflowId, activeWorkflowRunSeg, sidebarMode, atHome]);
-
-  // Live sync across windows: workflow changes arrive over the shared event
-  // bus. `start()` is idempotent, so every controller starting it is harmless.
-  useEffect(() => {
-    eventBus.start();
-    const off = eventBus.subscribe((event) => {
-      if (event.type === "workflow.changed") {
-        // A workflow was created, advanced a step, or finished (possibly in the
-        // background via the coordinator). The workflow and agent list stores
-        // refetch on their own; this only notifies.
-        maybeNotifyWorkflow(
-          event.workflow_id ?? null,
-          event.workflow_status ?? null,
-          event.workflow_name ?? null,
-        );
-      }
-    });
-    return () => {
-      off();
-    };
-  }, []);
 
   async function openWorkflow(id: number | null): Promise<void> {
     if (!(await confirmLeaveRecording())) return;

@@ -8,7 +8,6 @@ import { useStoreVersion } from "./externalStore";
 import { openNotes } from "./notesOpen";
 import { chatUrl, type AppRoute } from "./routes";
 import { useRouteSource } from "./useRoute";
-import { OPEN_CHAT_EVENT, type OpenChatDetail } from "./sideChats";
 import { convKey, streamStore } from "./streamStore";
 import type { Attachment, Chat } from "./types";
 import { windowFocused } from "./windowFocus";
@@ -66,6 +65,8 @@ export interface ChatsController {
   ) => Promise<void>;
   handleOpenChatNotes: (chat: Chat) => Promise<void>;
   handleStreamComplete: (chatId: number) => Promise<void>;
+  /** `OPEN_CHAT_EVENT`, routed here by the app shell when this view is active. */
+  openFromEvent: (chat: Chat) => void;
   setRoleForActive: (roleName: string | null) => Promise<void>;
   sectionUrl: () => string;
   syncFromRoute: (r: AppRoute) => void;
@@ -198,18 +199,12 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
   }, []);
 
   // A side chat was started (or picked) from a topic: leave for Chats and open it.
-  useEffect(() => {
-    function onOpenChat(e: Event): void {
-      const chat = (e as CustomEvent<OpenChatDetail>).detail?.chat;
-      if (!chat) return;
-      setAtHome(false);
-      setSidebarMode("chats");
-      reloadChatList();
-      void handleSelectChat(chat);
-    }
-    window.addEventListener(OPEN_CHAT_EVENT, onOpenChat);
-    return () => window.removeEventListener(OPEN_CHAT_EVENT, onOpenChat);
-  }, []);
+  function openFromEvent(chat: Chat): void {
+    setAtHome(false);
+    setSidebarMode("chats");
+    reloadChatList();
+    void handleSelectChat(chat);
+  }
 
   // The chat branch of the stream completion (`useReadSync`): keep the chat
   // read if the user is watching it, then refresh the list badges.
@@ -398,6 +393,7 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
     startChatFromHome,
     handleOpenChatNotes,
     handleStreamComplete,
+    openFromEvent,
     setRoleForActive,
     sectionUrl,
     syncFromRoute,
