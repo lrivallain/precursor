@@ -4,7 +4,8 @@ import { InlineTitle } from "./InlineTitle";
 import { LiveList } from "./LiveList";
 import { LiveStartHero } from "./LiveStartHero";
 import { LiveView } from "./LiveView";
-import { liveUrl, navigate } from "../lib/routes";
+import { liveUrl } from "../lib/routes";
+import { useRouteSource } from "../lib/useRoute";
 import { findNode } from "../lib/topicTree";
 import type { Collection, TopicNode } from "../lib/types";
 import type { LiveSessionsController } from "../lib/useLiveSessionsController";
@@ -86,6 +87,7 @@ export function LiveMain({
   tree: TopicNode[];
   collections: Collection[];
 }) {
+  const route = useRouteSource();
   const {
     activeSession,
     setMeetingSessions,
@@ -107,13 +109,13 @@ export function LiveMain({
       onDeleted={async () => {
         const list = await loadMeetingSessions();
         setActiveSessionId(null);
-        navigate(liveUrl(null));
+        route.navigate(liveUrl(null));
         void list;
       }}
       onArchived={async () => {
         await loadMeetingSessions();
         setActiveSessionId(null);
-        navigate(liveUrl(null));
+        route.navigate(liveUrl(null));
       }}
       onRecordingChange={setLiveRecordingId}
     />
@@ -124,7 +126,7 @@ export function LiveMain({
       onCreated={async (session) => {
         await loadMeetingSessions();
         setActiveSessionId(session.id);
-        navigate(liveUrl(session));
+        route.navigate(liveUrl(session));
       }}
     />
   );

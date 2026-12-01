@@ -5,12 +5,13 @@ import { pluginSettingsTab } from "../components/settings/panelConfig";
 import type { SectionHost, SectionPlugin } from "./plugins";
 import {
   isPluginMode,
-  navigate,
   parseAppRoute,
   pluginSectionUrl,
   type AppRoute,
   type PluginRoute,
 } from "./routes";
+import { locHref } from "./routeSource";
+import { useRouteSource } from "./useRoute";
 import type { PluginDescriptor, Settings } from "./types";
 
 // What the plugin section host reads or drives. App's once-registered
@@ -42,6 +43,7 @@ export interface PluginSectionsController {
 // section which went away, like the live-disabled one. Called after the `?q=`
 // mirror, where App's bounce used to run.
 export function usePluginSections(deps: PluginSectionsDeps): PluginSectionsController {
+  const route = useRouteSource();
   const {
     sidebarMode,
     sidebarModeRef,
@@ -56,7 +58,7 @@ export function usePluginSections(deps: PluginSectionsDeps): PluginSectionsContr
 
   // Route state owned by the active plugin section (opaque to core).
   const [pluginRoute, setPluginRoute] = useState<PluginRoute>(() => {
-    const r = parseAppRoute();
+    const r = parseAppRoute(route.location());
     return { segments: r.pluginSegments, hash: r.pluginHash };
   });
 
@@ -72,9 +74,9 @@ export function usePluginSections(deps: PluginSectionsDeps): PluginSectionsContr
     // Any unrecognised root segment parses as a candidate plugin section, so
     // this also catches plain typos — all the more reason to replace rather
     // than push, or Back would bounce off the bad URL forever.
-    navigate("/topics", { replace: true });
+    route.navigate("/topics", { replace: true });
     setSidebarMode("topics");
-  }, [enabledSections, pluginDescriptors, sidebarMode, settings]);
+  }, [route, enabledSections, pluginDescriptors, sidebarMode, settings]);
 
   // Mirror the section sub-route so changeMode can restore it without
   // re-subscribing to every route change.
@@ -123,14 +125,13 @@ export function usePluginSections(deps: PluginSectionsDeps): PluginSectionsContr
             ? prev
             : { segments, hash },
         );
+        const loc = route.location();
         const path =
-          pluginSectionUrl(sidebarModeRef.current, segments) +
-          window.location.search +
-          (hash ? `#${hash}` : "");
-        if (window.location.pathname + window.location.search + window.location.hash === path) {
+          pluginSectionUrl(sidebarModeRef.current, segments) + loc.search + (hash ? `#${hash}` : "");
+        if (locHref(loc) === path) {
           return;
         }
-        navigate(path, { replace: !opts?.push });
+        route.navigate(path, { replace: !opts?.push });
       },
       openTopic: (topicId: number) => {
         void changeModeRef.current("topics");
@@ -151,7 +152,7 @@ export function usePluginSections(deps: PluginSectionsDeps): PluginSectionsContr
       },
       settings,
     }),
-    [pluginRoute, settings, sidebarMode],
+    [route, pluginRoute, settings, sidebarMode],
   );
 
   // App's mount + back/forward URL sync: a plugin section owns everything under

@@ -3,12 +3,12 @@ import type { Dispatch, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
 import { api } from "./api";
 import {
-  navigate,
   parseWsRoute,
   workspaceUrl,
   type WsDiscussionRef,
   type WsRoute,
 } from "./routes";
+import { useRouteSource } from "./useRoute";
 import type { Workspace } from "./types";
 import { subscribeOpenWorkspaceFile, workspaceFileUrl } from "./workspaceLink";
 
@@ -49,9 +49,10 @@ export interface WorkspacesController {
 export function useWorkspacesController(
   deps: WorkspacesControllerDeps,
 ): WorkspacesController {
+  const route = useRouteSource();
   const { sidebarMode, setSidebarMode, closeMobileNav } = deps;
 
-  const [wsRoute, setWsRoute] = useState<WsRoute>(parseWsRoute);
+  const [wsRoute, setWsRoute] = useState<WsRoute>(() => parseWsRoute(route.location()));
   // Workspaces are loaded lazily when the user first enters workspaces mode.
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<number | null>(null);
@@ -72,7 +73,7 @@ export function useWorkspacesController(
   ): void {
     const next =
       discussion !== undefined ? discussion : slug === wsRoute.slug ? wsRoute.discussion : null;
-    navigate(workspaceUrl(slug, filePath, next), { replace: true });
+    route.navigate(workspaceUrl(slug, filePath, next), { replace: true });
     setWsRoute({ open: true, slug, path: filePath, discussion: next });
   }
 
@@ -127,7 +128,7 @@ export function useWorkspacesController(
           (workspaces ? (await loadWorkspaces()).find((w) => w.slug === slug) : undefined);
         if (!target) return;
         setActiveWorkspaceId(target.id);
-        navigate(url);
+        route.navigate(url);
         setWsRoute({ open: true, slug, path, discussion });
         setSidebarMode("workspaces");
       })();
@@ -138,7 +139,7 @@ export function useWorkspacesController(
   // Adopt the workspace route from the current URL: App's mount + back/forward
   // sync, and entering the section once App has navigated to `/ws`.
   function syncFromRoute(): void {
-    setWsRoute(parseWsRoute());
+    setWsRoute(parseWsRoute(route.location()));
   }
 
   // The sidebar "+" in workspaces mode opens the create dialog.

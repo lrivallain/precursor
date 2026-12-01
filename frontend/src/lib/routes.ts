@@ -1,10 +1,11 @@
 import type { SidebarMode } from "../components/Sidebar";
 import type { AgentSession, Chat, Collection, MeetingSession, Topic, TopicNode } from "./types";
+import type { Loc } from "./routeSource";
 import { topicSlugPath } from "./topicTree";
 
 // The SPA's path-based routes. The URL path is the single source of truth for
-// mode + selection; this module parses it and builds it, and `navigate` is the
-// one place that writes it.
+// mode + selection; this module parses a `Loc` and builds URLs. A view reads and
+// writes its route through its `RouteSource` (lib/routeSource.ts, `useRouteSource`).
 //   /                                                    → home launcher
 //   /topics/<collection-slug>/<ancestor-slugs…>/<slug>   → topics
 //   /t/<public-id>                                       → topic permalink
@@ -71,26 +72,19 @@ export interface AppRoute {
   pluginHash: string;
 }
 
-/**
- * Write the address bar. `pushState` by default so Back walks the change;
- * `replace` for normalising the current entry. Never fires `popstate`, so it
- * doesn't re-run the app's URL → state sync.
- */
-export function navigate(url: string, { replace = false }: { replace?: boolean } = {}): void {
-  if (replace) history.replaceState(null, "", url);
-  else history.pushState(null, "", url);
-  window.dispatchEvent(new Event("precursor:navigate"));
+function pathSegments(loc: Loc): string[] {
+  return loc.pathname.replace(/^\/+|\/+$/g, "").split("/");
 }
 
 // Parse the current pathname into a workspace route. `/ws` opens the overlay,
 // `/ws/<slug>/<file/path>` deep-links straight to a file.
-export function parseWsRoute(): WsRoute {
-  const segs = window.location.pathname.replace(/^\/+|\/+$/g, "").split("/");
+export function parseWsRoute(loc: Loc): WsRoute {
+  const segs = pathSegments(loc);
   if (segs[0] !== "ws") return { open: false, slug: null, path: null, discussion: null };
   const slug = segs[1] ? decodeURIComponent(segs[1]) : null;
   const path =
     segs.length > 2 ? segs.slice(2).map(decodeURIComponent).join("/") : null;
-  const query = new URLSearchParams(window.location.search);
+  const query = new URLSearchParams(loc.search);
   const chat = query.get("chat");
   const topic = query.get("topic");
   const discussion: WsDiscussionRef | null = chat
@@ -101,8 +95,8 @@ export function parseWsRoute(): WsRoute {
   return { open: true, slug, path, discussion };
 }
 
-export function parseAppRoute(): AppRoute {
-  const segs = window.location.pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+export function parseAppRoute(loc: Loc): AppRoute {
+  const segs = pathSegments(loc).filter(Boolean);
   const base: AppRoute = {
     mode: "topics",
     topicPath: [],
@@ -179,15 +173,15 @@ export function parseAppRoute(): AppRoute {
       ...base,
       mode: segs[0],
       pluginSegments: segs.slice(1).map((seg) => decodeURIComponent(seg)),
-      pluginHash: window.location.hash.replace(/^#/, ""),
+      pluginHash: loc.hash.replace(/^#/, ""),
     };
   }
   return base;
 }
 
 /** The content-search highlight term carried in `?q=`, or "" when absent. */
-export function searchTermFromUrl(): string {
-  return new URLSearchParams(window.location.search).get("q") ?? "";
+export function searchTermFromUrl(loc: Loc): string {
+  return new URLSearchParams(loc.search).get("q") ?? "";
 }
 
 /** Section keys core ships itself; everything else can only be a plugin. */
@@ -208,8 +202,8 @@ export function isPluginMode(mode: SidebarMode): boolean {
 }
 
 /** The home launcher lives at the root path `/` (no path segments). */
-export function isHomePath(): boolean {
-  return window.location.pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean).length === 0;
+export function isHomePath(loc: Loc): boolean {
+  return pathSegments(loc).filter(Boolean).length === 0;
 }
 
 export function topicUrl(tree: TopicNode[], topic: Topic, collections: Collection[]): string {

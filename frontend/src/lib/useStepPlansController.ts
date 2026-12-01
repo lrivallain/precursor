@@ -3,7 +3,8 @@ import type { Dispatch, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
 import { api, apiErrorMessage } from "./api";
 import { eventBus } from "./events";
-import { navigate, parseAppRoute, stepPlanUrl, type AppRoute } from "./routes";
+import { parseAppRoute, stepPlanUrl, type AppRoute } from "./routes";
+import { useRouteSource } from "./useRoute";
 import { OPEN_STEP_PLAN_EVENT, type OpenStepPlanDetail } from "./stepPlans";
 import type { StepPlanItem } from "./types";
 
@@ -36,6 +37,7 @@ export interface StepPlansController {
 }
 
 export function useStepPlansController(deps: StepPlansControllerDeps): StepPlansController {
+  const route = useRouteSource();
   const {
     sidebarMode,
     atHome,
@@ -46,7 +48,9 @@ export function useStepPlansController(deps: StepPlansControllerDeps): StepPlans
     confirmLeaveRecording,
   } = deps;
 
-  const [activePlanId, setActivePlanId] = useState<number | null>(() => parseAppRoute().stepPlanRef);
+  const [activePlanId, setActivePlanId] = useState<number | null>(
+    () => parseAppRoute(route.location()).stepPlanRef,
+  );
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [plans, setPlans] = useState<StepPlanItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,8 +103,8 @@ export function useStepPlansController(deps: StepPlansControllerDeps): StepPlans
   useEffect(() => {
     if (atHome || sidebarMode !== "steps") return;
     const target = stepPlanUrl(activePlanId);
-    if (window.location.pathname !== target) navigate(target);
-  }, [activePlanId, sidebarMode, atHome]);
+    if (route.location().pathname !== target) route.navigate(target);
+  }, [route, activePlanId, sidebarMode, atHome]);
 
   async function openPlan(id: number | null): Promise<void> {
     if (!(await confirmLeaveRecording())) return;
@@ -111,7 +115,7 @@ export function useStepPlansController(deps: StepPlansControllerDeps): StepPlans
     setSidebarMode("steps");
     closeMobileNav();
     const target = stepPlanUrl(id);
-    if (window.location.pathname !== target) navigate(target);
+    if (route.location().pathname !== target) route.navigate(target);
     reload();
   }
 

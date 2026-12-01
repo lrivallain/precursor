@@ -23,7 +23,8 @@ import { makeHighlightRehype, useSearchHighlight } from "../lib/searchHighlight"
 import { openChatBySlug } from "../lib/sideChats";
 import { openStepPlan } from "../lib/stepPlans";
 import { makeMarkdownCaretRehype, markdownCaretAtPoint } from "../lib/markdownCaret";
-import { navigate } from "../lib/routes";
+import { locHref, type Loc } from "../lib/routeSource";
+import { useRouteSource } from "../lib/useRoute";
 import { localizeAppHref } from "../lib/appLinks";
 import { useAppOrigin } from "../lib/mobileAccess";
 
@@ -112,11 +113,11 @@ function isExternalHref(href: string | undefined): boolean {
   return /^https?:\/\//i.test(href);
 }
 
-function inAppMessageHref(href: string | undefined): string | null {
+function inAppMessageHref(href: string | undefined, loc: Loc): string | null {
   if (!href) return null;
   let url: URL;
   try {
-    url = new URL(href, window.location.href);
+    url = new URL(href, window.location.origin + locHref(loc));
   } catch {
     return null;
   }
@@ -267,7 +268,8 @@ const MarkdownLink: NonNullable<Components["a"]> = ({ href: rawHref, children: l
   // opens in a new tab, so following it can't unmount an editor holding
   // unsaved edits. Re-renders once the app's origin is known.
   const href = localizeAppHref(rawHref, useAppOrigin());
-  const messageHref = inAppMessageHref(rawHref);
+  const route = useRouteSource();
+  const messageHref = inAppMessageHref(rawHref, route.location());
   const chatSlug = inAppChatSlug(rawHref);
   const stepPlanId = inAppStepPlanId(rawHref);
   const external = isExternalHref(rawHref) && !messageHref;
@@ -303,8 +305,7 @@ const MarkdownLink: NonNullable<Components["a"]> = ({ href: rawHref, children: l
             onClick: (e: React.MouseEvent<HTMLAnchorElement>) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
               e.preventDefault();
-              navigate(messageHref);
-              window.dispatchEvent(new PopStateEvent("popstate"));
+              route.navigate(messageHref, { resync: true });
               window.dispatchEvent(new Event("precursor:message-jump"));
             },
           }

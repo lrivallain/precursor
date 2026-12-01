@@ -1,22 +1,15 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { parseAppRoute } from "./routes";
-
-function subscribe(callback: () => void): () => void {
-  const events = ["popstate", "hashchange", "precursor:navigate"];
-  for (const event of events) window.addEventListener(event, callback);
-  return () => {
-    for (const event of events) window.removeEventListener(event, callback);
-  };
-}
+import { useRoute } from "./useRoute";
 
 export function useDiscussionTarget(
   kind: "topic" | "chat" | "agent",
   publicId: string | null | undefined,
   slug?: string,
 ): string | null {
-  const href = useSyncExternalStore(subscribe, () => window.location.href);
-  const route = parseAppRoute();
+  const loc = useRoute();
+  const route = parseAppRoute(loc);
   const matches = kind === "topic"
     ? route.mode === "topics" && (route.topicPublicId === publicId ||
         (slug != null && route.topicPath.at(-1) === slug))
@@ -24,7 +17,7 @@ export function useDiscussionTarget(
       ? route.mode === "chats" && (route.chatPublicId === publicId || (slug != null && route.chatSlug === slug))
       : route.mode === "agents" && route.agentRef === publicId;
   if (!publicId || !matches) return null;
-  return new URLSearchParams(new URL(href).hash.slice(1)).get(kind === "agent" ? "event" : "message");
+  return new URLSearchParams(loc.hash.slice(1)).get(kind === "agent" ? "event" : "message");
 }
 
 export function useMessageJump({

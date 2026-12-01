@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
-import { navigate, parseAppRoute, searchTermFromUrl } from "./routes";
+import { parseAppRoute, searchTermFromUrl } from "./routes";
+import { useRouteSource } from "./useRoute";
 import type { Chat, Topic } from "./types";
 
 // The selection state every section controller owns. The effects below re-fire
@@ -31,13 +32,14 @@ export interface SearchHighlightController {
 export function useSearchHighlightController(
   deps: SearchHighlightDeps,
 ): SearchHighlightController {
+  const route = useRouteSource();
   const { atHome, sidebarMode, activeTopic, activeChat, activeAgentId, activeSessionId } =
     deps;
 
   // Active "find" term for the open conversation, seeded from the ?q= URL param
   // and set when a content-search hit is opened. Highlights matches in message
   // bodies; empty means no highlighting.
-  const [searchHighlight, setSearchHighlight] = useState<string>(searchTermFromUrl);
+  const [searchHighlight, setSearchHighlight] = useState<string>(() => searchTermFromUrl(route.location()));
   // The conversation the current highlight belongs to (a `${mode}:${id}` key),
   // so we can auto-clear the highlight when the user navigates to a *different*
   // conversation. `pendingHighlightKeyRef` holds the target of an in-flight
@@ -53,7 +55,7 @@ export function useSearchHighlightController(
     // Keep the highlight term in step with the URL for reloads / back-forward.
     // Reset the ownership refs so the highlight adopts whichever conversation
     // the URL resolves to (rather than clearing on that first resolution).
-    const urlTerm = searchTermFromUrl();
+    const urlTerm = searchTermFromUrl(route.location());
     setSearchHighlight(urlTerm);
     if (urlTerm) {
       highlightKeyRef.current = null;
@@ -75,7 +77,7 @@ export function useSearchHighlightController(
   // Whether the address bar names the selected topic or chat. The other
   // sections resolve their URL selection synchronously once their list loads.
   function urlNamesSelection(): boolean {
-    const r = parseAppRoute();
+    const r = parseAppRoute(route.location());
     if (sidebarMode === "chats")
       return r.chatPublicId ? activeChat?.public_id === r.chatPublicId : activeChat?.slug === r.chatSlug;
     if (sidebarMode === "topics") {
@@ -133,7 +135,8 @@ export function useSearchHighlightController(
   // Depends on the selection state so it re-fires after each navigation. The
   // query is dropped at home, where there's no conversation to highlight.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    const loc = route.location();
+    const params = new URLSearchParams(loc.search);
     const cur = params.get("q") ?? "";
     // Whenever the auto-clear above runs, this runs right after it in the same
     // commit, so the flag only ever covers the commit that cleared.
@@ -147,8 +150,9 @@ export function useSearchHighlightController(
     if (want) params.set("q", want);
     else params.delete("q");
     const qs = params.toString();
-    navigate(window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash, { replace: true });
+    route.navigate(loc.pathname + (qs ? `?${qs}` : "") + loc.hash, { replace: true });
   }, [
+    route,
     searchHighlight,
     atHome,
     sidebarMode,
@@ -162,7 +166,7 @@ export function useSearchHighlightController(
   // rendered. Messages load asynchronously, so poll briefly until a match
   // appears (or give up after ~2.5s).
   useEffect(() => {
-    if (!searchHighlight.trim() || atHome || /^#(?:message|event)=/.test(window.location.hash)) return;
+    if (!searchHighlight.trim() || atHome || /^#(?:message|event)=/.test(route.location().hash)) return;
     let tries = 0;
     const id = window.setInterval(() => {
       const el = document.querySelector(".search-hl");
@@ -175,6 +179,7 @@ export function useSearchHighlightController(
     }, 120);
     return () => window.clearInterval(id);
   }, [
+    route,
     searchHighlight,
     atHome,
     activeTopic,

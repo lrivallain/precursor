@@ -91,14 +91,15 @@ import { useWorkflowsController } from "./lib/useWorkflowsController";
 import { useStepPlansController } from "./lib/useStepPlansController";
 import { useWorkspacesController } from "./lib/useWorkspacesController";
 import type { SearchResult } from "./lib/types";
-import { isHomePath, isPluginMode, navigate, parseAppRoute } from "./lib/routes";
+import { isHomePath, isPluginMode, parseAppRoute } from "./lib/routes";
+import { useRouteSource } from "./lib/useRoute";
 
 export default function App() {
-  // The active sidebar mode. The URL path owns the mode + selection, so a deep
-  // link (or reload onto /topics, /chats, /ws) starts the app in that mode.
-  const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => parseAppRoute().mode);
+  const route = useRouteSource();
+  // The URL path owns mode + selection, so a deep link starts the app in that mode.
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => parseAppRoute(route.location()).mode);
   // The root path `/` shows the home launcher instead of any mode's content.
-  const [atHome, setAtHome] = useState<boolean>(() => isHomePath());
+  const [atHome, setAtHome] = useState<boolean>(() => isHomePath(route.location()));
   const [globalSettingsOpen, setGlobalSettingsOpen] = useState(false);
   // Core categories plus, via `SectionHost.openSettings`, a plugin page's tab id
   // (`plugin:<id>` — see SettingsPanel), which is why this isn't a closed union.
@@ -250,13 +251,13 @@ export default function App() {
       workflowsCtl.setWorkflowEditor(null);
       closeMobileNav();
       highlightCtl.syncFromUrl();
-      if (isHomePath()) {
+      if (isHomePath(route.location())) {
         setAtHome(true);
         wsCtl.closeRoute();
         return;
       }
       setAtHome(false);
-      const r = parseAppRoute();
+      const r = parseAppRoute(route.location());
       setSidebarMode(r.mode);
       if (r.mode === "workspaces") {
         wsCtl.syncFromRoute();
@@ -295,8 +296,7 @@ export default function App() {
       chatsCtl.syncFromRoute(r);
     };
     syncFromUrl();
-    window.addEventListener("popstate", syncFromUrl);
-    return () => window.removeEventListener("popstate", syncFromUrl);
+    return route.onPop(syncFromUrl);
   }, []);
 
   // ---- Live meeting sessions -------------------------------------------
@@ -454,7 +454,7 @@ export default function App() {
     } else {
       target = "/ws";
     }
-    if (window.location.pathname !== target) navigate(target);
+    if (route.location().pathname !== target) route.navigate(target);
     if (next === "workspaces") wsCtl.syncFromRoute();
     else wsCtl.closeRoute();
     setSidebarMode(next);
@@ -487,7 +487,7 @@ export default function App() {
   async function goHome(): Promise<void> {
     if (!(await confirmLeaveRecording())) return;
     closeMobileNav();
-    if (window.location.pathname !== "/") navigate("/");
+    if (route.location().pathname !== "/") route.navigate("/");
     wsCtl.closeRoute();
     setAtHome(true);
   }
@@ -500,29 +500,29 @@ export default function App() {
     wsCtl.closeRoute();
     if (mode === "topics") {
       topicsCtl.startNew();
-      navigate(topicsCtl.modeUrl());
+      route.navigate(topicsCtl.modeUrl());
       setSidebarMode("topics");
     } else if (mode === "chats") {
       chatsCtl.startNew();
       setSidebarMode("chats");
     } else if (mode === "live") {
       liveCtl.startNew();
-      navigate("/live");
+      route.navigate("/live");
       setSidebarMode("live");
     } else if (mode === "agents") {
       agentsCtl.startNew();
-      navigate("/agents");
+      route.navigate("/agents");
       setSidebarMode("agents");
     } else if (mode === "workflows") {
       workflowsCtl.startNew();
-      navigate("/workflows");
+      route.navigate("/workflows");
       setSidebarMode("workflows");
     } else if (mode === "steps") {
       stepsCtl.startNew();
-      navigate("/steps");
+      route.navigate("/steps");
       setSidebarMode("steps");
     } else {
-      navigate("/ws");
+      route.navigate("/ws");
       setSidebarMode("workspaces");
       wsCtl.syncFromRoute();
       wsCtl.startNew();
