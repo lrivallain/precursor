@@ -32,11 +32,11 @@ const WORKFLOW_NOTICES: Record<string, string> = {
 
 /**
  * A finished topic turn, when enabled and the window isn't focused. Skips the
- * topic selected in the active workspace while the window has focus.
+ * topic selected in a workspace on screen while the window has focus.
  */
 export function notifyTopicReply(topicId: number): void {
   if (!enabled()) return;
-  if (workspaceRegistry.dispatch((ws) => ws.selectedTopicId()) === topicId && document.hasFocus()) return;
+  if (workspaceRegistry.someVisible((ws) => ws.selectedTopicId() === topicId) && document.hasFocus()) return;
   notifyIfUnfocused({
     title: findTitle(topicTreeStore.list() ?? [], topicId) ?? "Precursor",
     body: "A new reply is ready.",
@@ -48,7 +48,7 @@ export function notifyTopicReply(topicId: number): void {
 // with the deadline after which it is denied.
 function notifyParked(event: Extract<BusEvent, { type: "approval.parked" }>): void {
   if (!enabled()) return;
-  if (workspaceRegistry.dispatch((ws) => ws.selectedTopicId()) === event.topic_id && document.hasFocus()) return;
+  if (workspaceRegistry.someVisible((ws) => ws.selectedTopicId() === event.topic_id) && document.hasFocus()) return;
   const what = event.count === 1 ? "1 tool call is" : `${event.count} tool calls are`;
   const until = event.expires_at
     ? ` Denied automatically at ${new Date(event.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`

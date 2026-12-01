@@ -186,4 +186,46 @@ describe("TabsStore", () => {
     expect(store.findTarget({ kind: "topic", id: 3 })?.id).toBe(first);
     expect(store.findTarget({ kind: "chat", id: 3 })).toBeUndefined();
   });
+
+  it("puts the focused pane's tab in the address bar and Back on that tab", () => {
+    const win = fakeWindow("/chats/a");
+    const store = new TabsStore(win.env);
+    const left = store.active().id;
+    const right = store.openToSide("/iq");
+    expect(store.panes()).toHaveLength(2);
+    expect(win.url()).toBe("/iq");
+    store.source(right).navigate("/iq?x=1");
+    store.source(left).navigate("/chats/b");
+    // The unfocused pane navigates on its own: the address bar stays on the focused one.
+    expect(win.url()).toBe("/iq?x=1");
+    store.focusPane(store.paneOf(left)!.id);
+    expect(win.url()).toBe("/chats/b");
+    // Back moves the focused tab's own history.
+    store.onPopState(win.go(-1));
+    expect(win.url()).toBe("/chats/a");
+    expect(tabUrl(store.paneOf(right)!.tabs[0])).toBe("/iq?x=1");
+    expect(store.isVisible(right)).toBe(true);
+  });
+
+  it("restores the panes and the focus after a reload, and splits the focused tab", () => {
+    const win = fakeWindow("/chats/a");
+    const store = new TabsStore(win.env);
+    store.split();
+    store.focusNeighbour(-1);
+    const again = new TabsStore({ ...win.env, reloaded: () => true });
+    expect(again.panes().map((p) => p.tabs.map((t) => tabUrl(t)))).toEqual([["/chats/a"], ["/chats/a"]]);
+    expect(again.focused().id).toBe(again.panes()[0].id);
+  });
+
+  it("finds a target in the focused pane first, then in the others", () => {
+    const win = fakeWindow("/");
+    const store = new TabsStore(win.env);
+    const side = store.openToSide("/chats/a");
+    store.report(side, "A", { kind: "chat", id: 1 });
+    store.focusNeighbour(-1);
+    expect(store.findTarget({ kind: "chat", id: 1 })?.id).toBe(side);
+    const here = store.open("/chats/a", { background: true });
+    store.report(here, "A", { kind: "chat", id: 1 });
+    expect(store.findTarget({ kind: "chat", id: 1 })?.id).toBe(here);
+  });
 });

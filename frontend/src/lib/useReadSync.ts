@@ -7,7 +7,7 @@ import { settingsStore } from "./settingsStore";
 import { playCompletionSound } from "./sound";
 import { streamStore } from "./streamStore";
 import { topicTreeStore } from "./topicStores";
-import { workspaceRegistry } from "./workspaceRegistry";
+import { workspaceRegistry, type ViewedConversation, type WorkspaceHandle } from "./workspaceRegistry";
 
 // Keeps read state in step with what's on screen: the single stream-completion
 // callback (the stream store takes only one) and the mark-read on refocus.
@@ -52,13 +52,31 @@ export async function streamCompleted(key: string, ok: boolean): Promise<void> {
   const id = Number(rawId);
   const conv = kind === "chat" ? "chat" : "topic";
   await workspaceRegistry.dispatch((ws) => ws.streamComplete(conv, id));
+  // A pane beside the focused one showing it reads it too (once, when the
+  // focused one doesn't already).
+  const [first, ...others] = workspaceRegistry.visible();
+  const viewing = (ws: WorkspaceHandle) => sameViewed(ws.currentlyViewed(), conv, id);
+  const reader = first && !viewing(first) ? others.find(viewing) : undefined;
+  if (reader) await reader.streamComplete(conv, id);
   if (conv === "topic") notifyTopicReply(id);
 }
 
-/** Mark the conversation on screen in the active workspace read. */
+function sameViewed(v: ViewedConversation, kind: string, id: number): boolean {
+  return v != null && v.kind === kind && v.id === id;
+}
+
+/** Mark the conversations on screen read, each once, in every visible pane. */
 export async function markViewedRead(): Promise<void> {
-  const v = workspaceRegistry.dispatch((ws) => ws.currentlyViewed());
-  if (v == null) return;
+  const seen = new Set<string>();
+  for (const ws of workspaceRegistry.visible()) {
+    const v = ws.currentlyViewed();
+    if (v == null || seen.has(`${v.kind}:${v.id}`)) continue;
+    seen.add(`${v.kind}:${v.id}`);
+    await markRead(v);
+  }
+}
+
+async function markRead(v: NonNullable<ViewedConversation>): Promise<void> {
   try {
     if (v.kind === "chat") {
       await api.chats.markRead(v.id);

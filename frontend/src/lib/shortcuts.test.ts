@@ -61,7 +61,8 @@ describe("the shortcut registry and the help", () => {
       const key = l.action.kind === "goto" ? "1" : l.key;
       expect(leaderAction({ ...k(key), code: "" })).toEqual(l.action);
     }
-    expect(LEADER_KEYS.map((l) => l.keys)).toEqual(shortcutsWith("leader").map(([, l]) => l.key));
+    const caps: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→" };
+    expect(LEADER_KEYS.map((l) => l.keys)).toEqual(shortcutsWith("leader").map(([, l]) => caps[l.key] ?? l.key));
   });
 });
 

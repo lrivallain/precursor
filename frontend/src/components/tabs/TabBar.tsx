@@ -1,9 +1,10 @@
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
-import { Pin, PinOff, Plus, RotateCcw, X, XCircle } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { Columns2, Pin, PinOff, Plus, RotateCcw, X, XCircle } from "lucide-react";
 import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import { sectionColor } from "../../lib/sections";
 import { getTabsStore, type TabsStore } from "../../lib/tabsStore";
-import type { Tab } from "../../lib/tabs";
+import type { Pane } from "../../lib/panes";
+import { tabUrl, type Tab } from "../../lib/tabs";
 import type { TabStatus } from "../../lib/tabStatus";
 import { STATUS_DOT, tabMode, tabTitle } from "./tabLabel";
 import { useTabs } from "./useTabs";
@@ -11,31 +12,40 @@ import { useDragReorder, type DragReorderProps, type DropSide } from "../../lib/
 import { useTabStatuses } from "./useTabStatuses";
 
 /**
- * The window's tabs, above the main pane. Hidden with a single tab, so the app
- * looks as it does without tabs, and on phones (TabSheet instead).
+ * A pane's tabs, above its main area. With a single pane the shell shows the
+ * bar above everything, and hides it with a single tab, so the app looks as
+ * it does without tabs; side by side, each pane has its own. Phones get the
+ * TabSheet instead.
  */
-export function TabBar() {
+export function TabBar({ pane, split = false }: { pane: Pane; split?: boolean }) {
   const tabs = useTabs();
   const statuses = useTabStatuses();
   const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
   const drag = useDragReorder<string>((id, target, side) => {
-    const rest = tabs.tabs().filter((t) => t.id !== id);
+    const rest = pane.tabs.filter((t) => t.id !== id);
     tabs.move(id, rest.findIndex((t) => t.id === target) + (side === "after" ? 1 : 0));
   });
-  const list = tabs.tabs();
-  if (list.length < 2) return null;
-  const activeId = tabs.active().id;
+  const list = pane.tabs;
+  if (list.length < 2 && !split) return null;
+  const activeId = pane.activeId;
+  const focused = split && tabs.focused().id === pane.id;
+  const openHome = () => {
+    tabs.focusPane(pane.id);
+    void tabs.openHome();
+  };
 
   return (
     <div
       role="tablist"
-      aria-label="Tabs"
+      aria-label={split ? "Pane tabs" : "Tabs"}
       onKeyDown={(e) => onTablistKey(e, list.map((t) => t.id), activeId, tabs)}
       // A double click on the bar's empty space opens a tab, as in a browser.
       onDoubleClick={(e) => {
-        if (e.target === e.currentTarget) void tabs.openHome();
+        if (e.target === e.currentTarget) openHome();
       }}
-      className="hidden md:flex items-end gap-0.5 px-2 pt-1 h-9 shrink-0 border-b border-border bg-surface/40 overflow-x-auto"
+      className={`hidden md:flex items-end gap-0.5 px-2 pt-1 h-9 shrink-0 border-b border-border overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+        focused ? "bg-surface/70 shadow-[inset_0_2px_0_var(--accent)]" : "bg-surface/40"
+      }`}
     >
       {list.map((tab) => (
         <TabButton
@@ -59,7 +69,7 @@ export function TabBar() {
         className="mb-1 ml-1 shrink-0 rounded p-1 text-muted hover:bg-surface hover:text-text"
         aria-label="New tab"
         data-tooltip="New tab"
-        onClick={() => tabs.openHome()}
+        onClick={openHome}
       >
         <Plus size={14} />
       </button>
@@ -76,6 +86,12 @@ export function TabBar() {
   );
 }
 
+/** The single pane's bar, above everything; side by side, each pane draws its own. */
+export function WindowTabBar() {
+  const tabs = useTabs();
+  return tabs.panes().length === 1 ? <TabBar pane={tabs.focused()} /> : null;
+}
+
 /** The tab context menu, shared by the bar and the phone sheet. */
 export function tabMenuItems(tab: Tab): ContextMenuItem[] {
   const tabs = getTabsStore();
@@ -83,6 +99,14 @@ export function tabMenuItems(tab: Tab): ContextMenuItem[] {
     tab.pinned
       ? { label: "Unpin tab", icon: PinOff, onSelect: () => tabs.setPinned(tab.id, false) }
       : { label: "Pin tab", icon: Pin, onSelect: () => tabs.setPinned(tab.id, true) },
+    {
+      label: "Open to the side",
+      icon: Columns2,
+      onSelect: () => {
+        tabs.focusPane(tabs.paneOf(tab.id)?.id ?? "");
+        tabs.openToSide(tabUrl(tab));
+      },
+    },
     { label: "Close tab", icon: X, onSelect: () => tabs.close(tab.id) },
     { label: "Close other tabs", icon: XCircle, onSelect: () => tabs.closeOthers(tab.id) },
     { label: "Reopen closed tab", icon: RotateCcw, onSelect: () => tabs.reopenClosed() },
@@ -124,8 +148,14 @@ function TabButton({ tab, active, status, onSelect, onClose, onMenu, drag, dragg
   const mode = tabMode(tab);
   const title = tabTitle(tab);
   const dot = status ? STATUS_DOT[status] : null;
+  // A crowded bar scrolls: keep the tab on screen in view.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [active]);
   return (
     <div
+      ref={ref}
       role="tab"
       aria-selected={active}
       tabIndex={active ? 0 : -1}

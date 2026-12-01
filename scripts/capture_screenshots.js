@@ -341,6 +341,39 @@ const scenes = {
     },
   },
 
+  // Two panes side by side, each with its own tab bar: a topic on the left,
+  // a chat and the agents on the right, the right pane focused.
+  "tabs-split": {
+    viewport: { width: 1600, height: 900 },
+    async go(page) {
+      const tab = (id, url) => ({ id, history: [url], cursor: 0, pinned: false, lastActiveAt: 0, title: null, target: null });
+      const pane = (id, tabs, size) => ({ id, tabs, activeId: tabs[0].id, closed: [], size });
+      const state = {
+        panes: [
+          pane("p1", [tab("t1", "/topics/platform/billing-db-migration")], 1),
+          pane("p2", [tab("t2", "/chats/regex-for-semver-tags"), tab("t3", "/agents")], 1),
+        ],
+        focusedId: "p2",
+        closed: [],
+      };
+      await page.addInitScript((value) => {
+        if (!sessionStorage.getItem("precursor.tabs")) sessionStorage.setItem("precursor.tabs", value);
+      }, JSON.stringify(state));
+      await page.goto(`${BASE}/chats/regex-for-semver-tags`, { waitUntil: "networkidle" });
+      for (const button of await page.getByRole("button", { name: "No thanks" }).all()) {
+        if (await button.isVisible()) await button.click();
+      }
+      // Show the agents tab once, so it reports its title, then the chat again.
+      const right = page.locator("section[data-pane-id]").nth(1).getByRole("tab");
+      await right.nth(1).click();
+      await sleep(900);
+      await right.nth(0).click();
+      await page.mouse.move(0, 0);
+      await sleep(900);
+      return { x: 0, y: 0, width: 1600, height: 900 };
+    },
+  },
+
   // A step plan mid-way: the tree with its statuses on the left, the artifact
   // of a step waiting for review on the right.
   "step-by-step": {

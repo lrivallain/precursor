@@ -6,7 +6,7 @@ import { DetachedDraftHost } from "../DetachedDraftHost";
 import { SettingsPanel } from "../SettingsPanel";
 import { ShortcutsHelp } from "../ShortcutsHelp";
 import { TooltipProvider } from "../Tooltip";
-import { TabBar } from "../tabs/TabBar";
+import { WindowTabBar } from "../tabs/TabBar";
 import { TabLeaderHint } from "../tabs/TabLeaderHint";
 import { tabCommandItems, tabPaletteItems } from "../tabs/tabPaletteItems";
 import { useTabShortcuts } from "../tabs/useTabShortcuts";
@@ -132,8 +132,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         <TabLeaderHint />
         {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
-        {/* Above everything: each tab has its own sidebar too. */}
-        <TabBar />
+        {/* Above everything with a single pane: each tab has its own sidebar too. */}
+        <WindowTabBar />
         <div className="flex min-h-0 w-full flex-1">{children}</div>
         {settingsOpen && (
           <SettingsPanel

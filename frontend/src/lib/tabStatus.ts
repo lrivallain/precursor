@@ -6,7 +6,7 @@ import { chatListStore } from "./chatListStore";
 import { streamStore, convKey } from "./streamStore";
 import { topicTreeStore } from "./topicStores";
 import { findNode } from "./topicTree";
-import { tabUrl, type Tab, type TabTarget } from "./tabs";
+import { tabUrl, targetKey, type Tab, type TabTarget } from "./tabs";
 import { workflowListStore } from "./workflowListStore";
 import type { AgentSession, Chat, TopicNode, Workflow } from "./types";
 
@@ -64,6 +64,17 @@ export function tabTargetOf(tab: Tab): TabTarget | null {
   if (tab.target) return tab.target;
   const route = parseAppRoute(resolveLoc(tabUrl(tab)));
   return route.mode === "workflows" && route.workflowRef != null ? { kind: "workflow", id: route.workflowRef } : null;
+}
+
+/** What a tab shows, as one key: two copies of a target (side by side) share it. */
+export function statusTargetKey(tab: Tab): string {
+  const t = tabTargetOf(tab);
+  return t ? `${t.kind}:${t.id}` : targetKey(tabUrl(tab));
+}
+
+/** How many targets wait on the user, each counted once whatever the copies. */
+export function waitingTargets(tabs: Tab[], statuses: ReadonlyMap<string, TabStatus>): number {
+  return new Set(tabs.filter((t) => statuses.get(t.id) === "waiting").map(statusTargetKey)).size;
 }
 
 /** The status of what a tab shows, from the shared stores. */

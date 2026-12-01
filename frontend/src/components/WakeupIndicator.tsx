@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useIsActiveTab } from "../lib/tabContext";
+import { useIsVisibleTab } from "../lib/tabContext";
 import { AlarmClockOff, PauseCircle, Play } from "lucide-react";
 import { useBusyAction } from "../lib/useBusyAction";
 import { useWakeup, wakeupCountdown, wakeupHint, wakeupStore, type WakeupKind } from "../lib/wakeupStore";
@@ -29,7 +29,7 @@ export function WakeupIcon({ kind, id, size = 12 }: Target & { size?: number }) 
 function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
   // A hidden tab's countdowns stop; they catch up when it is shown.
-  const tabActive = useIsActiveTab();
+  const tabActive = useIsVisibleTab();
   useEffect(() => {
     if (!tabActive) return;
     setNow(Date.now());

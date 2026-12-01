@@ -14,7 +14,7 @@ import { TopicStartHero } from "./StartHero";
 import { TopicSettingsPanel } from "./TopicSettingsPanel";
 import { api } from "../lib/api";
 import { startSideChat } from "../lib/sideChats";
-import { useIsActiveTab } from "../lib/tabContext";
+import { useIsVisibleTab } from "../lib/tabContext";
 import { windowFocused } from "../lib/windowFocus";
 import { StartStepPlanButton } from "./steps/StartStepPlanButton";
 import { toggleTopicSummary } from "../lib/summaryOpen";
@@ -150,7 +150,7 @@ export function TopicsMain({
   onRemindersChanged: () => void;
   onSetRole: (roleName: string | null) => Promise<void>;
 }) {
-  const tabActive = useIsActiveTab();
+  const tabActive = useIsVisibleTab();
   const {
     tree,
     activeTopic,

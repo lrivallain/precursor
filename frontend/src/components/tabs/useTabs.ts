@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useStoreVersion } from "../../lib/externalStore";
 import { getTabsStore, type TabsStore } from "../../lib/tabsStore";
-import { wantsNewTab } from "./openInNewTab";
+import { wantsNewTab, wantsToSide } from "./openInNewTab";
 
 /** The window's tabs; re-renders on every change. */
 export function useTabs(): TabsStore {
@@ -25,17 +25,19 @@ export function inAppUrl(href: string | null): string | null {
 }
 
 // ⌘-click or middle click on an in-app link opens a background tab instead of
-// a browser tab. Captured at the window so every link (messages, canvases,
-// panels) gets it.
+// a browser tab, ⌥/Alt-click opens it to the side (instead of a download).
+// Captured at the window so every link (messages, canvases, panels) gets it.
 function onLinkClick(e: MouseEvent): void {
-  if (e.defaultPrevented || !wantsNewTab(e) || e.shiftKey || e.altKey) return;
+  const side = e.type === "click" && wantsToSide(e);
+  if (e.defaultPrevented || (!side && (!wantsNewTab(e) || e.shiftKey || e.altKey))) return;
   const anchor = (e.target as Element | null)?.closest?.("a[href]");
   if (!anchor || anchor.getAttribute("target") === "_blank" || anchor.hasAttribute("download")) return;
   const url = inAppUrl(anchor.getAttribute("href"));
   if (!url) return;
   e.preventDefault();
   e.stopPropagation();
-  getTabsStore().open(url, { background: true });
+  if (side) getTabsStore().openToSide(url);
+  else getTabsStore().open(url, { background: true });
 }
 
 /**

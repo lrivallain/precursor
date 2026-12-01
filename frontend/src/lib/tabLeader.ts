@@ -11,8 +11,10 @@ export type { LeaderAction };
 export const LEADER_TIMEOUT_MS = 1500;
 
 /** The keys that may follow `t`, for the hint (from the shortcut registry). */
+const KEY_CAPS: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→" };
+
 export const LEADER_KEYS: { keys: string; label: string }[] = shortcutsWith("leader").map(([id, l]) => ({
-  keys: l.key,
+  keys: KEY_CAPS[l.key] ?? l.key,
   label: SHORTCUTS[id].description.replace(/ \(.*\)$/, ""),
 }));
 

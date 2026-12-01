@@ -175,7 +175,12 @@ async function checkHiddenTopic(page, show) {
 }
 
 // The tabs of the page's window, from the store's sessionStorage copy.
-const tabState = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("precursor.tabs") ?? "{}"));
+// The focused pane's tabs (#546 stores the tabs by pane).
+const tabState = (page) =>
+  page.evaluate(() => {
+    const st = JSON.parse(sessionStorage.getItem("precursor.tabs") ?? "{}");
+    return st.panes?.find((p) => p.id === st.focusedId) ?? st;
+  });
 
 async function checkGestures(browser) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

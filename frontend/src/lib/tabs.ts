@@ -245,23 +245,32 @@ function isTab(value: unknown): value is Tab {
   );
 }
 
+/** The well-formed tabs of a persisted list, repaired; anything else is dropped. */
+export function normalizeTabs(list: unknown): Tab[] {
+  return (Array.isArray(list) ? list : []).filter(isTab).map((t) => ({
+    ...t,
+    cursor: Math.max(0, Math.min(t.cursor, t.history.length - 1)),
+    pinned: !!t.pinned,
+    lastActiveAt: Number(t.lastActiveAt) || 0,
+    title: typeof t.title === "string" ? t.title : null,
+    target: t.target ?? null,
+  }));
+}
+
+/** A persisted single tab list, already parsed from JSON; null when it holds no tab. */
+export function normalizeState(data: Partial<TabsState> | null | undefined): TabsState | null {
+  const tabs = normalizeTabs(data?.tabs);
+  if (tabs.length === 0) return null;
+  const closed = (Array.isArray(data?.closed) ? data.closed : []).filter(isTab);
+  const activeId = tabs.some((t) => t.id === data?.activeId) ? data!.activeId! : tabs[0].id;
+  return { tabs, activeId, closed };
+}
+
 /** Read a persisted state back; anything malformed reads as null. */
 export function parseState(raw: string | null): TabsState | null {
   if (!raw) return null;
   try {
-    const data = JSON.parse(raw) as Partial<TabsState>;
-    const tabs = (Array.isArray(data.tabs) ? data.tabs : []).filter(isTab).map((t) => ({
-      ...t,
-      cursor: Math.max(0, Math.min(t.cursor, t.history.length - 1)),
-      pinned: !!t.pinned,
-      lastActiveAt: Number(t.lastActiveAt) || 0,
-      title: typeof t.title === "string" ? t.title : null,
-      target: t.target ?? null,
-    }));
-    if (tabs.length === 0) return null;
-    const closed = (Array.isArray(data.closed) ? data.closed : []).filter(isTab);
-    const activeId = tabs.some((t) => t.id === data.activeId) ? data.activeId! : tabs[0].id;
-    return { tabs, activeId, closed };
+    return normalizeState(JSON.parse(raw) as Partial<TabsState>);
   } catch {
     return null;
   }

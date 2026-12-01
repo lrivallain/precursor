@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useIsActiveTab } from "./tabContext";
+import { useIsVisibleTab } from "./tabContext";
 
 /**
  * Run `fn` every `ms` while `enabled` and this view's tab is on screen: a
@@ -7,7 +7,7 @@ import { useIsActiveTab } from "./tabContext";
  * the tab is shown again, `fn` runs once at once, then on the interval.
  */
 export function useTabInterval(fn: () => void, ms: number, enabled = true): void {
-  const tabActive = useIsActiveTab();
+  const tabActive = useIsVisibleTab();
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const wasHidden = useRef(false);

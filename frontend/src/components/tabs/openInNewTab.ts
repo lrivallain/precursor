@@ -1,10 +1,20 @@
-import { SquareArrowOutUpRight } from "lucide-react";
+import { Columns2, SquareArrowOutUpRight } from "lucide-react";
 import { getTabsStore } from "../../lib/tabsStore";
 import type { ContextMenuItem } from "../ContextMenu";
 
 /** ⌘-click, Ctrl-click or a middle click: open in a background tab. */
 export function wantsNewTab(e: { metaKey: boolean; ctrlKey: boolean; button: number }): boolean {
   return e.button === 1 || (e.button === 0 && (e.metaKey || e.ctrlKey));
+}
+
+/** ⌥/Alt-click alone: open to the side. */
+export function wantsToSide(e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; button: number }): boolean {
+  return e.button === 0 && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey;
+}
+
+/** Open an in-app URL in the pane beside the focused one (a new pane if there is none). */
+export function openToSide(url: string): void {
+  getTabsStore().openToSide(url);
 }
 
 /** Open an in-app URL in a new tab behind the current one (or leave the tab already showing it). */
@@ -24,15 +34,19 @@ interface ClickLike {
 
 /**
  * The open-in-new-tab gesture on an item that isn't a link (a sidebar row):
- * ⌘/Ctrl-click or a middle click opens `url` in a background tab. Call it
+ * ⌘/Ctrl-click or a middle click opens `url` in a background tab, ⌥/Alt-click
+ * opens it to the side. Call it
  * from both `onClick` and `onAuxClick`; true when it handled the click, so
  * `onClick` skips its own selection.
  */
 export function openOnNewTabGesture(e: ClickLike, url: string | null): boolean {
-  if (!url || !wantsNewTab(e) || e.shiftKey || e.altKey) return false;
+  if (!url) return false;
+  const side = wantsToSide(e);
+  if (!side && (!wantsNewTab(e) || e.shiftKey || e.altKey)) return false;
   e.preventDefault();
   e.stopPropagation();
-  openInBackgroundTab(url);
+  if (side) openToSide(url);
+  else openInBackgroundTab(url);
   return true;
 }
 
@@ -50,7 +64,10 @@ export function newTabClickProps(url: string | null, onSelect: () => void) {
   };
 }
 
-/** The "Open in new tab" row of an item's context menu. */
-export function openInNewTabItem(url: string): ContextMenuItem {
-  return { label: "Open in new tab", icon: SquareArrowOutUpRight, onSelect: () => openInBackgroundTab(url) };
+/** The "Open in new tab" and "Open to the side" rows of an item's context menu. */
+export function openInTabItems(url: string): ContextMenuItem[] {
+  return [
+    { label: "Open in new tab", icon: SquareArrowOutUpRight, onSelect: () => openInBackgroundTab(url) },
+    { label: "Open to the side", icon: Columns2, onSelect: () => openToSide(url) },
+  ];
 }

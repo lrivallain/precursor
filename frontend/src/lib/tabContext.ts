@@ -7,18 +7,31 @@ import { createContext, useContext } from "react";
  */
 export const TabIdContext = createContext<string | null>(null);
 
-/** Whether this tab is the one on screen; true outside tabs. */
+/** Whether this tab is the focused one: on screen in the focused pane; true outside tabs. */
 export const ActiveTabContext = createContext(true);
+
+/** Whether this tab is on screen, in any pane; true outside tabs. */
+export const VisibleTabContext = createContext(true);
 
 export function useTabId(): string | null {
   return useContext(TabIdContext);
 }
 
 /**
- * Whether the tab this component is in is the one on screen. Window and
- * document key or pointer handlers in a workspace no-op while it is false, and
- * polling may pause; streams keep running.
+ * Whether the tab this component is in is the focused one: the tab on screen
+ * in the focused pane, the one the keyboard acts on. Window and document key
+ * or pointer handlers in a workspace (Escape, save, shortcuts) no-op while it
+ * is false. Streams keep running.
  */
 export function useIsActiveTab(): boolean {
   return useContext(ActiveTabContext);
+}
+
+/**
+ * Whether the tab this component is in is on screen, focused or in another
+ * pane. Polling, refreshing and mark-read follow this one: a pane beside the
+ * focused one is looked at too.
+ */
+export function useIsVisibleTab(): boolean {
+  return useContext(VisibleTabContext);
 }

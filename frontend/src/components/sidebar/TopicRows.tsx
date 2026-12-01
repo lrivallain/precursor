@@ -22,7 +22,7 @@ import { ApprovalBadge } from "../ApprovalBadge";
 import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import { InlineTitle } from "../InlineTitle";
 import { WakeupIcon } from "../WakeupIndicator";
-import { newTabClickProps, openInNewTabItem } from "../tabs/openInNewTab";
+import { newTabClickProps, openInTabItems } from "../tabs/openInNewTab";
 
 /** What a topic row can do, shared by the tree and the pinned list. */
 export interface TopicRowActions {
@@ -100,7 +100,7 @@ function moveToCollectionItems(node: TopicNode, actions: TopicRowActions): Conte
 
 function topicMenuItems(node: TopicNode, actions: TopicRowActions, rename: () => void): ContextMenuItem[] {
   return [
-    openInNewTabItem(actions.urlOf(node)),
+    ...openInTabItems(actions.urlOf(node)),
     { label: "Rename", icon: Pencil, onSelect: rename },
     {
       label: node.unread_count > 0 ? "Mark as read" : "Mark as unread",

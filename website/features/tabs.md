@@ -50,6 +50,36 @@ narrows the palette to the tabs.
 On a phone there is no bar: the header shows the tab count, which opens a sheet
 listing the tabs.
 
+## Side by side
+
+Split the window into panes, left to right, to follow an agent run while you
+write in a chat, or read a topic next to a workspace file. Each pane has its
+own tab bar, like editor groups in a code editor, and any section can sit in
+any pane.
+
+<Screenshot src="/screenshots/tabs-split.png" alt="Precursor split into two panes: a topic on the left, a chat on the right with an Agents tab next to it, each pane with its own tab bar" caption="Two panes, each with its own tabs. The focused pane (the right one here, with the coloured line above its tabs) drives the address bar, the sidebar and the shortcuts." />
+
+| To | Do |
+| --- | --- |
+| Open something to the side | **Open to the side** in a sidebar item's or a tab's right-click menu, or **⌥-click** (Alt-click) the item or a link. It opens in the pane right of the focused one, or in a new pane. |
+| Split the tab on screen | **t s**, or **Open tab to the side** in ⌘K. |
+| Move between panes | Click in a pane, or **t ←** / **t →**. |
+| Resize panes | Drag the line between them. |
+| Close a pane | Close its last tab; its neighbour takes the space. **Reopen closed tab** brings the tab back in its pane. |
+
+One pane is **focused**: it drives the address bar, the window title, the
+sidebar, ⌘K and the keyboard shortcuts. The other panes stay live: replies
+stream, lists refresh and a conversation you can see is marked read. The same
+topic or chat can be open in two panes, each with its own scroll and panes;
+its status dot and the window's count of tabs waiting on you count it once.
+Until a later release, each copy of a conversation keeps its own unsent
+draft.
+
+How many panes fit depends on the window's width: a pane is at least 360 pixels
+wide, and past that "Open to the side" uses the pane on the left instead. Panes,
+their tabs and their widths survive a reload. On a phone only the focused pane
+shows, and the tab sheet lists the tabs pane by pane.
+
 ## What a tab keeps
 
 Switching back to a tab is instant: its composer draft and attachments, scroll
@@ -62,8 +92,8 @@ history only.
 
 To save memory, at most **6** tabs stay loaded (**Settings → Appearance → Tabs
 kept open**). Past that, the tab you used least recently is unloaded: it keeps
-its link and reloads it when you come back. Pinned tabs and the active tab are
-never unloaded.
+its link and reloads it when you come back. Pinned tabs and the tabs on screen
+in every pane are never unloaded.
 
 ## Windows, reloads and links
 
@@ -88,6 +118,8 @@ hint lists the keys; it goes away after a second and a half.
 | **t 1…9** | Go to a tab (**9**: the last one) |
 | **t ]** / **t [** | Next / previous tab |
 | **t t** | Go to tab… (the ⌘K palette, narrowed to the tabs) |
+| **t s** | Open the tab to the side (split) |
+| **t ←** / **t →** | Focus the pane on the left / right |
 
 From inside a text field, use the same commands in the ⌘K palette.
 

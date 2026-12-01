@@ -90,7 +90,13 @@ export function runLeaderAction(action: LeaderAction, tabs: TabsStore, onPickTab
       return;
     case "pick":
       // With one tab there is nothing to go to (⌘K hides the command too).
-      if (tabs.tabs().length > 1) onPickTab();
+      if (tabs.tabs().length > 1 || tabs.panes().length > 1) onPickTab();
+      return;
+    case "split":
+      void tabs.split();
+      return;
+    case "focus":
+      tabs.focusNeighbour(action.delta);
   }
 }
 

@@ -1,20 +1,21 @@
-import { AppWindow, Plus, RotateCcw, X } from "lucide-react";
+import { AppWindow, Columns2, PanelLeft, PanelRight, Plus, RotateCcw, X } from "lucide-react";
 import type { PaletteItem } from "../CommandPalette";
 import type { TabsStore } from "../../lib/tabsStore";
 import { tabMode, tabTitle } from "./tabLabel";
 
-/** "Go to tab" rows in ⌘K for the window's other tabs; none with a single tab. */
+/** "Go to tab" rows in ⌘K for the window's other tabs, in every pane; none with a single tab. */
 export function tabPaletteItems(tabs: TabsStore, onClose: () => void): PaletteItem[] {
   const activeId = tabs.active().id;
-  return tabs
-    .tabs()
-    .filter((tab) => tab.id !== activeId)
-    .map((tab) => {
+  const panes = tabs.panes();
+  return panes
+    .flatMap((pane, i) => pane.tabs.map((tab) => ({ tab, where: panes.length > 1 ? ` (pane ${i + 1})` : "" })))
+    .filter(({ tab }) => tab.id !== activeId)
+    .map(({ tab, where }) => {
       const title = tabTitle(tab);
       return {
         id: `tab-${tab.id}`,
         label: title,
-        hint: "Go to tab",
+        hint: `Go to tab${where}`,
         keywords: `go to tab switch ${title}`.toLowerCase(),
         icon: AppWindow,
         mode: tabMode(tab) ?? undefined,
@@ -42,7 +43,9 @@ export function tabCommandItems(tabs: TabsStore, onClose: () => void, onPickTab:
       act();
     },
   });
-  const several = tabs.tabs().length > 1;
+  const panes = tabs.panes().length;
+  const several = tabs.tabs().length > 1 || panes > 1;
+  const at = tabs.panes().indexOf(tabs.focused());
   return [
     command("new", "New tab", "t n", "new open", Plus, () => void tabs.openHome()),
     command("close", "Close tab", "t w", "close", X, () => tabs.close()),
@@ -50,5 +53,12 @@ export function tabCommandItems(tabs: TabsStore, onClose: () => void, onPickTab:
       ? [command("reopen", "Reopen closed tab", "t u", "reopen restore undo closed", RotateCcw, () => tabs.reopenClosed())]
       : []),
     ...(several ? [command("pick", "Go to tab…", "t t", "go to switch pick", AppWindow, onPickTab)] : []),
+    ...(tabs.canSplit() || at < panes - 1
+      ? [command("split", "Open tab to the side", "t s", "split side pane right vertical", Columns2, () => void tabs.split())]
+      : []),
+    ...(at > 0 ? [command("left", "Focus pane on the left", "t ←", "pane focus left split", PanelLeft, () => tabs.focusNeighbour(-1))] : []),
+    ...(at < panes - 1
+      ? [command("right", "Focus pane on the right", "t →", "pane focus right split", PanelRight, () => tabs.focusNeighbour(1))]
+      : []),
   ];
 }

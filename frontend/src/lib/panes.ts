@@ -1,0 +1,312 @@
+// The panes of one window, side by side, each with its own tabs (VS Code
+// editor groups). Pure, like lib/tabs.ts, which holds the logic of one pane's
+// tab list: every function here takes a state and returns the next one.
+
+import {
+  activate,
+  closeOthers,
+  closeTab,
+  newTab,
+  normalizeState,
+  normalizeTabs,
+  openTab,
+  reopenClosed,
+  tabUrl,
+  targetKey,
+  type OpenOptions,
+  type Tab,
+  type TabsState,
+} from "./tabs";
+
+/** One pane: a tab list of its own. Its `closed` stays empty: closed tabs go to the window's stack. */
+export interface Pane extends TabsState {
+  id: string;
+  /** Its share of the width, relative to the other panes. */
+  size: number;
+}
+
+/** A closed tab and the pane it was in, so "Reopen closed tab" puts it back there. */
+export interface ClosedTab extends Tab {
+  paneId: string;
+}
+
+export interface PanesState {
+  /** Left to right; never empty. */
+  panes: Pane[];
+  /** The pane the keyboard, the address bar and the window title follow. */
+  focusedId: string;
+  /** Closed tabs, most recent last. */
+  closed: ClosedTab[];
+}
+
+/** No pane gets narrower than this; it also caps how many panes fit. */
+export const MIN_PANE_PX = 360;
+const MAX_CLOSED = 20;
+
+export function newPane(id: string, tab: Tab, size = 1): Pane {
+  return { id, tabs: [tab], activeId: tab.id, closed: [], size };
+}
+
+export function singlePane(paneId: string, state: TabsState): PanesState {
+  const pane: Pane = { ...state, id: paneId, size: 1, closed: [] };
+  return { panes: [pane], focusedId: paneId, closed: state.closed.map((t) => ({ ...t, paneId })) };
+}
+
+export function focusedPane(st: PanesState): Pane {
+  return st.panes.find((p) => p.id === st.focusedId) ?? st.panes[0];
+}
+
+export function paneOf(st: PanesState, tabId: string): Pane | undefined {
+  return st.panes.find((p) => p.tabs.some((t) => t.id === tabId));
+}
+
+/** The tab each pane shows: what is on screen. */
+export function visibleIds(st: PanesState): Set<string> {
+  return new Set(st.panes.map((p) => p.activeId));
+}
+
+export function allTabs(st: PanesState): Tab[] {
+  return st.panes.flatMap((p) => p.tabs);
+}
+
+/**
+ * Run a tab-list step on one pane. Tabs it closes move to the window's stack,
+ * remembering the pane.
+ */
+export function updatePane(st: PanesState, paneId: string, fn: (pane: TabsState) => TabsState): PanesState {
+  const pane = st.panes.find((p) => p.id === paneId);
+  if (!pane) return st;
+  const next = fn(pane);
+  if (next === pane) return st;
+  const closed = next.closed.map((t) => ({ ...t, paneId }));
+  return {
+    ...st,
+    panes: st.panes.map((p) => (p.id === paneId ? { ...p, ...next, closed: [] } : p)),
+    closed: closed.length ? [...st.closed, ...closed].slice(-MAX_CLOSED) : st.closed,
+  };
+}
+
+/** Focus a pane; its tab on screen counts as just used. */
+export function focusPane(st: PanesState, paneId: string, now: number): PanesState {
+  const pane = st.panes.find((p) => p.id === paneId);
+  if (!pane) return st;
+  const touched = updatePane(st, paneId, (p) => activate(p, p.activeId, now));
+  return touched.focusedId === paneId ? touched : { ...touched, focusedId: paneId };
+}
+
+/** Show a tab, in whatever pane it is, and focus that pane. */
+export function activateTab(st: PanesState, tabId: string, now: number): PanesState {
+  const pane = paneOf(st, tabId);
+  if (!pane) return st;
+  return focusPane(updatePane(st, pane.id, (p) => activate(p, tabId, now)), pane.id, now);
+}
+
+/** Open `url` in a pane (or bring up the pane's tab already on it); focuses the pane unless in the background. */
+export function openIn(
+  st: PanesState,
+  paneId: string,
+  url: string,
+  id: string,
+  now: number,
+  opts: OpenOptions = {},
+): { state: PanesState; id: string } {
+  let tabId = id;
+  const next = updatePane(st, paneId, (p) => {
+    const opened = openTab(p, url, id, now, opts);
+    tabId = opened.id;
+    return opened.state;
+  });
+  return { state: opts.background ? next : focusPane(next, paneId, now), id: tabId };
+}
+
+/**
+ * Open `url` in the pane right of the focused one, a new pane when there is
+ * none, and focus it. With `cap` panes already open, the pane left of the
+ * focused one takes it instead (the focused one when it is alone).
+ */
+export function openToSide(
+  st: PanesState,
+  url: string,
+  ids: { tab: string; pane: string },
+  now: number,
+  cap = Infinity,
+): { state: PanesState; id: string } {
+  const at = st.panes.findIndex((p) => p.id === st.focusedId);
+  const side = st.panes[at + 1] ?? (st.panes.length >= cap ? (st.panes[at - 1] ?? st.panes[at]) : null);
+  if (side) return openIn(st, side.id, url, ids.tab, now);
+  const focused = st.panes[at];
+  // The new pane takes half of the focused one's width.
+  const half = focused.size / 2;
+  const pane = newPane(ids.pane, newTab(ids.tab, url, now), half);
+  const panes = st.panes.map((p) => (p.id === focused.id ? { ...p, size: half } : p));
+  panes.splice(at + 1, 0, pane);
+  return { state: { ...st, panes, focusedId: pane.id }, id: ids.tab };
+}
+
+/**
+ * Close a tab. The last tab of a pane closes the pane, whose width goes to its
+ * left neighbour (its right one for the first pane); the last tab of the last
+ * pane goes back to the home launcher (lib/tabs.ts).
+ */
+export function closeTabIn(st: PanesState, tabId: string, now: number, remember = true): PanesState {
+  const pane = paneOf(st, tabId);
+  if (!pane) return st;
+  if (pane.tabs.length > 1 || st.panes.length === 1) {
+    return updatePane(st, pane.id, (p) => closeTab(p, tabId, now, remember));
+  }
+  const at = st.panes.indexOf(pane);
+  const heir = st.panes[at - 1] ?? st.panes[at + 1];
+  const panes = st.panes
+    .filter((p) => p !== pane)
+    .map((p) => (p === heir ? { ...p, size: p.size + pane.size } : p));
+  const closed = remember ? [...st.closed, { ...pane.tabs[0], paneId: pane.id }].slice(-MAX_CLOSED) : st.closed;
+  const next = { ...st, panes, closed };
+  return st.focusedId === pane.id ? focusPane(next, heir.id, now) : next;
+}
+
+/** Close the panes's other unpinned tabs. */
+export function closeOthersIn(st: PanesState, tabId: string, now: number): PanesState {
+  const pane = paneOf(st, tabId);
+  return pane ? focusPane(updatePane(st, pane.id, (p) => closeOthers(p, tabId, now)), pane.id, now) : st;
+}
+
+/** Bring back the last closed tab, in its pane if that pane is still open, else in the focused one. */
+export function reopenClosedIn(st: PanesState, now: number): PanesState {
+  const tab = st.closed[st.closed.length - 1];
+  if (!tab) return st;
+  const rest = { ...st, closed: st.closed.slice(0, -1) };
+  if (allTabs(st).some((t) => t.id === tab.id)) return rest;
+  const paneId = st.panes.some((p) => p.id === tab.paneId) ? tab.paneId : st.focusedId;
+  const next = updatePane(rest, paneId, (p) => reopenClosed({ ...p, closed: [withoutHint(tab)] }, now));
+  return focusPane(next, paneId, now);
+}
+
+function withoutHint(tab: ClosedTab): Tab {
+  const plain: Partial<ClosedTab> = { ...tab };
+  delete plain.paneId;
+  return plain as Tab;
+}
+
+/** Focus the pane `delta` places away (no wrap-around). */
+export function focusNeighbour(st: PanesState, delta: number, now: number): PanesState {
+  const at = st.panes.findIndex((p) => p.id === st.focusedId);
+  const to = st.panes[Math.max(0, Math.min(at + delta, st.panes.length - 1))];
+  return to.id === st.focusedId ? st : focusPane(st, to.id, now);
+}
+
+/** How many panes fit in `width` px. */
+export function maxPanes(width: number): number {
+  return Math.max(1, Math.floor(width / MIN_PANE_PX));
+}
+
+/**
+ * The sizes after dragging the handle right of pane `i` by `dx` px, out of a
+ * row `width` px wide: the two panes around it trade width, neither going
+ * under `MIN_PANE_PX` (or under what it has, when already narrower).
+ */
+export function dragSizes(sizes: number[], i: number, dx: number, width: number): number[] {
+  const total = sizes.reduce((a, b) => a + b, 0);
+  if (i < 0 || i + 1 >= sizes.length || width <= 0 || total <= 0) return sizes;
+  const px = (s: number) => (s / total) * width;
+  const [left, right] = [px(sizes[i]), px(sizes[i + 1])];
+  const lo = -Math.max(0, left - MIN_PANE_PX);
+  const hi = Math.max(0, right - MIN_PANE_PX);
+  const d = Math.max(lo, Math.min(dx, hi));
+  if (d === 0) return sizes;
+  const next = [...sizes];
+  next[i] = ((left + d) / width) * total;
+  next[i + 1] = ((right - d) / width) * total;
+  return next;
+}
+
+export function setSizes(st: PanesState, sizes: number[]): PanesState {
+  if (sizes.length !== st.panes.length) return st;
+  return { ...st, panes: st.panes.map((p, i) => ({ ...p, size: sizes[i] > 0 ? sizes[i] : p.size })) };
+}
+
+/**
+ * The tabs to keep mounted: the visible ones always, plus the ones already
+ * mounted, the least recently active dropped until at most `max` remain.
+ * Pinned tabs are never dropped. A tab that was never shown is not mounted.
+ */
+export function mountedPaneIds(st: PanesState, mounted: ReadonlySet<string>, max: number): Set<string> {
+  const visible = visibleIds(st);
+  const live = allTabs(st).filter((t) => visible.has(t.id) || mounted.has(t.id));
+  const keep = new Set(live.map((t) => t.id));
+  const droppable = live.filter((t) => !visible.has(t.id) && !t.pinned).sort((a, b) => a.lastActiveAt - b.lastActiveAt);
+  for (const tab of droppable) {
+    if (keep.size <= Math.max(1, max)) break;
+    keep.delete(tab.id);
+  }
+  return keep;
+}
+
+/** The tab already showing `url`'s target in a pane, other than `exceptId`. */
+export function findInPane(pane: TabsState, url: string, exceptId?: string): Tab | undefined {
+  const key = targetKey(url);
+  return pane.tabs.find((t) => t.id !== exceptId && targetKey(tabUrl(t)) === key);
+}
+
+type PersistedPanes = Partial<PanesState> & Partial<TabsState>;
+
+/**
+ * Read a persisted state back: the panes, or a single tab list saved before
+ * panes existed (one pane, id `paneId`). Anything malformed reads as null.
+ * A tab id met twice keeps its first pane only.
+ */
+export function parsePanes(raw: string | null, paneId: string): PanesState | null {
+  if (!raw) return null;
+  let data: PersistedPanes;
+  try {
+    data = JSON.parse(raw) as PersistedPanes;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(data?.panes)) {
+    const legacy = normalizeState(data);
+    return legacy ? singlePane(paneId, legacy) : null;
+  }
+  const seen = new Set<string>();
+  const panes: Pane[] = [];
+  for (const raw of data.panes as Partial<Pane>[]) {
+    const tabs = normalizeTabs(raw?.tabs).filter((t) => !seen.has(t.id) && seen.add(t.id));
+    if (tabs.length === 0 || typeof raw.id !== "string" || panes.some((p) => p.id === raw.id)) continue;
+    const activeId = tabs.some((t) => t.id === raw.activeId) ? raw.activeId! : tabs[0].id;
+    const size = Number(raw.size) > 0 ? Number(raw.size) : 1;
+    panes.push({ id: raw.id, tabs, activeId, closed: [], size });
+  }
+  if (panes.length === 0) return null;
+  const focusedId = panes.some((p) => p.id === data.focusedId) ? data.focusedId! : panes[0].id;
+  const closed = normalizeTabs(data.closed).map((t, i) => ({
+    ...t,
+    paneId: String((data.closed as Partial<ClosedTab>[])[i]?.paneId ?? focusedId),
+  }));
+  return { panes, focusedId, closed };
+}
+
+/**
+ * The panes a window starts with (lib/tabs.ts `initialState`, per pane). A
+ * reload lands on the focused pane's tab showing the incoming URL, or opens it
+ * there. A new window on `/` restores the last closed window's `snapshot`; a
+ * new window on a deep link starts with that tab only.
+ */
+export function initialPanes(
+  session: PanesState | null,
+  snapshot: PanesState | null,
+  url: string,
+  ids: { tab: string; pane: string },
+  now: number,
+): PanesState {
+  if (session) {
+    const focused = focusedPane(session);
+    if (tabUrl(focused.tabs.find((t) => t.id === focused.activeId)!) === url) return focusPane(session, focused.id, now);
+    return openIn(session, focused.id, url, ids.tab, now).state;
+  }
+  if (snapshot && targetKey(url) === "home") {
+    const base = { ...snapshot, closed: [] };
+    const focused = focusedPane(base);
+    const home = findInPane(focused, url);
+    return home ? activateTab(base, home.id, now) : openIn(base, focused.id, url, ids.tab, now).state;
+  }
+  return { panes: [newPane(ids.pane, newTab(ids.tab, url, now))], focusedId: ids.pane, closed: [] };
+}

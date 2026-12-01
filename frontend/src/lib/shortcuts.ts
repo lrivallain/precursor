@@ -18,7 +18,9 @@ export type LeaderAction =
   | { kind: "reopen" }
   | { kind: "goto"; n: number }
   | { kind: "cycle"; delta: 1 | -1 }
-  | { kind: "pick" };
+  | { kind: "pick" }
+  | { kind: "split" }
+  | { kind: "focus"; delta: 1 | -1 };
 
 export type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
@@ -77,6 +79,11 @@ export const SHORTCUTS = {
   tabNext: leader("]", { kind: "cycle", delta: 1 }, "Next tab"),
   tabPrev: leader("[", { kind: "cycle", delta: -1 }, "Previous tab"),
   tabPick: leader("t", { kind: "pick" }, "Go to tab… (also in the command palette)"),
+  // Panes side by side (lib/panes.ts).
+  tabSplit: leader("s", { kind: "split" }, "Open the tab to the side (split)"),
+  paneLeft: { group: "tabs", keys: ["T", "←"], description: "Focus the pane on the left", leader: { key: "ArrowLeft", action: { kind: "focus", delta: -1 } } },
+  paneRight: { group: "tabs", keys: ["T", "→"], description: "Focus the pane on the right", leader: { key: "ArrowRight", action: { kind: "focus", delta: 1 } } },
+  openToSide: { group: "tabs", keys: ["Alt", "click"], description: "Open a link or a sidebar item to the side" },
   // The installed app's own keys (components/tabs/useTabShortcuts.ts).
   appTabNew: { group: "tabs", keys: ["Mod", "T"], description: "New tab", only: "installed", chord: "mod+KeyT" },
   appTabClose: { group: "tabs", keys: ["Mod", "W"], description: "Close the tab", only: "installed", chord: "mod+KeyW" },

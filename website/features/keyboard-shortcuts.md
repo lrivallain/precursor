@@ -40,10 +40,14 @@ after **t** and the sequence cancels after a second and a half.
 | **t 1…9** | Go to a tab (**9**: the last one) |
 | **t ]** / **t [** | Next / previous tab |
 | **t t** | Go to tab… (the palette, narrowed to the tabs) |
+| **t s** | Open the tab to the side (split) |
+| **t ←** / **t →** | Focus the pane on the left / right |
 | **⌘-click**, middle click | Open a link, a sidebar item or a ⌘K hit in a background tab |
+| **⌥-click** (Alt-click) | Open a link or a sidebar item to the side |
 
 The ⌘K palette has the same commands (**New tab**, **Close tab**, **Reopen
-closed tab**, **Go to tab…**), for when you are in a text field.
+closed tab**, **Go to tab…**, **Open tab to the side**, **Focus pane on the
+left / right**), for when you are in a text field.
 
 Installed as an app, the window also gets the usual tab keys, which a browser
 keeps for its own tabs:
