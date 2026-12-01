@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
 import type { useConfirm } from "../components/ConfirmDialog";
+import { liveCaptureStore } from "./liveCaptureStore";
 import { api } from "./api";
 import { eventBus } from "./events";
 import { liveUrl, parseAppRoute, type AppRoute } from "./routes";
@@ -28,8 +29,6 @@ export interface LiveSessionsController {
   setActiveSessionId: Dispatch<SetStateAction<number | null>>;
   activeSessionIdRef: RefObject<number | null>;
   activeSession: MeetingSession | null;
-  liveRecordingId: number | null;
-  setLiveRecordingId: Dispatch<SetStateAction<number | null>>;
   loadMeetingSessions: () => Promise<MeetingSession[]>;
   handleSelectSession: (session: MeetingSession) => Promise<void>;
   handleRenameSession: (session: MeetingSession, title: string) => Promise<void>;
@@ -58,13 +57,11 @@ export function useLiveSessionsController(
     setSidebarMode,
     setAtHome,
     closeMobileNav,
-    confirmAction,
   } = deps;
 
   // Live meeting sessions are loaded lazily when the user first enters live mode.
   const [meetingSessions, setMeetingSessions] = useState<MeetingSession[] | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
-  const [liveRecordingId, setLiveRecordingId] = useState<number | null>(null);
 
   // Mirror the active meeting session into refs so changeMode / URL sync can
   // build the /live URL without re-subscribing.
@@ -96,21 +93,11 @@ export function useLiveSessionsController(
     route.navigate(target, { replace: slug != null && !meetingSessions.some((s) => s.slug === slug) });
   }, [route, activeSessionId, meetingSessions, sidebarMode, atHome]);
 
-  // While a live session is recording, confirm before any in-app navigation
-  // that would unmount the LiveView and stop the capture. Resolves immediately
-  // when nothing is recording, so guarded handlers are unchanged off the happy
-  // path. Page-unload (reload/close/quit) is guarded separately in LiveView via
-  // a native beforeunload prompt.
+  // Leaving Live no longer stops a recording: it runs in liveCaptureStore,
+  // whatever is on screen. Kept as a pass-through for the section handlers
+  // that await it, until the routing refactor (#534) lands.
   async function confirmLeaveRecording(): Promise<boolean> {
-    if (liveRecordingId == null) return true;
-    return confirmAction({
-      title: "Recording in progress",
-      message:
-        "You're recording a live session. Leaving this screen stops the recording. Leave anyway?",
-      confirmLabel: "Leave & stop recording",
-      cancelLabel: "Keep recording",
-      variant: "warning",
-    });
+    return true;
   }
 
   // The "New live session" card's inline form: create, then reveal the session.
@@ -134,7 +121,10 @@ export function useLiveSessionsController(
         // A meeting session was created, renamed, ended, or deleted (possibly in
         // another tab). Refresh the list if we've loaded it so the Live section
         // stays current.
-        if (meetingSessionsRef.current !== null) void loadMeetingSessions();
+        // A running capture also needs it: its session may be gone or ended.
+        if (meetingSessionsRef.current !== null || liveCaptureStore.sessionId !== null) {
+          void loadMeetingSessions();
+        }
       }
     });
     return () => {
@@ -148,13 +138,11 @@ export function useLiveSessionsController(
   async function loadMeetingSessions(): Promise<MeetingSession[]> {
     const list = await api.meetings.listSessions();
     setMeetingSessions(list);
+    liveCaptureStore.reconcile(list);
     return list;
   }
 
   async function handleSelectSession(session: MeetingSession): Promise<void> {
-    // Switching to a different session unmounts the recording LiveView; confirm
-    // first so an accidental click doesn't drop an in-progress capture.
-    if (session.id !== activeSessionId && !(await confirmLeaveRecording())) return;
     closeMobileNav();
     setActiveSessionId(session.id);
     route.navigate(liveUrl(session));
@@ -168,6 +156,8 @@ export function useLiveSessionsController(
   }
 
   async function handleArchiveSessions(ids: number[]): Promise<void> {
+    // The capture outlives its view: archiving its session must end it.
+    liveCaptureStore.stopSessions(ids);
     await Promise.all(ids.map((id) => api.meetings.archiveSession(id)));
     if (activeSessionId != null && ids.includes(activeSessionId)) setActiveSessionId(null);
     await loadMeetingSessions();
@@ -221,8 +211,6 @@ export function useLiveSessionsController(
     setActiveSessionId,
     activeSessionIdRef,
     activeSession,
-    liveRecordingId,
-    setLiveRecordingId,
     loadMeetingSessions,
     handleSelectSession,
     handleRenameSession,

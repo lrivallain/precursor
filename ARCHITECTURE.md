@@ -95,6 +95,7 @@ Conventions that keep this reusable:
 | An async action with a busy flag and an inline error | `useBusyAction()` | `lib/useBusyAction.ts` |
 | A "Copied!" style feedback that clears itself | `useFlash(ms)` | `lib/useFlash.ts` |
 | Agent timeline rows, exchanges and folds | `buildRows`, `buildCockpitTimeline` | `lib/agentWorkflow.ts`, `lib/agentCockpitTimeline.ts` |
+| Live speech capture that outlives its view (one at a time), its state and stop action | `liveCaptureStore` / `useLiveCapture()`; the Live view's handle is `useConversationTranscriber` | `lib/liveCaptureStore.ts`, `lib/liveCaptureSession.ts` |
 | The M365 agenda (WorkIQ) and its Past / Current & upcoming list; hide M365 surfaces when WorkIQ is off | `useAgenda()`, `MeetingAgendaList`, `useM365Enabled()` | `lib/useAgenda.ts`, `components/MeetingAgendaList.tsx`, `lib/settingsStore.ts` |
 | Show a conversation canvas, or render a workspace file's preview | `CanvasBlock` (```canvas fence), `parseCanvasRef`, `WorkspaceFilePreview`, `workspaceFileTypes` | `components/CanvasBlock.tsx`, `lib/canvas.ts`, `components/WorkspaceFilePreview.tsx` |
 | A settings tab whose form is a slice of the settings, saved as the changed fields | `usePickedSettings(pick, changed)`; a labelled checkbox: `SettingToggle` | `components/settings/usePickedSettings.ts`, `components/settings/SettingToggle.tsx` |
