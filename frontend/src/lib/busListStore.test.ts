@@ -251,5 +251,23 @@ describe("BusListStore load scheduling", () => {
     await vi.waitFor(() => expect(reloaded).toBe(true));
     await vi.waitFor(() => expect(store.loading()).toBe(false));
   });
+
+  it("fetches anew for a reader returning while a pre-leave load is still pending", async () => {
+    const bus = fakeBus();
+    const store = new NameStore(bus);
+    const off = store.subscribe(() => {});
+    const resolve = holdNextFetch(store);
+    const before = store.loadShared();
+    off(); // the last reader leaves; a remote change now goes unseen
+    store.fetch.mockResolvedValueOnce(["after change"]);
+    store.subscribe(() => {});
+    const [first, second] = [store.loadShared(), store.loadShared()];
+    resolve(["before change"]);
+    await before;
+    expect(await first).toEqual(["after change"]);
+    expect(await second).toEqual(["after change"]);
+    expect(store.fetch).toHaveBeenCalledTimes(2);
+    expect(store.list()).toEqual(["after change"]);
+  });
 });
 

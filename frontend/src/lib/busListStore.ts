@@ -49,6 +49,9 @@ export abstract class BusListStore<T> extends VersionedStore {
   private currentFetch: Promise<unknown> | null = null;
   private followUp: Promise<T[]> | null = null;
   private followUpViaBus = false;
+  // Set when the last reader left: the bus was not followed since, so a load
+  // already in flight may predate a remote change and must not be reused.
+  private stale = false;
   private offBus: (() => void) | null = null;
   private runner: CoalescedRunner | null = null;
   private readonly eventHooks = new Set<BusEventHook>();
@@ -89,9 +92,17 @@ export abstract class BusListStore<T> extends VersionedStore {
     return this.request(false);
   }
 
-  /** The load in flight if there is one, else a new one (a view mounting). */
+  /**
+   * The load in flight if there is one, else a new one (a view mounting).
+   * After the store went unread, the first call always fetches anew; readers
+   * mounting with it share that fetch.
+   */
   loadShared(): Promise<T[]> {
-    return this.current ?? this.load();
+    if (this.stale) {
+      this.stale = false;
+      return this.load();
+    }
+    return this.followUp ?? this.current ?? this.load();
   }
 
   /** `load()` without waiting (errors stay in `error()`). */
@@ -147,6 +158,7 @@ export abstract class BusListStore<T> extends VersionedStore {
   }
 
   protected override onIdle(): void {
+    this.stale = true;
     this.offBus?.();
     this.offBus = null;
     this.runner?.cancel();
