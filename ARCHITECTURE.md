@@ -96,6 +96,7 @@ Conventions that keep this reusable:
 | A list loaded once from the API (roles, skills...) | extend `ListResourceStore<T>` | `lib/externalStore.ts` |
 | A list the event bus keeps current, shared by every view (one fetch, one bus subscription) | extend `BusListStore<T>` (`refetchOn`, `load`, `loadShared`, `refresh`, `poll`, `patch`, `onBusEvent`, `onLoaded`); test with `fakeEventBus` | `lib/busListStore.ts` |
 | The section lists: topic tree and collections, chats, agents, live sessions, workflows, fired reminders | `topicTreeStore`, `collectionListStore`, `chatListStore`, `agentListStore`, `liveSessionStore`, `workflowListStore`, `reminderListStore`; controllers keep only selection and UI state | `lib/topicStores.ts`, `lib/chatListStore.ts`, ... |
+| A conversation's composer draft and unsent attachments, shared by its copies in panes side by side | `useComposerInput({ draftKey })`, `usePendingAttachments` over `composerDraftStore` (`retain` counts the mounted copies; the last one deletes unsent uploads); uploads go through `uploadDraftFiles` | `lib/composerDraftStore.ts`, `lib/draftUploads.ts` |
 | A resizable panel | `useResizableWidth` / `useResizableHeight` / `useResizableBox` + `components/ResizeHandle.tsx` | `lib/` |
 | A new kind of resize or a value persisted in localStorage | `usePersistedState`, `useMouseDrag`, `clamp` | `lib/resizeCore.ts` |
 | Hover hints | `data-tooltip="..."` (not `title`) | `components/Tooltip.tsx` |

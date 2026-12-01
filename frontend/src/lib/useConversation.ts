@@ -186,13 +186,13 @@ export function useConversation({
   const { persisted, setPersisted, loadingOlder } = win;
   const {
     pendingAttachments,
-    setPendingAttachments,
+    takePendingAttachments,
     uploadingCount,
     attachmentError,
     uploadFiles,
     removeAttachment,
   } = usePendingAttachments({
-    resetKey: id,
+    draftKey: convKey(kind, id),
     upload: (file) => containerApi.uploadAttachment(file),
   });
   const { pendingDeletes, hiddenIds, requestDeleteMessage, undoDelete } = useMessageDeletion({
@@ -507,8 +507,7 @@ export function useConversation({
       return;
     }
     setDraft("");
-    const atts = pendingAttachments;
-    setPendingAttachments([]);
+    const atts = takePendingAttachments();
     // The transcript keeps what was typed; the LLM receives the skill-expanded
     // prompt for this turn only.
     const resolved = resolveSkillPrompt(content, parseCommand);

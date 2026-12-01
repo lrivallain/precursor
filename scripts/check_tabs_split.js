@@ -4,8 +4,8 @@
 // following the focused pane, an unfocused
 // pane keeping its own route, reload, closing a pane, and phones showing one
 // pane, and moving a tab between panes without remounting it (draft, scroll,
-// Monaco edit), and a sibling copy refetching an edit while it keeps its
-// draft and pending undo. Run it like check_tabs_keepalive.js:
+// Monaco edit), a sibling copy refetching an edit while it keeps its draft
+// and pending undo, and one composer draft shared by both copies (#548). Run it like check_tabs_keepalive.js:
 //
 //   ./scripts/demo_server.sh &
 //   NODE_PATH=.demo/node_modules node scripts/check_tabs_split.js
@@ -115,6 +115,36 @@ async function checkSiblingRefetch(page) {
   check("the demo reply is restored", (await right.getByText("(edited in the left pane)").count()) === 0);
 }
 
+// A 1x1 PNG, attached through the composer's file input.
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+// One chat in two panes shares its composer: typed text and an attachment
+// show in both, and sending from the right clears both.
+async function checkSharedDraft(page) {
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto(`${BASE}/chats/release-notes-wording`, { waitUntil: "networkidle" });
+  await leader(page, "s");
+  await sleep(800);
+  const [left, right] = [await paneWorkspace(page, 0), await paneWorkspace(page, 1)];
+  const box = (ws) => ws.locator("textarea[data-composer]");
+  await box(left).click();
+  await page.keyboard.type("shared draft");
+  await sleep(200);
+  check("typing on the left shows on the right", (await box(right).inputValue()) === "shared draft");
+  check("the left copy keeps the caret", await box(left).evaluate((el) => el === document.activeElement && el.selectionStart === el.value.length));
+  await left.locator("input[type=file]").setInputFiles({ name: "shared.png", mimeType: "image/png", buffer: PNG });
+  const chip = (ws) => ws.getByRole("button", { name: /^Remove shared\.png/ });
+  await chip(right).waitFor({ timeout: 5000 }).catch(() => {});
+  check("an attachment added on the left shows on the right", (await chip(right).count()) === 1);
+  await box(right).press("Enter");
+  await sleep(1500);
+  check("sending from the right clears both drafts", (await box(left).inputValue()) === "" && (await box(right).inputValue()) === "");
+  check("and both attachment lists", (await chip(left).count()) === 0 && (await chip(right).count()) === 0);
+}
+
 async function run() {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -215,6 +245,7 @@ async function run() {
   check("t s does nothing when the focused pane is too narrow", after3.urls.length === 3, JSON.stringify(after3));
 
   await checkSiblingRefetch(page);
+  await checkSharedDraft(page);
 
   // Phones: the focused pane only.
   await page.setViewportSize({ width: 600, height: 900 });

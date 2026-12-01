@@ -1,4 +1,4 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import {
   matchSlashCommands,
   parseSlashCommand,
@@ -7,6 +7,7 @@ import {
   type ParsedCommand,
   type SlashCommand,
 } from "./commands";
+import { composerDraftStore, useComposerDraft } from "./composerDraftStore";
 import { useSkills } from "./skillsStore";
 import { useDictation, type Dictation } from "./useDictation";
 
@@ -15,6 +16,11 @@ export interface UseComposerInputOptions {
   surface: CommandSurface;
   /** Extra built-ins to hide on top of the surface's own (e.g. feature flags). */
   exclude?: ReadonlySet<string>;
+  /**
+   * The conversation (`kind:id`) whose draft this is: every copy of it (panes
+   * side by side) types into the same text. Without one the draft is local.
+   */
+  draftKey?: string | null;
 }
 
 export interface ComposerInput extends Dictation {
@@ -34,8 +40,21 @@ export interface ComposerInput extends Dictation {
  * Draft, dictation and slash-command state shared by every chat composer. The
  * surface decides which built-ins are offered; skills are always included.
  */
-export function useComposerInput({ surface, exclude }: UseComposerInputOptions): ComposerInput {
-  const [draft, setDraft] = useState("");
+export function useComposerInput({
+  surface,
+  exclude,
+  draftKey = null,
+}: UseComposerInputOptions): ComposerInput {
+  const [localDraft, setLocalDraft] = useState("");
+  const shared = useComposerDraft(draftKey);
+  const draft = draftKey == null ? localDraft : shared.text;
+  const setDraft = useCallback<Dispatch<SetStateAction<string>>>(
+    (action) => {
+      if (draftKey == null) setLocalDraft(action);
+      else composerDraftStore.setText(draftKey, action);
+    },
+    [draftKey],
+  );
   const { interimText, speech } = useDictation(setDraft);
 
   const skills = useSkills();
