@@ -64,6 +64,7 @@ any pane.
 | Open something to the side | **Open to the side** in a sidebar item's or a tab's right-click menu, or **⌥-click** (Alt-click) the item or a link. It opens in the pane right of the focused one, or in a new pane. |
 | Split the tab on screen | **t s**, or **Open tab to the side** in ⌘K. |
 | Move between panes | Click in a pane, or **t ←** / **t →**. |
+| Move a tab to another pane | **Move to left pane**, **Move to right pane** or **Move to new pane on the right** in the tab's right-click menu or in ⌘K, or **t ⇧←** / **t ⇧→**. The tab moves as it is, draft, scroll and open editors included, and the focus follows it. A pane left without tabs closes. |
 | Resize panes | Drag the line between them. |
 | Close a pane | Close its last tab; its neighbour takes the space. **Reopen closed tab** brings the tab back in its pane. |
 
@@ -123,6 +124,7 @@ hint lists the keys; it goes away after a second and a half.
 | **t t** | Go to tab… (the ⌘K palette, narrowed to the tabs) |
 | **t s** | Open the tab to the side (split) |
 | **t ←** / **t →** | Focus the pane on the left / right |
+| **t ⇧←** / **t ⇧→** | Move the tab to the pane on the left / right (a new pane if there is none) |
 
 From inside a text field, use the same commands in the ⌘K palette.
 

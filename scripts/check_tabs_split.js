@@ -3,7 +3,8 @@
 // click, tab bars on top with a sidebar per pane, the address bar and title
 // following the focused pane, an unfocused
 // pane keeping its own route, reload, closing a pane, and phones showing one
-// pane. Run it like check_tabs_keepalive.js:
+// pane, and moving a tab between panes without remounting it (draft, scroll,
+// Monaco edit). Run it like check_tabs_keepalive.js:
 //
 //   ./scripts/demo_server.sh &
 //   NODE_PATH=.demo/node_modules node scripts/check_tabs_split.js
@@ -33,6 +34,44 @@ const layout = (page) =>
 
 const path = (page) => new URL(page.url()).pathname;
 
+// The workspaces on screen (one per pane), in DOM order: by tab, not by pane.
+const workspaces = (page) => page.locator("[data-pane-of]").filter({ visible: true });
+
+// The workspace on screen in pane `i` (left to right).
+async function paneWorkspace(page, i) {
+  const id = await page.evaluate((n) => JSON.parse(sessionStorage.getItem("precursor.tabs")).panes[n].id, i);
+  return page.locator(`[data-pane-of="${id}"]`).filter({ visible: true });
+}
+
+// Tag a tab's workspace node and scroll its longest scroller: both must
+// survive a move (a remount would drop the tag and reset the scroll).
+const probe = (page, tabId) =>
+  page.evaluate((id) => {
+    const el = document.querySelector(`[data-pane-of][data-tab-id="${id}"]`);
+    el.dataset.probe = "kept";
+    const scrollers = [...el.querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+    const longest = scrollers.sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
+    if (!longest) return null;
+    longest.dataset.probeScroll = "1";
+    longest.scrollTop = 120;
+    return longest.scrollTop;
+  }, tabId);
+const probed = (page, tabId) =>
+  page.evaluate((id) => {
+    const el = document.querySelector(`[data-pane-of][data-tab-id="${id}"]`);
+    return { tag: el?.dataset.probe ?? null, scroll: el?.querySelector("[data-probe-scroll]")?.scrollTop ?? null };
+  }, tabId);
+
+// ⌘-click an in-app link: a background tab in the focused pane.
+async function openInBackground(page, url) {
+  await page.evaluate((href) => {
+    const a = Object.assign(document.createElement("a"), { href, textContent: "probe link", id: "probe-link" });
+    document.body.append(a);
+  }, url);
+  await page.locator("#probe-link").click({ modifiers: ["ControlOrMeta"] });
+  await page.evaluate(() => document.getElementById("probe-link")?.remove());
+}
+
 async function leader(page, key) {
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("t");
@@ -55,15 +94,15 @@ async function run() {
   let l = await layout(page);
   check("Open to the side makes a second pane, focused", l.urls.length === 2 && l.focused === 1, JSON.stringify(l));
   check("the address bar shows the focused pane", path(page) === "/chats/tighten-the-on-call-handoff", path(page));
-  check("both panes are on screen", (await page.locator("section[data-pane-id]").filter({ visible: true }).count()) === 2);
+  check("both panes are on screen", (await workspaces(page).count()) === 2);
   // Each pane: its tab bar at the top edge, its tab's own sidebar below it.
-  const bars = await page.locator("section[data-pane-id] > [role=tablist]").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  const bars = await page.locator("[data-pane-bar] [role=tablist]").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   check("each pane's tab bar sits at the top of the window", bars.length === 2 && bars.every((top) => top === 0), bars.join(","));
-  const sidebars = await page.locator("section[data-pane-id]").evaluateAll((els) => els.map((e) => [...e.querySelectorAll("aside")].some((a) => a.offsetParent !== null)));
+  const sidebars = await workspaces(page).evaluateAll((els) => els.map((e) => [...e.querySelectorAll("aside")].some((a) => a.offsetParent !== null)));
   check("each pane shows its tab's own sidebar", sidebars.length === 2 && sidebars.every(Boolean), sidebars.join(","));
 
   // Focus by click, and with the keys.
-  await page.locator("section[data-pane-id]").first().locator("main").click({ position: { x: 200, y: 500 } });
+  await (await paneWorkspace(page, 0)).locator("main").click({ position: { x: 200, y: 500 } });
   await sleep(300);
   check("a click in the left pane focuses it", path(page) === left && (await layout(page)).focused === 0, path(page));
   check("the window title follows", /Regex for semver tags/.test(await page.title()), await page.title());
@@ -85,7 +124,7 @@ async function run() {
   check("a reload restores the panes and the focus", JSON.stringify(after) === JSON.stringify(l), JSON.stringify(after));
 
   // Closing the right pane's tabs closes it.
-  const rightBar = page.locator("section[data-pane-id]").nth(1).getByRole("tablist");
+  const rightBar = page.locator("[data-pane-bar]").nth(1).getByRole("tablist");
   for (let i = 0; i < 2; i += 1) await rightBar.getByRole("tab").first().getByRole("button", { name: /^Close / }).click({ force: true });
   await sleep(500);
   l = await layout(page);
@@ -96,10 +135,48 @@ async function run() {
   l = await layout(page);
   check("t s opens the same page to the side", l.urls.length === 2 && l.urls[0] === left && l.urls[1] === left, JSON.stringify(l));
 
+  // Moving a tab keeps its workspace mounted: draft, scroll and Monaco edit.
+  const topicUrl = "/topics/platform/billing-db-migration";
+  const fileUrl = "/ws/definitions/workflows/weekly-digest.workflow.yaml";
+  await openInBackground(page, topicUrl);
+  await openInBackground(page, fileUrl);
+  // Tabs never shown are titled by their section until they report a title.
+  const rightTabs = page.locator("[data-pane-bar]").nth(1).getByRole("tab");
+  check("⌘-click opens background tabs in the focused pane", (await rightTabs.count()) === 3, String(await rightTabs.count()));
+  await rightTabs.filter({ hasText: /^Topics$/ }).click();
+  await sleep(1200);
+  const topicTab = await (await paneWorkspace(page, 1)).getAttribute("data-tab-id");
+  await (await paneWorkspace(page, 1)).locator("textarea[data-composer]").fill("draft across a move");
+  const scrolled = await probe(page, topicTab);
+  await leader(page, "Shift+ArrowLeft");
+  await sleep(500);
+  l = await layout(page);
+  const kept = await probed(page, topicTab);
+  check("t ⇧← moves the tab to the left pane, focused", l.urls[0] === topicUrl && l.focused === 0, JSON.stringify(l));
+  check("the moved tab did not remount", kept.tag === "kept");
+  check("its draft is kept", (await (await paneWorkspace(page, 0)).locator("textarea[data-composer]").inputValue()) === "draft across a move");
+  check("its scroll is kept", scrolled != null && kept.scroll === scrolled, `${scrolled} -> ${kept.scroll}`);
+
+  await rightTabs.filter({ hasText: /weekly-digest|Files|Workspaces/ }).click();
+  const monaco = (await paneWorkspace(page, 1)).locator(".monaco-editor");
+  await monaco.waitFor();
+  await monaco.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("#unsaved");
+  const fileTab = await (await paneWorkspace(page, 1)).getAttribute("data-tab-id");
+  await probe(page, fileTab);
+  await rightTabs.filter({ hasText: /weekly-digest|Files|Workspaces/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to new pane on the right" }).click();
+  await sleep(500);
+  l = await layout(page);
+  const editor = await (await paneWorkspace(page, 2)).locator(".monaco-editor .view-lines").textContent();
+  check("Move to new pane on the right makes a third pane, focused", l.urls.length === 3 && l.urls[2] === fileUrl && l.focused === 2, JSON.stringify(l));
+  check("the moved editor keeps its unsaved edit and its node", editor.includes("unsaved") && (await probed(page, fileTab)).tag === "kept");
+
   // Phones: the focused pane only.
   await page.setViewportSize({ width: 600, height: 900 });
   await sleep(500);
-  check("a phone shows one pane", (await page.locator("section[data-pane-id]").filter({ visible: true }).count()) === 1);
+  check("a phone shows one pane", (await workspaces(page).count()) === 1);
   await browser.close();
 }
 

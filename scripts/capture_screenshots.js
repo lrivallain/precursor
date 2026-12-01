@@ -364,7 +364,7 @@ const scenes = {
         if (await button.isVisible()) await button.click();
       }
       // Show the agents tab once, so it reports its title, then the chat again.
-      const right = page.locator("section[data-pane-id]").nth(1).getByRole("tab");
+      const right = page.locator("[data-pane-bar]").nth(1).getByRole("tab");
       await right.nth(1).click();
       await sleep(900);
       await right.nth(0).click();

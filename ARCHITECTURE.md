@@ -109,7 +109,7 @@ Conventions that keep this reusable:
 | Fire an app-level open event from any component | `openTopic`, `openChat` (`sideChats.ts`), `openStepPlan` (`stepPlans.ts`), `openWorkspaceFile` (`workspaceLink.ts`), `precursor:open-agent`, `precursor:message-jump`; `useWorkspaceEvents` routes them to the active workspace; a discussion retries its jump through `MessageJumpContext` | `lib/useWorkspaceEvents.ts`, `lib/messageJump.ts` |
 | A desktop notification (a reply, an approval, a fired reminder, a workflow outcome) | `useAppNotifications` (called once by `AppShell`): a bus subscription and the list stores' `onLoaded` hooks, reading the setting when it fires; never from a controller, which every mounted view runs | `lib/appNotifications.ts`, `lib/notifications.ts` |
 | Agent timeline rows, exchanges and folds | `buildRows`, `buildCockpitTimeline` | `lib/agentWorkflow.ts`, `lib/agentCockpitTimeline.ts` |
-| The window's tabs, in panes side by side: open, open to the side, activate, close, reopen, focus a pane; each tab's route source; status dots; mounted tabs | `getTabsStore()` (`open`, `openToSide`, `split`, `activate`, `focusPane`, `panes`, `source(id)`, `activeSource`, `findTarget`, `report`) over the pure helpers in `lib/panes.ts` (panes, focus, reopen with pane hints, `mountedPaneIds`) and `lib/tabs.ts` (one pane's list, dedupe by `targetKey`); `useTabs()`, `tabStatus` (one dot per target: `statusTargetKey`) | `lib/tabsStore.ts`, `lib/panes.ts`, `lib/tabs.ts`, `lib/tabStatus.ts`, `components/tabs/` |
+| The window's tabs, in panes side by side: open, open to the side, activate, close, reopen, focus a pane; each tab's route source; status dots; mounted tabs | `getTabsStore()` (`open`, `openToSide`, `split`, `moveToPane`, `activate`, `focusPane`, `panes`, `source(id)`, `activeSource`, `findTarget`, `report`) over the pure helpers in `lib/panes.ts` (panes, focus, reopen with pane hints, `mountedPaneIds`) and `lib/tabs.ts` (one pane's list, dedupe by `targetKey`); `useTabs()`, `tabStatus` (one dot per target: `statusTargetKey`) | `lib/tabsStore.ts`, `lib/panes.ts`, `lib/tabs.ts`, `lib/tabStatus.ts`, `components/tabs/` |
 | Know whether this view's tab is focused (gate window/document key and pointer handlers, Escape, save) or on screen in any pane (polling, refresh, mark-read) | `useIsActiveTab()` (focused), `useIsVisibleTab()` (visible); the tab's id: `useTabId()`; is a dialog on screen: `isModalOpen()` | `lib/tabContext.ts`, `lib/openModal.ts` |
 | A polling timer in a workspace (paused while its tab is hidden) | `useTabInterval(fn, ms, enabled)` | `lib/useTabInterval.ts` |
 | Open an item in a background tab: ⌘/Ctrl-click and middle click on a row that isn't a link, the "Open in new tab" menu row | `newTabClickProps(url, onSelect)`, `openInNewTabItem(url)`, `openInBackgroundTab(url)` | `components/tabs/openInNewTab.ts` |
@@ -144,8 +144,11 @@ Conventions that keep this reusable:
   "active" (`useIsActiveTab()`, the registry's active workspace, the address
   bar); a tab on screen in another pane is "visible" (`useIsVisibleTab()`,
   `workspaceRegistry.visible()`), so it polls and reads but takes no keys.
-  Each pane is a column (its tab bar on top, then its tab's workspace with
-  that tab's own sidebar), so nothing in a workspace knows about panes. The
+  Each pane is a column of one grid (its tab bar on top, then its tab's
+  workspace with that tab's own sidebar), so nothing in a workspace knows
+  about panes. The workspaces of all panes are one keyed list in a stable
+  order, each placed in its pane's column, so `tabsStore.moveToPane` moves a
+  tab without remounting it. The
   same target may be open in two
   panes: state shared by conversation belongs in a store keyed by it, not in
   a panel's `useState`. `scripts/check_tabs_split.js` checks the main flows.

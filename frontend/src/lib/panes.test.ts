@@ -5,6 +5,7 @@ import {
   focusNeighbour,
   initialPanes,
   maxPanes,
+  moveToPane,
   MIN_PANE_PX,
   mountedPaneIds,
   newPane,
@@ -159,3 +160,40 @@ describe("initialPanes", () => {
     expect(urlsOf(initialPanes(null, panes(["/a"], ["/b"]), "/c", ids(1), 5))).toEqual([["/c"]]);
   });
 });
+
+describe("moveToPane", () => {
+  it("moves a tab as it is to another pane, after its tab on screen, and focuses it there", () => {
+    const st = panes(["/a", "/b"], ["/c", "/d"]);
+    const tab = st.panes[0].tabs[1];
+    const next = moveToPane(st, tab.id, "p1", "x", 10);
+    expect(urlsOf(next)).toEqual([["/a"], ["/c", "/b", "/d"]]);
+    expect(next.panes[1].tabs[1]).toMatchObject({ id: tab.id, history: tab.history, pinned: false });
+    expect(next.panes[1].activeId).toBe(tab.id);
+    expect(next.focusedId).toBe("p1");
+    expect(urlsOf(moveToPane(st, tab.id, "p1", "x", 10, 0))[1]).toEqual(["/b", "/c", "/d"]);
+  });
+
+  it("shows the tab beside one moved away, and closes a pane left empty", () => {
+    const st = panes(["/a", "/b"], ["/c"]);
+    expect(moveToPane(st, "p0t0", "p1", "x", 10).panes[0].activeId).toBe("p0t1");
+    const emptied = moveToPane(st, "p1t0", "p0", "x", 10);
+    expect(urlsOf(emptied)).toEqual([["/a", "/c", "/b"]]);
+    expect(emptied.panes[0].size).toBe(2);
+  });
+
+  it("moves to a new pane on either side, halving its pane, but not a pane's only tab", () => {
+    const st = panes(["/a", "/b"]);
+    const right = moveToPane(st, "p0t1", "new-right", "n", 10);
+    expect(urlsOf(right)).toEqual([["/a"], ["/b"]]);
+    expect(right.focusedId).toBe("n");
+    expect(right.panes.map((p) => p.size)).toEqual([0.5, 0.5]);
+    expect(urlsOf(moveToPane(st, "p0t1", "new-left", "n", 10))).toEqual([["/b"], ["/a"]]);
+    expect(moveToPane(panes(["/a"]), "p0t0", "new-right", "n", 10)).toEqual(panes(["/a"]));
+  });
+
+  it("allows a copy of the same target in the destination", () => {
+    const next = moveToPane(panes(["/a", "/b"], ["/a"]), "p0t0", "p1", "x", 10);
+    expect(urlsOf(next)).toEqual([["/b"], ["/a", "/a"]]);
+  });
+});
+

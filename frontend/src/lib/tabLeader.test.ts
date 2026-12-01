@@ -21,6 +21,8 @@ describe("leaderStep", () => {
     expect(leaderStep(0, k("s"), 100)).toEqual({ type: "action", action: { kind: "split" } });
     expect(leaderStep(0, k("ArrowLeft"), 100)).toEqual({ type: "action", action: { kind: "focus", delta: -1 } });
     expect(leaderStep(0, k("ArrowRight"), 100)).toEqual({ type: "action", action: { kind: "focus", delta: 1 } });
+    expect(leaderStep(0, k("ArrowLeft", { shiftKey: true }), 100)).toEqual({ type: "action", action: { kind: "move", delta: -1 } });
+    expect(leaderStep(0, k("ArrowRight", { shiftKey: true }), 100)).toEqual({ type: "action", action: { kind: "move", delta: 1 } });
     expect(leaderStep(0, k("t"), 100)).toEqual({ type: "action", action: { kind: "pick" } });
     expect(leaderStep(0, k("]"), 100)).toEqual({ type: "action", action: { kind: "cycle", delta: 1 } });
     expect(leaderStep(0, k("["), 100)).toEqual({ type: "action", action: { kind: "cycle", delta: -1 } });

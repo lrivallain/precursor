@@ -27,6 +27,7 @@ import {
   focusPane,
   initialPanes,
   mountedPaneIds,
+  moveToPane,
   openIn,
   openToSide,
   paneOf,
@@ -35,6 +36,7 @@ import {
   setSizes,
   updatePane,
   visibleIds,
+  type MoveTarget,
   type Pane,
   type PanesState,
 } from "./panes";
@@ -237,6 +239,32 @@ export class TabsStore extends VersionedStore {
 
   move(id: string, index: number): void {
     this.inPaneOf(id, (p) => moveTab(p, id, index));
+  }
+
+  /**
+   * Move a tab, state and all, to another pane or to a new one beside its own
+   * ("new-left" / "new-right"); focus follows it. Its workspace stays mounted.
+   */
+  moveToPane(tabId: string, to: MoveTarget, index?: number): void {
+    this.commit(moveToPane(this.st, tabId, to, this.env.newId(), this.env.now(), index));
+  }
+
+  /**
+   * `t ⇧←` / `t ⇧→`: move a tab to the pane on that side, or to a new pane
+   * there when there is none (and its pane keeps other tabs, and one fits).
+   */
+  moveSide(tabId: string, delta: -1 | 1): void {
+    const { left, right, alone } = this.neighbours(tabId);
+    const pane = delta < 0 ? left : right;
+    if (pane) this.moveToPane(tabId, pane.id);
+    else if (!alone && this.canSplit()) this.moveToPane(tabId, delta < 0 ? "new-left" : "new-right");
+  }
+
+  /** The panes left and right of a tab's own, for the move commands. */
+  neighbours(tabId: string): { left: Pane | undefined; right: Pane | undefined; alone: boolean } {
+    const pane = paneOf(this.st, tabId);
+    const at = pane ? this.st.panes.indexOf(pane) : -1;
+    return { left: this.st.panes[at - 1], right: at < 0 ? undefined : this.st.panes[at + 1], alone: (pane?.tabs.length ?? 0) < 2 };
   }
 
   resize(sizes: number[]): void {

@@ -7,6 +7,7 @@ import {
   closeOthers,
   closeTab,
   keepMounted,
+  moveTab,
   newTab,
   normalizeState,
   normalizeTabs,
@@ -163,6 +164,59 @@ export function closeTabIn(st: PanesState, tabId: string, now: number, remember 
   const closed = remember ? [...st.closed, { ...pane.tabs[0], paneId: pane.id }].slice(-MAX_CLOSED) : st.closed;
   const next = { ...st, panes, closed };
   return st.focusedId === pane.id ? focusPane(next, heir.id, now) : next;
+}
+
+/** Where a tab moves: an open pane, or a new pane beside the tab's own. */
+export type MoveTarget = string | "new-left" | "new-right";
+
+// Take a tab out of its pane; the tab beside it comes up if it was on screen.
+// A pane left empty closes, its width going to its neighbour.
+function detach(st: PanesState, pane: Pane, tabId: string): PanesState {
+  if (pane.tabs.length === 1) {
+    const at = st.panes.indexOf(pane);
+    const heir = st.panes[at - 1] ?? st.panes[at + 1];
+    const panes = st.panes.filter((p) => p !== pane).map((p) => (p === heir ? { ...p, size: p.size + pane.size } : p));
+    return { ...st, panes, focusedId: st.focusedId === pane.id ? heir.id : st.focusedId };
+  }
+  const index = pane.tabs.findIndex((t) => t.id === tabId);
+  const tabs = pane.tabs.filter((t) => t.id !== tabId);
+  const activeId = pane.activeId === tabId ? (tabs[index] ?? tabs[index - 1]).id : pane.activeId;
+  return { ...st, panes: st.panes.map((p) => (p === pane ? { ...p, tabs, activeId } : p)) };
+}
+
+/**
+ * Move a tab, as it is (id, history, pinned), to another pane at `index`
+ * (default: after that pane's tab on screen), or to a new pane left or right
+ * of its own (`newPaneId`). It comes up there, focused. A pane left empty
+ * closes. The destination may already show the same target: copies are allowed.
+ */
+export function moveToPane(
+  st: PanesState,
+  tabId: string,
+  to: MoveTarget,
+  newPaneId: string,
+  now: number,
+  index?: number,
+): PanesState {
+  const from = paneOf(st, tabId);
+  const tab = from?.tabs.find((t) => t.id === tabId);
+  if (!from || !tab) return st;
+  if (to === from.id) return index == null ? st : updatePane(st, from.id, (p) => moveTab(p, tabId, index));
+  const isNew = to === "new-left" || to === "new-right";
+  if (isNew ? from.tabs.length === 1 : !st.panes.some((p) => p.id === to)) return st;
+  let next = detach(st, from, tabId);
+  if (isNew) {
+    const half = from.size / 2;
+    const panes = next.panes.map((p) => (p.id === from.id ? { ...p, size: half } : p));
+    panes.splice(panes.findIndex((p) => p.id === from.id) + (to === "new-right" ? 1 : 0), 0, newPane(newPaneId, tab, half));
+    next = { ...next, panes };
+    return focusPane(next, newPaneId, now);
+  }
+  next = updatePane(next, to, (p) => {
+    const at = index ?? p.tabs.findIndex((t) => t.id === p.activeId) + 1;
+    return activate(moveTab({ ...p, tabs: [...p.tabs, tab] }, tabId, at), tabId, now);
+  });
+  return focusPane(next, to, now);
 }
 
 /** Close the panes's other unpinned tabs. */

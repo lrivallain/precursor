@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { Columns2, Pin, PinOff, Plus, RotateCcw, X, XCircle } from "lucide-react";
+import { ArrowLeftToLine, ArrowRightToLine, Columns2, Pin, PinOff, Plus, RotateCcw, X, XCircle } from "lucide-react";
 import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import { sectionColor } from "../../lib/sections";
 import { getTabsStore, type TabsStore } from "../../lib/tabsStore";
@@ -107,9 +107,23 @@ export function tabMenuItems(tab: Tab): ContextMenuItem[] {
         tabs.openToSide(tabUrl(tab));
       },
     },
+    ...moveItems(tab),
     { label: "Close tab", icon: X, onSelect: () => tabs.close(tab.id) },
     { label: "Close other tabs", icon: XCircle, onSelect: () => tabs.closeOthers(tab.id) },
     { label: "Reopen closed tab", icon: RotateCcw, onSelect: () => tabs.reopenClosed() },
+  ];
+}
+
+/** "Move to left pane" and friends, each only when it applies (shared with ⌘K). */
+export function moveItems(tab: Tab): ContextMenuItem[] {
+  const tabs = getTabsStore();
+  const { left, right, alone } = tabs.neighbours(tab.id);
+  return [
+    ...(left ? [{ label: "Move to left pane", icon: ArrowLeftToLine, onSelect: () => tabs.moveToPane(tab.id, left.id) }] : []),
+    ...(right ? [{ label: "Move to right pane", icon: ArrowRightToLine, onSelect: () => tabs.moveToPane(tab.id, right.id) }] : []),
+    ...(!alone && tabs.canSplit()
+      ? [{ label: "Move to new pane on the right", icon: Columns2, onSelect: () => tabs.moveToPane(tab.id, "new-right") }]
+      : []),
   ];
 }
 

@@ -20,7 +20,8 @@ export type LeaderAction =
   | { kind: "cycle"; delta: 1 | -1 }
   | { kind: "pick" }
   | { kind: "split" }
-  | { kind: "focus"; delta: 1 | -1 };
+  | { kind: "focus"; delta: 1 | -1 }
+  | { kind: "move"; delta: 1 | -1 };
 
 export type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
@@ -83,6 +84,8 @@ export const SHORTCUTS = {
   tabSplit: leader("s", { kind: "split" }, "Open the tab to the side (split)"),
   paneLeft: { group: "tabs", keys: ["T", "←"], description: "Focus the pane on the left", leader: { key: "ArrowLeft", action: { kind: "focus", delta: -1 } } },
   paneRight: { group: "tabs", keys: ["T", "→"], description: "Focus the pane on the right", leader: { key: "ArrowRight", action: { kind: "focus", delta: 1 } } },
+  tabMoveLeft: { group: "tabs", keys: ["T", "Shift", "←"], description: "Move the tab to the pane on the left (a new one if none)", leader: { key: "Shift+ArrowLeft", action: { kind: "move", delta: -1 } } },
+  tabMoveRight: { group: "tabs", keys: ["T", "Shift", "→"], description: "Move the tab to the pane on the right (a new one if none)", leader: { key: "Shift+ArrowRight", action: { kind: "move", delta: 1 } } },
   openToSide: { group: "tabs", keys: ["Alt", "click"], description: "Open a link or a sidebar item to the side" },
   // The installed app's own keys (components/tabs/useTabShortcuts.ts).
   appTabNew: { group: "tabs", keys: ["Mod", "T"], description: "New tab", only: "installed", chord: "mod+KeyT" },

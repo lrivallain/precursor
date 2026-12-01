@@ -1,6 +1,7 @@
 import { AppWindow, Columns2, PanelLeft, PanelRight, Plus, RotateCcw, X } from "lucide-react";
 import type { PaletteItem } from "../CommandPalette";
 import type { TabsStore } from "../../lib/tabsStore";
+import { moveItems } from "./TabBar";
 import { tabMode, tabTitle } from "./tabLabel";
 
 /** "Go to tab" rows in ⌘K for the window's other tabs, in every pane; none with a single tab. */
@@ -26,6 +27,8 @@ export function tabPaletteItems(tabs: TabsStore, onClose: () => void): PaletteIt
       };
     });
 }
+
+const MOVE_HINTS: Record<string, string> = { "Move to left pane": "t ⇧←", "Move to right pane": "t ⇧→" };
 
 /**
  * The tab commands in ⌘K, reachable from inside a text field too (where the
@@ -56,6 +59,9 @@ export function tabCommandItems(tabs: TabsStore, onClose: () => void, onPickTab:
     ...(tabs.canSplit() || at < panes - 1
       ? [command("split", "Open tab to the side", "t s", "split side pane right vertical", Columns2, () => void tabs.split())]
       : []),
+    ...moveItems(tabs.active()).map((item, i) =>
+      command(`move-${i}`, item.label, MOVE_HINTS[item.label] ?? "", "tab move pane side", item.icon, () => void item.onSelect?.()),
+    ),
     ...(at > 0 ? [command("left", "Focus pane on the left", "t ←", "pane focus left split", PanelLeft, () => tabs.focusNeighbour(-1))] : []),
     ...(at < panes - 1
       ? [command("right", "Focus pane on the right", "t →", "pane focus right split", PanelRight, () => tabs.focusNeighbour(1))]

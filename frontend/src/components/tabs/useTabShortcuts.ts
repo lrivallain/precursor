@@ -97,6 +97,9 @@ export function runLeaderAction(action: LeaderAction, tabs: TabsStore, onPickTab
       return;
     case "focus":
       tabs.focusNeighbour(action.delta);
+      return;
+    case "move":
+      tabs.moveSide(tabs.active().id, action.delta);
   }
 }
 

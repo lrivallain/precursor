@@ -11,7 +11,7 @@ export type { LeaderAction };
 export const LEADER_TIMEOUT_MS = 1500;
 
 /** The keys that may follow `t`, for the hint (from the shortcut registry). */
-const KEY_CAPS: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→" };
+const KEY_CAPS: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→", "Shift+ArrowLeft": "⇧←", "Shift+ArrowRight": "⇧→" };
 
 export const LEADER_KEYS: { keys: string; label: string }[] = shortcutsWith("leader").map(([id, l]) => ({
   keys: KEY_CAPS[l.key] ?? l.key,
@@ -54,7 +54,9 @@ export function leaderAction(k: LeaderKey): LeaderAction | null {
   // ⌘ or Ctrl alone is a browser or app chord; Ctrl+Alt is AltGr, which some layouts need for [ and ].
   if (k.metaKey || (k.ctrlKey && !k.altKey)) return null;
   if (/^[1-9]$/.test(k.key)) return { kind: "goto", n: Number(k.key) };
-  const letter = LETTERS[leaderChar(k)];
+  // ⇧ only counts on the arrows (`t ⇧←` moves the tab); elsewhere the character says it.
+  const shifted = k.shiftKey && k.key.startsWith("Arrow") ? "Shift+" : "";
+  const letter = LETTERS[shifted + leaderChar(k)];
   if (letter) return letter;
   const digit = /^Digit([1-9])$/.exec(k.code)?.[1];
   return digit ? { kind: "goto", n: Number(digit) } : null;
