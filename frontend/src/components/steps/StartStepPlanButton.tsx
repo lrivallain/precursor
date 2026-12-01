@@ -7,6 +7,7 @@ export interface StartStepPlan {
   busy: boolean;
   error: string | null;
   start: () => Promise<void>;
+  dismissError: () => void;
 }
 
 /**
@@ -37,7 +38,7 @@ export function useStartStepPlan(topicId: number): StartStepPlan {
     }
   }
 
-  return { busy, error, start };
+  return { busy, error, start, dismissError: () => setError(null) };
 }
 
 export const STEP_PLAN_BUSY_HINT = "Splitting the latest ask into steps…";

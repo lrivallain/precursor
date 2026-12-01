@@ -22,6 +22,7 @@ export function OverflowMenu({
   align = "right",
   buttonClassName = "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted transition hover:bg-surface hover:text-fg",
   iconSize = 16,
+  onOpen,
 }: {
   items: MenuItem[];
   label?: string;
@@ -29,6 +30,8 @@ export function OverflowMenu({
   /** Classes of the "⋯" trigger, to match the toolbar it sits in. */
   buttonClassName?: string;
   iconSize?: number;
+  /** Called as the menu opens, e.g. to clear a notice it would cover. */
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -58,7 +61,10 @@ export function OverflowMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         data-tooltip={label}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
         className={buttonClassName}
       >
         <MoreHorizontal size={iconSize} />

@@ -34,6 +34,7 @@ export function TopicHeaderActions({ topic, togglePin, openSettings }: Props) {
           label="Topic actions"
           buttonClassName={`${ICON_BUTTON} ${stepPlan.error ? "text-red-500" : ""}`}
           iconSize={18}
+          onOpen={stepPlan.dismissError}
           items={[
             { label: "Topic summary", icon: FileText, onSelect: openSummary },
             { label: "New side chat", icon: MessageSquarePlus, onSelect: sideChat },
