@@ -115,8 +115,13 @@ export class LiveCaptureStore extends VersionedStore {
     return this.resending.has(sessionId);
   }
 
-  /** Forget unsaved phrases the user discarded (ids that aren't local are ignored). */
+  /**
+   * Forget unsaved phrases the user discarded (ids that aren't local are
+   * ignored). A no-op while a resend runs: a phrase awaiting its write would
+   * be saved anyway; the view disables Discard meanwhile.
+   */
   discardUnsaved(sessionId: number, ids: ReadonlySet<number>): void {
+    if (this.resending.has(sessionId)) return;
     const left = this.unsavedFor(sessionId).filter((s) => !ids.has(s.id));
     if (left.length !== this.unsavedFor(sessionId).length) this.setUnsaved(sessionId, left);
   }
@@ -136,8 +141,6 @@ export class LiveCaptureStore extends VersionedStore {
 
   private async resendEach(sessionId: number): Promise<void> {
     for (const local of [...this.unsavedFor(sessionId)]) {
-      // Discarded while an earlier phrase was being sent.
-      if (!this.unsavedFor(sessionId).some((s) => s.id === local.id)) continue;
       const { text, speaker_label, offset_ms } = local;
       let segment: MeetingSegment;
       try {

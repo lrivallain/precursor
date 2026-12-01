@@ -51,7 +51,8 @@ export function TranscriptSelectionBar({ selection }: { selection: TranscriptSel
       <button
         type="button"
         onClick={() => void selection.discard()}
-        disabled={count === 0 || selection.busy}
+        disabled={count === 0 || selection.busy || selection.resending}
+        data-tooltip={selection.resending ? "Wait for the resend to finish" : undefined}
         className="ml-auto inline-flex items-center gap-1 rounded bg-red-600 px-2 py-1 text-white disabled:opacity-50"
       >
         {selection.busy ? (

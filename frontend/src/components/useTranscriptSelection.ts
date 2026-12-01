@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { liveCaptureStore, useLiveCapture } from "../lib/liveCaptureStore";
 import type { MeetingSegment } from "../lib/types";
 import { useBusyAction } from "../lib/useBusyAction";
 import { clickSelect, invertSelection, selectFrom } from "../lib/transcriptSelection";
@@ -10,6 +11,8 @@ export interface TranscriptSelection {
   setActive: (on: boolean) => void;
   selected: ReadonlySet<number>;
   busy: boolean;
+  /** Unsaved phrases are being resent: discarding now could race the write. */
+  resending: boolean;
   error: string | null;
   /** Row click: toggle, or select a range from the last click with Shift. */
   click: (id: number, shift: boolean) => void;
@@ -68,16 +71,17 @@ export function useTranscriptSelection(
     [order],
   );
 
+  const resending = useLiveCapture().isResending(sessionId);
   async function discard(): Promise<void> {
     const ids = order.filter((id) => selected.has(id));
-    if (ids.length === 0) return;
+    if (ids.length === 0 || liveCaptureStore.isResending(sessionId)) return;
     const ok = await confirmAction({
       title: "Discard transcript phrases",
       message: `Discard ${ids.length} selected phrase${ids.length === 1 ? "" : "s"}? This cannot be undone.`,
       confirmLabel: "Discard",
       variant: "danger",
     });
-    if (!ok) return;
+    if (!ok || liveCaptureStore.isResending(sessionId)) return;
     // Phrases that never reached the server (negative ids) only exist locally.
     const saved = ids.filter((id) => id > 0);
     const done = await run(() =>
@@ -93,6 +97,7 @@ export function useTranscriptSelection(
     setActive,
     selected,
     busy,
+    resending,
     error,
     click,
     fromHere,

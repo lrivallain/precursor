@@ -269,15 +269,19 @@ describe("LiveCaptureStore: resending unsaved phrases", () => {
     expect(persist.mock.calls[0][1].text).toBe(b.text);
   });
 
-  it("skips a phrase discarded while an earlier one is being sent", async () => {
-    const { store, persist } = await withUnsaved(2);
-    const [, b] = store.unsavedFor(3);
+  it("ignores a discard while a resend runs, so a written phrase can't come back", async () => {
+    const { store, persist, events } = await withUnsaved(1);
+    const [a] = store.unsavedFor(3);
     persist.mockImplementation(async (sessionId, body) => {
-      store.discardUnsaved(3, new Set([b.id]));
+      store.discardUnsaved(3, new Set([a.id]));
+      expect(store.unsavedFor(3)).toEqual([a]);
       return { id: 70, session_id: sessionId, created_at: "now", ...body } as MeetingSegment;
     });
     await store.resend(3);
-    expect(persist).toHaveBeenCalledTimes(1);
+    expect(store.unsavedFor(3)).toHaveLength(0);
+    const resolved = events.at(-1);
+    expect(resolved?.type === "resolved" && resolved.segment.id).toBe(70);
+    expect(store.isResending(3)).toBe(false);
   });
 });
 
