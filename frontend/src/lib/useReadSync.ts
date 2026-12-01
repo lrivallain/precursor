@@ -56,8 +56,7 @@ export function useReadSync(deps: ReadSyncDeps): void {
         try {
           if (v.kind === "chat") {
             await api.chats.markRead(v.id);
-            chats.setChatListReloadKey((k) => k + 1);
-            void chats.refreshChatsUnread();
+            chats.reloadChatList();
           } else if (v.kind === "topic") {
             await api.topics.markRead(v.id);
             await topics.refreshTree();

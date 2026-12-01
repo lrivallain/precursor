@@ -8,6 +8,7 @@ import {
   writeStoredCollectionId,
 } from "./collections";
 import { eventBus, type BusEvent } from "./events";
+import { useStoreVersion } from "./externalStore";
 import { notifyIfUnfocused } from "./notifications";
 import { openNotes } from "./notesOpen";
 import { topicsModeUrl, topicUrl, type AppRoute } from "./routes";
@@ -15,6 +16,7 @@ import { useRouteSource } from "./useRoute";
 import { useConfirm } from "../components/ConfirmDialog";
 import { archiveTopic, OPEN_TOPIC_EVENT, type OpenTopicDetail } from "./sideChats";
 import { convKey, streamStore } from "./streamStore";
+import { collectionListStore, topicTreeStore } from "./topicStores";
 import { findTitle, totalUnread } from "./topicTree";
 import type { Collection, Topic, TopicNode } from "./types";
 import { useIssueContext, type IssueContextState } from "./useIssueContext";
@@ -78,6 +80,9 @@ export interface TopicsController {
   startNew: () => void;
 }
 
+const NO_TOPICS: TopicNode[] = [];
+const NO_COLLECTIONS: Collection[] = [];
+
 export function useTopicsController(deps: TopicsControllerDeps): TopicsController {
   const route = useRouteSource();
   const {
@@ -91,10 +96,13 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
   } = deps;
   const confirmAction = useConfirm();
 
-  const [tree, setTree] = useState<TopicNode[]>([]);
+  // The tree and the collections are stores every view shares.
+  useStoreVersion(topicTreeStore);
+  useStoreVersion(collectionListStore);
+  const tree = topicTreeStore.list() ?? NO_TOPICS;
+  const collections = collectionListStore.list() ?? NO_COLLECTIONS;
   const [activeTopic, setActiveTopic] = useState<Topic | null>(null);
   // Collections filter the topic tree; the selection is per-browser, not in the URL.
-  const [collections, setCollections] = useState<Collection[]>([]);
   const [activeCollectionId, setActiveCollectionId] = useState<number | null>(null);
   const [topicSettingsOpen, setTopicSettingsOpen] = useState(false);
   const [topicSettingsTab, setTopicSettingsTab] = useState<"settings" | "context">(
@@ -122,17 +130,16 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
   // paths, the live-session and agent topic links). Collections are a sidebar
   // filter, so scope it at the point of use — see `collectionTree` below.
   async function refreshTree(): Promise<void> {
-    setTree(await api.topics.tree());
+    await topicTreeStore.load();
   }
 
   async function refreshCollections(): Promise<void> {
     let list: Collection[];
     try {
-      list = await api.collections.list();
+      list = await collectionListStore.load();
     } catch {
       return; // transient — keep the previous list
     }
-    setCollections(list);
     setActiveCollectionId((current) => {
       const next = pickInitialCollection(list, current ?? readStoredCollectionId());
       return next?.id ?? null;
@@ -368,13 +375,26 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
 
   // Live sync across windows: any mutation in another tab/process pushes an
   // event over /api/events. Echoes (events tagged with our own client id)
-  // are filtered out inside the bus. The chats controller handles the chat
-  // events, and a chat id wins over a topic or agent id on the shared types.
+  // are filtered out inside the bus. `topicTreeStore` refetches the tree
+  // itself; this keeps what depends on the open topic. The chats controller
+  // handles the chat events, and a chat id wins over a topic or agent id on
+  // the shared types.
   useEffect(() => {
+    // Keep the actively-viewed topic read before the tree refetches, for the
+    // same reason as chats: its badge must not resurrect.
+    const offHook = topicTreeStore.onBusEvent(async (event) => {
+      if (event.type !== "message.changed" || event.chat_id != null) return;
+      const topicId = event.topic_id;
+      if (topicId == null || !isViewing("topic", topicId) || !windowFocused()) return;
+      try {
+        await api.topics.markRead(topicId);
+      } catch {
+        // non-fatal
+      }
+    });
     eventBus.start();
     const off = eventBus.subscribe((event) => {
       if (event.type === "topic.changed") {
-        void refreshTree();
         const active = activeTopicRef.current;
         if (active && (event.topic_id === null || event.topic_id === active.id)) {
           void (async () => {
@@ -386,27 +406,11 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
             }
           })();
         }
-      } else if (event.type === "approval.changed") {
-        if (event.chat_id == null) void refreshTree();
       } else if (event.type === "approval.parked") {
         notifyParked(event);
       } else if (event.type === "message.changed") {
         if (event.chat_id != null) return;
-        const topicId = event.topic_id;
-        const topicActive = topicId != null && isViewing("topic", topicId);
-        // Sidebar badge tracking depends on the tree, so always refresh — and
-        // keep the actively-viewed topic read for the same reason as chats.
-        void (async () => {
-          if (topicActive && windowFocused()) {
-            try {
-              await api.topics.markRead(topicId);
-            } catch {
-              // non-fatal
-            }
-          }
-          await refreshTree();
-        })();
-        if (topicActive) {
+        if (event.topic_id != null && isViewing("topic", event.topic_id)) {
           // Re-mount ChatPanel so it re-fetches messages from scratch.
           setChatReloadKey((k) => k + 1);
         }
@@ -424,21 +428,11 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
           // covers background completions — notify if enabled + unfocused.
           maybeNotify(event.topic_id);
         }
-      } else if (event.type === "read.changed") {
-        // Another tab marked a conversation read. Refetch only the affected
-        // section's unread state so this tab's badge + counter clear in sync.
-        // This never re-marks anything, so it can't loop with the active-view
-        // read logic.
-        //
-        // The agents and chats controllers refresh their own sections on an
-        // agent or chat id.
-        if (event.chat_id == null && event.agent_session_id == null) {
-          void refreshTree();
-        }
       }
     });
     return () => {
       off();
+      offHook();
     };
   }, []);
 

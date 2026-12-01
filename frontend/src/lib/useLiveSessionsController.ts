@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
 import type { useConfirm } from "../components/ConfirmDialog";
-import { liveCaptureStore } from "./liveCaptureStore";
 import { api } from "./api";
-import { eventBus } from "./events";
+import { useStoreVersion } from "./externalStore";
+import { liveCaptureStore } from "./liveCaptureStore";
+import { liveSessionStore } from "./liveSessionStore";
 import { liveUrl, parseAppRoute, type AppRoute } from "./routes";
 import { useRouteSource } from "./useRoute";
 import type { MeetingSession } from "./types";
@@ -23,7 +24,7 @@ export interface LiveSessionsControllerDeps {
 
 export interface LiveSessionsController {
   meetingSessions: MeetingSession[] | null;
-  setMeetingSessions: Dispatch<SetStateAction<MeetingSession[] | null>>;
+  setMeetingSessions: (update: (prev: MeetingSession[] | null) => MeetingSession[] | null) => void;
   meetingSessionsRef: RefObject<MeetingSession[] | null>;
   activeSessionId: number | null;
   setActiveSessionId: Dispatch<SetStateAction<number | null>>;
@@ -59,8 +60,11 @@ export function useLiveSessionsController(
     closeMobileNav,
   } = deps;
 
-  // Live meeting sessions are loaded lazily when the user first enters live mode.
-  const [meetingSessions, setMeetingSessions] = useState<MeetingSession[] | null>(null);
+  // Live meeting sessions are loaded lazily when the user first enters live
+  // mode, into a store every view shares; it follows the event bus once loaded
+  // (or while a capture runs) and reconciles the capture with each load.
+  useStoreVersion(liveSessionStore);
+  const meetingSessions = liveSessionStore.list();
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
 
   // Mirror the active meeting session into refs so changeMode / URL sync can
@@ -112,34 +116,11 @@ export function useLiveSessionsController(
     route.navigate(liveUrl(session));
   }
 
-  // Live sync across windows: meeting changes arrive over the shared event bus.
-  // `start()` is idempotent, so every controller starting it is harmless.
-  useEffect(() => {
-    eventBus.start();
-    const off = eventBus.subscribe((event) => {
-      if (event.type === "meeting.changed") {
-        // A meeting session was created, renamed, ended, or deleted (possibly in
-        // another tab). Refresh the list if we've loaded it so the Live section
-        // stays current.
-        // A running capture also needs it: its session may be gone or ended.
-        if (meetingSessionsRef.current !== null || liveCaptureStore.sessionId !== null) {
-          void loadMeetingSessions();
-        }
-      }
-    });
-    return () => {
-      off();
-    };
-  }, []);
-
   const activeSession =
     meetingSessions?.find((s) => s.id === activeSessionId) ?? null;
 
-  async function loadMeetingSessions(): Promise<MeetingSession[]> {
-    const list = await api.meetings.listSessions();
-    setMeetingSessions(list);
-    liveCaptureStore.reconcile(list);
-    return list;
+  function loadMeetingSessions(): Promise<MeetingSession[]> {
+    return liveSessionStore.load();
   }
 
   async function handleSelectSession(session: MeetingSession): Promise<void> {
@@ -150,7 +131,7 @@ export function useLiveSessionsController(
 
   async function handleRenameSession(session: MeetingSession, title: string): Promise<void> {
     const updated = await api.meetings.updateSession(session.id, { title });
-    setMeetingSessions((prev) =>
+    liveSessionStore.patch((prev) =>
       prev ? prev.map((s) => (s.id === updated.id ? updated : s)) : prev,
     );
   }
@@ -205,7 +186,7 @@ export function useLiveSessionsController(
 
   return {
     meetingSessions,
-    setMeetingSessions,
+    setMeetingSessions: (update) => liveSessionStore.patch(update),
     meetingSessionsRef,
     activeSessionId,
     setActiveSessionId,
