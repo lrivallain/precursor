@@ -6,6 +6,7 @@ import {
   activate,
   closeOthers,
   closeTab,
+  keepMounted,
   newTab,
   normalizeState,
   normalizeTabs,
@@ -230,15 +231,7 @@ export function setSizes(st: PanesState, sizes: number[]): PanesState {
  * Pinned tabs are never dropped. A tab that was never shown is not mounted.
  */
 export function mountedPaneIds(st: PanesState, mounted: ReadonlySet<string>, max: number): Set<string> {
-  const visible = visibleIds(st);
-  const live = allTabs(st).filter((t) => visible.has(t.id) || mounted.has(t.id));
-  const keep = new Set(live.map((t) => t.id));
-  const droppable = live.filter((t) => !visible.has(t.id) && !t.pinned).sort((a, b) => a.lastActiveAt - b.lastActiveAt);
-  for (const tab of droppable) {
-    if (keep.size <= Math.max(1, max)) break;
-    keep.delete(tab.id);
-  }
-  return keep;
+  return keepMounted(allTabs(st), visibleIds(st), mounted, max);
 }
 
 /** The tab already showing `url`'s target in a pane, other than `exceptId`. */

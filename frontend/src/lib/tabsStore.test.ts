@@ -187,6 +187,9 @@ describe("TabsStore", () => {
     expect(store.findTarget({ kind: "chat", id: 3 })).toBeUndefined();
   });
 
+});
+
+describe("TabsStore panes", () => {
   it("puts the focused pane's tab in the address bar and Back on that tab", () => {
     const win = fakeWindow("/chats/a");
     const store = new TabsStore(win.env);

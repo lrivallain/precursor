@@ -222,11 +222,22 @@ export function updateTab(state: TabsState, id: string, fn: (tab: Tab) => Tab): 
  * and pinned tabs are never dropped. A tab that was never shown is not mounted.
  */
 export function mountedIds(state: TabsState, mounted: ReadonlySet<string>, max: number): Set<string> {
-  const live = state.tabs.filter((t) => t.id === state.activeId || mounted.has(t.id));
+  return keepMounted(state.tabs, new Set([state.activeId]), mounted, max);
+}
+
+/**
+ * `mountedIds` over any tabs: the `shown` ones (on screen) are always kept,
+ * never counted out, and pinned tabs are never dropped either.
+ */
+export function keepMounted(
+  tabs: Tab[],
+  shown: ReadonlySet<string>,
+  mounted: ReadonlySet<string>,
+  max: number,
+): Set<string> {
+  const live = tabs.filter((t) => shown.has(t.id) || mounted.has(t.id));
   const keep = new Set(live.map((t) => t.id));
-  const droppable = live
-    .filter((t) => t.id !== state.activeId && !t.pinned)
-    .sort((a, b) => a.lastActiveAt - b.lastActiveAt);
+  const droppable = live.filter((t) => !shown.has(t.id) && !t.pinned).sort((a, b) => a.lastActiveAt - b.lastActiveAt);
   for (const tab of droppable) {
     if (keep.size <= Math.max(1, max)) break;
     keep.delete(tab.id);
