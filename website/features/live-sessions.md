@@ -38,8 +38,11 @@ recording.
 ## Recording
 
 The record controls (**Record**, device, **+ mic**, **language**) are pinned at the top of the
-**Transcript** tab. While recording, leaving the screen asks for confirmation and closing the
-tab triggers the browser's leave prompt.
+**Transcript** tab. A recording keeps running when you leave the screen: open another
+session or section and the transcript is still written. While its session is not on screen, a
+**Recording** banner at the top of the app names it and has a **Stop** button. One recording
+runs at a time; stop it before recording another session. Closing or reloading the browser tab
+triggers the browser's leave prompt.
 
 Changing the **language** mid-session briefly restarts the recognizer. Insights and answers
 use the session's language.

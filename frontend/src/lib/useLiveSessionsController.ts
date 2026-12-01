@@ -27,8 +27,6 @@ export interface LiveSessionsController {
   setActiveSessionId: Dispatch<SetStateAction<number | null>>;
   activeSessionIdRef: RefObject<number | null>;
   activeSession: MeetingSession | null;
-  liveRecordingId: number | null;
-  setLiveRecordingId: Dispatch<SetStateAction<number | null>>;
   loadMeetingSessions: () => Promise<MeetingSession[]>;
   handleSelectSession: (session: MeetingSession) => Promise<void>;
   handleRenameSession: (session: MeetingSession, title: string) => Promise<void>;
@@ -56,13 +54,11 @@ export function useLiveSessionsController(
     setSidebarMode,
     setAtHome,
     closeMobileNav,
-    confirmAction,
   } = deps;
 
   // Live meeting sessions are loaded lazily when the user first enters live mode.
   const [meetingSessions, setMeetingSessions] = useState<MeetingSession[] | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
-  const [liveRecordingId, setLiveRecordingId] = useState<number | null>(null);
 
   // Mirror the active meeting session into refs so changeMode / URL sync can
   // build the /live URL without re-subscribing.
@@ -94,21 +90,11 @@ export function useLiveSessionsController(
     navigate(target, { replace: slug != null && !meetingSessions.some((s) => s.slug === slug) });
   }, [activeSessionId, meetingSessions, sidebarMode, atHome]);
 
-  // While a live session is recording, confirm before any in-app navigation
-  // that would unmount the LiveView and stop the capture. Resolves immediately
-  // when nothing is recording, so guarded handlers are unchanged off the happy
-  // path. Page-unload (reload/close/quit) is guarded separately in LiveView via
-  // a native beforeunload prompt.
+  // Leaving Live no longer stops a recording: it runs in liveCaptureStore,
+  // whatever is on screen. Kept as a pass-through for the section handlers
+  // that await it, until the routing refactor (#534) lands.
   async function confirmLeaveRecording(): Promise<boolean> {
-    if (liveRecordingId == null) return true;
-    return confirmAction({
-      title: "Recording in progress",
-      message:
-        "You're recording a live session. Leaving this screen stops the recording. Leave anyway?",
-      confirmLabel: "Leave & stop recording",
-      cancelLabel: "Keep recording",
-      variant: "warning",
-    });
+    return true;
   }
 
   // The "New live session" card's inline form: create, then reveal the session.
@@ -150,9 +136,6 @@ export function useLiveSessionsController(
   }
 
   async function handleSelectSession(session: MeetingSession): Promise<void> {
-    // Switching to a different session unmounts the recording LiveView; confirm
-    // first so an accidental click doesn't drop an in-progress capture.
-    if (session.id !== activeSessionId && !(await confirmLeaveRecording())) return;
     closeMobileNav();
     setActiveSessionId(session.id);
     navigate(liveUrl(session));
@@ -219,8 +202,6 @@ export function useLiveSessionsController(
     setActiveSessionId,
     activeSessionIdRef,
     activeSession,
-    liveRecordingId,
-    setLiveRecordingId,
     loadMeetingSessions,
     handleSelectSession,
     handleRenameSession,

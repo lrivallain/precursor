@@ -1,3 +1,4 @@
+import { LiveCaptureBanner } from "./LiveCaptureBanner";
 import { McpAuthBanner } from "./McpAuthBanner";
 import { TelemetryInvite } from "./TelemetryInvite";
 
@@ -5,6 +6,7 @@ import { TelemetryInvite } from "./TelemetryInvite";
 export function AppBanners() {
   return (
     <>
+      <LiveCaptureBanner />
       <McpAuthBanner />
       <TelemetryInvite />
     </>

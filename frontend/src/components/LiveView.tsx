@@ -184,8 +184,6 @@ interface LiveViewProps {
   onDeleted: () => void | Promise<void>;
   /** Archive the session (hide from the list, keep restorable). */
   onArchived?: () => void | Promise<void>;
-  /** Report the recording session id (or null) so the sidebar can show a dot. */
-  onRecordingChange?: (sessionId: number | null) => void;
 }
 
 /**
@@ -200,7 +198,6 @@ export function LiveView({
   onUpdated,
   onDeleted,
   onArchived,
-  onRecordingChange,
 }: LiveViewProps) {
   const confirmAction = useConfirm();
   const settings = useSettings();
@@ -208,7 +205,6 @@ export function LiveView({
 
   const [busy, setBusy] = useState(false);
   const [segments, setSegments] = useState<MeetingSegment[]>([]);
-  const [interim, setInterim] = useState("");
   const [devices, setDevices] = useState<AudioInputDevice[]>([]);
   const [deviceId, setDeviceId] = useState<string>(readStoredDeviceId);
   const [captureMic, setCaptureMic] = useState<boolean>(readStoredCaptureMic);
@@ -397,35 +393,14 @@ export function LiveView({
   // it as a comment on this issue.
   const topicIssueNumber = linkedTopic?.github_issue_number ?? null;
 
-  const handleFinalSegment = useCallback(
-    (seg: { text: string; speakerLabel: string | null; offsetMs: number }) => {
-      // Scope the raw diarization label to the current recording run.
-      const scopedLabel = seg.speakerLabel ? `${runRef.current}:${seg.speakerLabel}` : null;
-      pushSuggestion(seg.text, scopedLabel);
-      void (async () => {
-        try {
-          const saved = await api.meetings.appendSegment(session.id, {
-            text: seg.text,
-            speaker_label: scopedLabel,
-            offset_ms: seg.offsetMs,
-          });
-          setSegments((prev) => [...prev, saved]);
-        } catch {
-          setSegments((prev) => [
-            ...prev,
-            {
-              id: -Date.now(),
-              session_id: session.id,
-              speaker_label: scopedLabel,
-              text: seg.text,
-              offset_ms: seg.offsetMs,
-              created_at: new Date().toISOString(),
-            },
-          ]);
-        }
-      })();
+  // The capture store already saved the phrase (it keeps recording while this
+  // view is away); a reload may have fetched it too, hence the id check.
+  const handleSegment = useCallback(
+    (saved: MeetingSegment) => {
+      pushSuggestion(saved.text, saved.speaker_label);
+      setSegments((prev) => (prev.some((s) => s.id === saved.id) ? prev : [...prev, saved]));
     },
-    [session.id, pushSuggestion],
+    [pushSuggestion],
   );
 
   // A transparent reconnect (Azure ~20-min 1006 drop, recovered without a hard
@@ -438,36 +413,22 @@ export function LiveView({
     }
   }, []);
 
+  // The recording itself lives in liveCaptureStore: it outlives this view, and
+  // the store guards a page unload while it runs.
   const transcriber = useConversationTranscriber({
-    onFinalSegment: handleFinalSegment,
-    onInterim: setInterim,
+    sessionId: session.id,
+    title: session.title,
     enabled: sttReady,
     lang: session.language || undefined,
     deviceId: deviceId || undefined,
     captureMic,
+    lastRun: () => runRef.current,
+    onSegment: handleSegment,
     onReconnect: handleReconnect,
   });
   const recording = transcriber.listening;
   const starting = transcriber.starting;
-
-  // While recording, guard against a full page unload (reload, tab/window close,
-  // or app quit) silently dropping the capture. The browser shows its native
-  // "leave site?" prompt; in-app navigation is guarded separately in App.
-  useEffect(() => {
-    if (!recording) return;
-    function onBeforeUnload(e: BeforeUnloadEvent): void {
-      e.preventDefault();
-      e.returnValue = "";
-    }
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [recording]);
-
-  // Report recording state to the sidebar (red dot) + clear on unmount.
-  useEffect(() => {
-    onRecordingChange?.(recording ? session.id : null);
-  }, [recording, session.id, onRecordingChange]);
-  useEffect(() => () => onRecordingChange?.(null), [onRecordingChange]);
+  const interim = transcriber.interim;
 
   // When a new recording run starts, bump the run ordinal so its diarization
   // labels are namespaced to this run; draw a boundary separator on a resume.
@@ -509,7 +470,6 @@ export function LiveView({
   useEffect(() => {
     let cancelled = false;
     setSegments([]);
-    setInterim("");
     setInsights([]);
     setSuggestion(null);
     assistLastTextRef.current = "";
