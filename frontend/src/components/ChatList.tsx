@@ -26,6 +26,8 @@ import { useMultiSelect } from "../lib/useMultiSelect";
 import { useScrollActiveIntoView } from "../lib/useScrollActiveIntoView";
 import { SelectToggleButton, SelectionToolbar, SelectionCheckbox } from "./ListSelection";
 import { ContextMenu } from "./ContextMenu";
+import { newTabClickProps, openInNewTabItem } from "./tabs/openInNewTab";
+import { chatUrl } from "../lib/routes";
 
 const NO_CHATS: Chat[] = [];
 
@@ -136,7 +138,7 @@ export function ChatList({
           ref={isActive && !sel.active ? activeItemRef : undefined}
           role="button"
           tabIndex={0}
-          onClick={() => (sel.active ? sel.toggle(chat.id) : onSelect(chat))}
+          {...newTabClickProps(sel.active ? null : chatUrl(chat), () => (sel.active ? sel.toggle(chat.id) : onSelect(chat)))}
           onContextMenu={(event) => {
             if (sel.active) return;
             event.preventDefault();
@@ -286,6 +288,7 @@ export function ChatList({
           label={`Actions for ${contextMenu.chat.title}`}
           onClose={() => setContextMenu(null)}
           items={[
+            openInNewTabItem(chatUrl(contextMenu.chat)),
             {
               label: "Rename",
               icon: Pencil,

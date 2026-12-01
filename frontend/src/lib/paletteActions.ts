@@ -1,3 +1,4 @@
+import { searchResultUrl } from "./routes";
 import { existingTabsStore } from "./tabsStore";
 import { activateTabShowing, dispatchToTab } from "./useWorkspaceEvents";
 import { workspaceRegistry } from "./workspaceRegistry";
@@ -29,6 +30,19 @@ export const paletteActions = {
   },
   openAgent: (id: number): void => {
     if (!activateTabShowing({ kind: "agent", id })) void workspaceRegistry.dispatch((ws) => ws.openAgent(id));
+  },
+  /** ⌘-click on a hit: a background tab on it, with its highlight (or the tab already showing it). */
+  openResultInTab: (result: SearchResult, query: string): void => {
+    const tabs = existingTabsStore();
+    const url = searchResultUrl(result, query);
+    if (!tabs || !url) return;
+    // A tab already on it (its URL may be the readable path, the hit's is the
+    // slug alone): leave it rather than open a duplicate.
+    const kind = RESULT_KINDS[result.section];
+    const target = kind ? { kind, id: result.entity_id } : null;
+    const active = tabs.active().target;
+    if (target && (tabs.findTarget(target) || (active?.kind === target.kind && active.id === target.id))) return;
+    tabs.open(url, { background: true });
   },
   newStepPlan: (): void => void workspaceRegistry.dispatch((ws) => ws.newStepPlan()),
   /** The search being highlighted in the active workspace, if any. */

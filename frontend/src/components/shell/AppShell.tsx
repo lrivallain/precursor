@@ -7,7 +7,8 @@ import { SettingsPanel } from "../SettingsPanel";
 import { ShortcutsHelp } from "../ShortcutsHelp";
 import { TooltipProvider } from "../Tooltip";
 import { TabBar } from "../tabs/TabBar";
-import { tabPaletteItems } from "../tabs/tabPaletteItems";
+import { TabLeaderHint } from "../tabs/TabLeaderHint";
+import { tabCommandItems, tabPaletteItems } from "../tabs/tabPaletteItems";
 import { useTabShortcuts } from "../tabs/useTabShortcuts";
 import { useTabs, useTabsWindowSync } from "../tabs/useTabs";
 import { agentListStore } from "../../lib/agentListStore";
@@ -65,6 +66,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => subscribeModelPresetSettingsOpen(() => openSettings("presets")), [openSettings]);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // "Go to tab…" (`t t`, ⌘K) opens the palette on the tabs alone.
+  const [tabsOnly, setTabsOnly] = useState(false);
+  // Whatever closes the palette (Esc, ⌘K, ⌘⇧K, a pick), it reopens on everything.
+  useEffect(() => {
+    if (!paletteOpen) setTabsOnly(false);
+  }, [paletteOpen]);
+  const openTabPicker = useCallback(() => {
+    setTabsOnly(true);
+    setPaletteOpen(true);
+  }, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   useGlobalShortcuts({
     setPaletteOpen,
@@ -87,13 +98,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   useWorkspaceEvents();
   useAppNotifications();
   useTabsWindowSync(settings?.tabs_max_mounted);
-  useTabShortcuts();
+  useTabShortcuts(openTabPicker);
 
   const services = useMemo<ShellServices>(
     () => ({
       openPalette: () => setPaletteOpen(true),
       openSettings,
       openArchive: () => setArchiveOpen(true),
+      openShortcuts: () => setShortcutsOpen(true),
       pluginDescriptors,
       enabledSections,
     }),
@@ -109,12 +121,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         <DetachedDraftHost />
         {paletteOpen && (
           <ShellPalette
+            key={tabsOnly ? "tabs" : "all"}
+            tabsOnly={tabsOnly}
+            onPickTab={openTabPicker}
             onClose={() => setPaletteOpen(false)}
             onOpenShortcuts={() => setShortcutsOpen(true)}
             liveEnabled={settings?.live_enabled ?? true}
             pluginSections={enabledSections}
           />
         )}
+        <TabLeaderHint />
         {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
         {/* Above everything: each tab has its own sidebar too. */}
         <TabBar />
@@ -139,11 +155,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 // The command palette, acting on the active workspace. Mounted only while
 // open, so the agent roster is read only then.
 function ShellPalette({
+  tabsOnly,
+  onPickTab,
   onClose,
   onOpenShortcuts,
   liveEnabled,
   pluginSections,
 }: {
+  tabsOnly: boolean;
+  onPickTab: () => void;
   onClose: () => void;
   onOpenShortcuts: () => void;
   liveEnabled: boolean;
@@ -158,6 +178,7 @@ function ShellPalette({
       onGoHome={paletteActions.goHome}
       onOpenShortcuts={onOpenShortcuts}
       onOpenResult={paletteActions.openResult}
+      onOpenResultInTab={paletteActions.openResultInTab}
       agents={agentListStore.list() ?? []}
       onOpenAgent={(id) => {
         paletteActions.openAgent(id);
@@ -170,7 +191,9 @@ function ShellPalette({
       liveEnabled={liveEnabled}
       pluginSections={pluginSections}
       tabItems={tabPaletteItems(tabs, onClose)}
-      initialQuery={paletteActions.initialQuery()}
+      tabCommands={tabCommandItems(tabs, onClose, onPickTab)}
+      tabsOnly={tabsOnly}
+      initialQuery={tabsOnly ? "" : paletteActions.initialQuery()}
     />
   );
 }

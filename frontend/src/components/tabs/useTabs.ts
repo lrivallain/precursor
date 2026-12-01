@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useStoreVersion } from "../../lib/externalStore";
 import { getTabsStore, type TabsStore } from "../../lib/tabsStore";
+import { wantsNewTab } from "./openInNewTab";
 
 /** The window's tabs; re-renders on every change. */
 export function useTabs(): TabsStore {
@@ -21,11 +22,6 @@ export function inAppUrl(href: string | null): string | null {
   if (url.origin !== window.location.origin) return null;
   if (/^\/(api|docs|assets)(\/|$)/.test(url.pathname)) return null;
   return url.pathname + url.search + url.hash;
-}
-
-/** ⌘-click, Ctrl-click or a middle click: open in a background tab. */
-export function wantsNewTab(e: { metaKey: boolean; ctrlKey: boolean; button: number }): boolean {
-  return e.button === 1 || (e.button === 0 && (e.metaKey || e.ctrlKey));
 }
 
 // ⌘-click or middle click on an in-app link opens a background tab instead of

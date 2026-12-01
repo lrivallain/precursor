@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { workflowUrl } from "../lib/routes";
 import type { Workflow } from "../lib/types";
 import { WORKFLOW_STATUS_DOT, WORKFLOW_STATUS_LABEL, workflowProgress } from "../lib/workflows";
 import { SectionList } from "./SectionList";
@@ -32,6 +33,7 @@ export function WorkflowSidebarList({ workflows, enabled, ...props }: Props) {
     <SectionList
       {...props}
       label="Workflows"
+      urlOf={(id) => workflowUrl(id)}
       items={enabled ? items : []}
       emptyMessage={enabled ? "No workflows yet. Create one with New workflow." : "Enable Agents in Settings to use workflows."}
     />

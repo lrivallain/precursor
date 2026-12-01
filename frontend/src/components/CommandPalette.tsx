@@ -2,40 +2,31 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
   AlertCircle,
-  AlignLeft,
-  AudioLines,
   BookOpen,
   Bot,
   FolderGit2,
   Home,
   Keyboard,
-  Lightbulb,
   ListChecks,
   Loader2,
-  Paperclip,
-  NotebookText,
   MessageSquare,
   MessagesSquare,
   Radio,
   Search,
   Sparkles,
-  StickyNote,
-  Type,
-  User,
   Workflow,
 } from "lucide-react";
 import type { SidebarMode } from "./Sidebar";
 import { sectionColor } from "../lib/sections";
 import type { SectionPlugin } from "../lib/plugins";
 import { Modal } from "./Modal";
+import { PaletteResultRow } from "./PaletteResultRow";
 import { Markdown } from "./Markdown";
 import { api } from "../lib/api";
 import type {
   AgentSession,
   IQAskResponse,
-  IQField,
   SearchResult,
-  SearchSection,
 } from "../lib/types";
 import { agentNeedsAttention, sortAgentsByUrgency } from "../lib/agents";
 import {
@@ -84,98 +75,18 @@ interface Props {
   pluginSections?: SectionPlugin[];
   /** "Go to tab" rows for the window's other tabs, after the urgent agents. */
   tabItems: PaletteItem[];
+  /** The tab commands (new, close, reopen, go to), after the sections. */
+  tabCommands?: PaletteItem[];
+  /** "Go to tab…": only the tab rows, no content search. */
+  tabsOnly?: boolean;
+  /** ⌘/Ctrl-click or middle click on a content hit: open it in a background tab. */
+  onOpenResultInTab?: (result: SearchResult, query: string) => void;
   /**
    * Seed the input with the ongoing search term (from `?q=`) so reopening the
    * palette after picking a hit continues the same search instead of starting
    * blank.
    */
   initialQuery?: string;
-}
-
-// Section → icon for a content hit's left badge (tinted via sectionColor).
-const SECTION_ICON: Record<SearchSection, ComponentType<{ size?: number; className?: string }>> = {
-  topics: MessagesSquare,
-  chats: MessageSquare,
-  live: Radio,
-  agents: Bot,
-};
-
-// Which field matched → badge label + icon. Title hits are grouped separately;
-// the icon still disambiguates the origin of a hit at a glance.
-const FIELD_META: Record<
-  IQField,
-  { label: string; icon: ComponentType<{ size?: number; className?: string }> }
-> = {
-  title: { label: "Title", icon: Type },
-  description: { label: "Description", icon: AlignLeft },
-  message: { label: "Message", icon: MessageSquare },
-  prompt: { label: "Prompt", icon: User },
-  answer: { label: "Answer", icon: Sparkles },
-  transcript: { label: "Transcript", icon: AudioLines },
-  insight: { label: "Insight", icon: Lightbulb },
-  notes: { label: "Notes", icon: StickyNote },
-  summary: { label: "Summary", icon: Sparkles },
-  brief: { label: "Brief", icon: NotebookText },
-  attachment: { label: "Attachment", icon: Paperclip },
-  memory: { label: "Memory", icon: StickyNote },
-};
-
-// Words worth highlighting: the query's terms, not the whole phrase, since IQ
-// matches them independently and in any order.
-function queryTerms(query: string): string[] {
-  return Array.from(
-    new Set(
-      query
-        .toLowerCase()
-        .split(/[^\p{L}\p{N}_]+/u)
-        .filter((w) => w.length >= 2),
-    ),
-  ).sort((a, b) => b.length - a.length);
-}
-
-// Human labels for the section chip on a content hit.
-const SECTION_LABEL: Record<SearchSection, string> = {
-  topics: "Topic",
-  chats: "Chat",
-  live: "Live",
-  agents: "Agent",
-};
-
-/**
- * Split `text` around every (case-insensitive) occurrence of `query`, wrapping
- * matches in a tinted <mark> so the palette shows *where* a hit matched. `cls`
- * carries the section's colour so the highlight reads in that section's hue.
- */
-function highlight(text: string, query: string, cls: string): ReactNode {
-  const terms = queryTerms(query);
-  if (!terms.length) return text;
-  const lower = text.toLowerCase();
-  const out: ReactNode[] = [];
-  let i = 0;
-  let key = 0;
-  for (;;) {
-    let idx = -1;
-    let len = 0;
-    for (const t of terms) {
-      const at = lower.indexOf(t, i);
-      if (at >= 0 && (idx < 0 || at < idx)) {
-        idx = at;
-        len = t.length;
-      }
-    }
-    if (idx < 0) {
-      out.push(text.slice(i));
-      break;
-    }
-    if (idx > i) out.push(text.slice(i, idx));
-    out.push(
-      <mark key={key++} className={`rounded-[3px] px-0.5 ${cls}`}>
-        {text.slice(idx, idx + len)}
-      </mark>,
-    );
-    i = idx + len;
-  }
-  return out;
 }
 
 /**
@@ -202,6 +113,9 @@ export function CommandPalette({
   onNewStepPlan,
   pluginSections = [],
   tabItems,
+  tabCommands = [],
+  tabsOnly = false,
+  onOpenResultInTab,
   initialQuery = "",
 }: Props) {
   const [query, setQuery] = useState(initialQuery);
@@ -215,12 +129,13 @@ export function CommandPalette({
   const [askError, setAskError] = useState<string | null>(null);
   // Precursor IQ can be turned off server-side; the palette then keeps the
   // plain substring search and hides Ask.
-  const [iqAvailable, setIqAvailable] = useState(true);
+  const [iqAvailable, setIqAvailable] = useState(!tabsOnly);
   const inputRef = useRef<HTMLInputElement>(null);
   // The scroll container: the result list, or the answer panel in Ask mode.
   const listRef = useRef<HTMLElement | null>(null);
 
   const items = useMemo<PaletteItem[]>(() => {
+    if (tabsOnly) return tabItems;
     const nav = (mode: SidebarMode) => () => {
       onNavigate(mode);
       onClose();
@@ -388,9 +303,10 @@ export function CommandPalette({
             },
           ]
         : []),
+      ...tabCommands,
     ];
     return all;
-  }, [liveEnabled, pluginSections, onNewStepPlan, onNavigate, onGoHome, onClose, onOpenShortcuts, agents, onOpenAgent, tabItems]);
+  }, [liveEnabled, pluginSections, onNewStepPlan, onNavigate, onGoHome, onClose, onOpenShortcuts, agents, onOpenAgent, tabItems, tabCommands, tabsOnly]);
 
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -403,7 +319,7 @@ export function CommandPalette({
   // Debounced content search. Empty query clears results; a stale in-flight
   // request is ignored via the `cancelled` guard.
   useEffect(() => {
-    const q = query.trim();
+    const q = tabsOnly ? "" : query.trim();
     if (!q) {
       setResults([]);
       setSearching(false);
@@ -435,7 +351,7 @@ export function CommandPalette({
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [query]);
+  }, [query, tabsOnly]);
 
   // Title hits float above content hits (ranked by relevance within each group).
   const titleHits = useMemo(() => results.filter((r) => r.is_title), [results]);
@@ -565,68 +481,22 @@ export function CommandPalette({
     sections.length === 0 &&
     results.length === 0;
 
-  function resultRow(r: IQNavHit, index: number, citation?: number): ReactNode {
-    const isActive = index === active;
-    const tint = sectionColor(r.section).icon;
-    const accent = sectionColor(r.section).accentText;
-    const SectionIcon = SECTION_ICON[r.section];
-    const meta = FIELD_META[r.field];
-    const FieldIcon = meta.icon;
-    // Title hits show the (highlighted) title as the primary line; body hits
-    // show the title plainly with the highlighted snippet beneath it.
-    return (
-      <li key={`${r.section}-${r.entity_id}-${r.field}-${index}`}>
-        <button
-          type="button"
-          data-row={index}
-          onMouseMove={() => setActive(index)}
-          onClick={() => rowRuns[index]?.()}
-          className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left ${
-            isActive ? "bg-surface" : "hover:bg-surface/60"
-          }`}
-        >
-          <span
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${tint}`}
-          >
-            {citation !== undefined ? (
-              <span className="text-xs font-semibold">{citation}</span>
-            ) : (
-              <SectionIcon size={16} />
-            )}
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="flex items-center gap-1.5">
-              <span className="truncate text-sm font-medium">
-                {r.is_title ? highlight(r.title, query, tint) : r.title}
-              </span>
-              <span
-                className={`shrink-0 text-[10px] font-medium uppercase tracking-wide ${accent}`}
-              >
-                {SECTION_LABEL[r.section]}
-              </span>
-            </span>
-            {!r.is_title && r.snippet && r.snippet !== r.title && (
-              <span className="truncate text-[11px] text-muted">
-                {r.role && (
-                  <span className="mr-1 font-medium capitalize text-muted/80">
-                    {r.role}:
-                  </span>
-                )}
-                {highlight(r.snippet, query, tint)}
-              </span>
-            )}
-          </span>
-          <span
-            className={`ml-auto flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${tint}`}
-            data-tooltip={`Matched in ${meta.label.toLowerCase()}`}
-          >
-            <FieldIcon size={11} />
-            {meta.label}
-          </span>
-        </button>
-      </li>
-    );
-  }
+  const resultRow = (r: IQNavHit, index: number, citation?: number): ReactNode => (
+    <PaletteResultRow
+      key={`${r.section}-${r.entity_id}-${r.field}-${index}`}
+      hit={r}
+      index={index}
+      citation={citation}
+      active={index === active}
+      query={query}
+      onHover={() => setActive(index)}
+      onRun={() => rowRuns[index]?.()}
+      onRunInTab={onOpenResultInTab && (() => {
+        onOpenResultInTab(toSearchResult(r), inAskMode ? "" : query);
+        onClose();
+      })}
+    />
+  );
 
   return (
     <Modal
@@ -647,7 +517,7 @@ export function CommandPalette({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Search topics, chats, agents, live… or jump to a section"
+          placeholder={tabsOnly ? "Go to tab…" : "Search topics, chats, agents, live… or jump to a section"}
           className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
           autoComplete="off"
           spellCheck={false}

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTabInterval } from "../lib/useTabInterval";
+import { matchesShortcut } from "../lib/shortcuts";
 import {
   Archive,
   ArrowLeft,
@@ -348,11 +350,7 @@ export function WorkflowView({
   // Tick once a second while a run is live so elapsed timers advance smoothly
   // between the coarser SSE-driven parent refreshes.
   const [, setTick] = useState(0);
-  useEffect(() => {
-    if (workflow.status !== "running") return;
-    const t = window.setInterval(() => setTick((n) => n + 1), 1000);
-    return () => window.clearInterval(t);
-  }, [workflow.status]);
+  useTabInterval(() => setTick((n) => n + 1), 1000, workflow.status === "running");
 
   // Keep the open modal's step object fresh as the parent re-fetches.
   useEffect(() => {
@@ -552,11 +550,7 @@ export function WorkflowView({
     () => runs.some((r) => r.step_runs.some((s) => s.replay && s.status === "running")),
     [runs],
   );
-  useEffect(() => {
-    if (!replayInFlight) return;
-    const t = window.setInterval(() => void loadRuns(), 2000);
-    return () => window.clearInterval(t);
-  }, [replayInFlight, loadRuns]);
+  useTabInterval(() => void loadRuns(), 2000, replayInFlight);
 
   // Which run the step strip reflects. Normally the selected one, so scrolling
   // the run picker replays how the strip looked then. But while a run is *live*,
@@ -1122,10 +1116,9 @@ export function WorkflowView({
               value={brief}
               onChange={(e) => setBrief(e.target.value.slice(0, 8000))}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  void startRun(true);
-                }
+                if (!matchesShortcut("submit", e)) return;
+                e.preventDefault();
+                void startRun(true);
               }}
               rows={3}
               placeholder="e.g. Analyse /data/q3-sales.csv — focus on the EMEA region and flag anything below target."

@@ -21,6 +21,7 @@ export function tabTitle(tab: Tab): string {
 
 export const STATUS_DOT: Record<NonNullable<TabStatus>, { className: string; label: string }> = {
   waiting: { className: "bg-amber-500", label: "Waiting on you" },
+  error: { className: "bg-red-500", label: "Failed" },
   streaming: { className: "bg-accent animate-pulse", label: "Working" },
   done: { className: "bg-emerald-500", label: "Finished" },
   unread: { className: "bg-sky-500", label: "Unread" },

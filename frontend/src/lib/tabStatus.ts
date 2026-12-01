@@ -1,14 +1,17 @@
 import { useSyncExternalStore } from "react";
 import { agentListStore } from "./agentListStore";
+import { resolveLoc } from "./routeSource";
+import { parseAppRoute } from "./routes";
 import { chatListStore } from "./chatListStore";
 import { streamStore, convKey } from "./streamStore";
 import { topicTreeStore } from "./topicStores";
 import { findNode } from "./topicTree";
-import type { TabTarget } from "./tabs";
-import type { AgentSession, Chat, TopicNode } from "./types";
+import { tabUrl, type Tab, type TabTarget } from "./tabs";
+import { workflowListStore } from "./workflowListStore";
+import type { AgentSession, Chat, TopicNode, Workflow } from "./types";
 
 /** What a tab's dot says, most urgent first. */
-export type TabStatus = "waiting" | "streaming" | "done" | "unread" | null;
+export type TabStatus = "waiting" | "error" | "streaming" | "done" | "unread" | null;
 
 export interface TabStatusSources {
   isStreaming: (key: string) => boolean;
@@ -16,6 +19,7 @@ export interface TabStatusSources {
   tree: TopicNode[];
   chats: Chat[];
   agents: AgentSession[];
+  workflows: Workflow[];
 }
 
 function conversationStatus(s: TabStatusSources, key: string, waiting: number, unread: number): TabStatus {
@@ -30,6 +34,36 @@ function agentStatus(agent: AgentSession | undefined): TabStatus {
   if (agent.status === "running" || agent.status === "pending") return "streaming";
   if (agent.unread_count > 0) return agent.status === "idle" ? "unread" : "done";
   return null;
+}
+
+const WORKFLOW_STATUS: Partial<Record<Workflow["status"], TabStatus>> = {
+  awaiting_approval: "waiting",
+  running: "streaming",
+  completed: "done",
+  failed: "error",
+};
+
+function workflowStatus(workflow: Workflow | undefined): TabStatus {
+  return workflow ? (WORKFLOW_STATUS[workflow.status] ?? null) : null;
+}
+
+/**
+ * A finished workflow run, as a key that changes with every run: a tab that
+ * has shown it drops its done or error dot until the next run ends. Null when
+ * the target is not a finished workflow.
+ */
+export function finishedRunKey(target: TabTarget | null, s: TabStatusSources): string | null {
+  if (target?.kind !== "workflow") return null;
+  const w = s.workflows.find((x) => x.id === target.id);
+  if (!w || (w.status !== "completed" && w.status !== "failed")) return null;
+  return `${w.id}:${w.status}:${w.run_count}:${w.finished_at ?? ""}`;
+}
+
+/** What a tab shows: the target its workspace reported, else a workflow read from its URL. */
+export function tabTargetOf(tab: Tab): TabTarget | null {
+  if (tab.target) return tab.target;
+  const route = parseAppRoute(resolveLoc(tabUrl(tab)));
+  return route.mode === "workflows" && route.workflowRef != null ? { kind: "workflow", id: route.workflowRef } : null;
 }
 
 /** The status of what a tab shows, from the shared stores. */
@@ -47,6 +81,8 @@ export function tabStatus(target: TabTarget | null, s: TabStatusSources): TabSta
     }
     case "agent":
       return agentStatus(s.agents.find((a) => a.id === target.id));
+    case "workflow":
+      return workflowStatus(s.workflows.find((w) => w.id === target.id));
   }
 }
 
@@ -57,10 +93,11 @@ function liveSources(): TabStatusSources {
     tree: topicTreeStore.list() ?? [],
     chats: chatListStore.list() ?? [],
     agents: agentListStore.list() ?? [],
+    workflows: workflowListStore.list() ?? [],
   };
 }
 
-const STORES = [streamStore, topicTreeStore, chatListStore, agentListStore];
+const STORES = [streamStore, topicTreeStore, chatListStore, agentListStore, workflowListStore];
 
 function subscribeAll(listener: () => void): () => void {
   const offs = STORES.map((store) => store.subscribe(listener));

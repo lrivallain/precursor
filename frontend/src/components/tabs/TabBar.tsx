@@ -7,7 +7,7 @@ import type { Tab } from "../../lib/tabs";
 import type { TabStatus } from "../../lib/tabStatus";
 import { STATUS_DOT, tabMode, tabTitle } from "./tabLabel";
 import { useTabs } from "./useTabs";
-import { useTabDrag, type DropSide, type TabDragProps } from "./useTabDrag";
+import { useDragReorder, type DragReorderProps, type DropSide } from "../../lib/useDragReorder";
 import { useTabStatuses } from "./useTabStatuses";
 
 /**
@@ -18,7 +18,7 @@ export function TabBar() {
   const tabs = useTabs();
   const statuses = useTabStatuses();
   const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
-  const drag = useTabDrag((id, target, side) => {
+  const drag = useDragReorder<string>((id, target, side) => {
     const rest = tabs.tabs().filter((t) => t.id !== id);
     tabs.move(id, rest.findIndex((t) => t.id === target) + (side === "after" ? 1 : 0));
   });
@@ -31,6 +31,10 @@ export function TabBar() {
       role="tablist"
       aria-label="Tabs"
       onKeyDown={(e) => onTablistKey(e, list.map((t) => t.id), activeId, tabs)}
+      // A double click on the bar's empty space opens a tab, as in a browser.
+      onDoubleClick={(e) => {
+        if (e.target === e.currentTarget) void tabs.openHome();
+      }}
       className="hidden md:flex items-end gap-0.5 px-2 pt-1 h-9 shrink-0 border-b border-border bg-surface/40 overflow-x-auto"
     >
       {list.map((tab) => (
@@ -111,7 +115,7 @@ interface TabButtonProps {
   onSelect: () => void;
   onClose: () => void;
   onMenu: (e: MouseEvent) => void;
-  drag: TabDragProps;
+  drag: DragReorderProps;
   dragging: boolean;
   dropSide: DropSide | null;
 }

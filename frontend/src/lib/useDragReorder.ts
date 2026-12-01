@@ -1,9 +1,9 @@
 import { useState, type DragEvent } from "react";
-import type { DropSide } from "../../lib/useSectionOrder";
+import type { DropSide } from "./useSectionOrder";
 
 export type { DropSide };
 
-export interface TabDragProps {
+export interface DragReorderProps {
   onDragStart: (e: DragEvent) => void;
   onDragOver: (e: DragEvent) => void;
   onDragLeave: (e: DragEvent) => void;
@@ -12,17 +12,17 @@ export interface TabDragProps {
 }
 
 /**
- * Drag-reorder of the tab bar, with the same drop indicator as the sidebar's
- * section reorder: the half of the hovered tab picks before or after it.
+ * Drag-reorder of a row of items (the tab bar, the sidebar's section switchers):
+ * the half of the hovered item, along `axis`, picks before or after it.
  */
-export function useTabDrag(onMove: (id: string, target: string, side: DropSide) => void) {
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [over, setOver] = useState<{ id: string; side: DropSide } | null>(null);
+export function useDragReorder<K extends string>(onMove: (id: K, target: K, side: DropSide) => void, axis: "x" | "y" = "x") {
+  const [dragId, setDragId] = useState<K | null>(null);
+  const [over, setOver] = useState<{ id: K; side: DropSide } | null>(null);
   const end = () => {
     setDragId(null);
     setOver(null);
   };
-  const props = (id: string): TabDragProps => ({
+  const props = (id: K): DragReorderProps => ({
     onDragStart: (e) => {
       setDragId(id);
       e.dataTransfer.effectAllowed = "move";
@@ -32,10 +32,11 @@ export function useTabDrag(onMove: (id: string, target: string, side: DropSide) 
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       const rect = e.currentTarget.getBoundingClientRect();
-      const side: DropSide = e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+      const before = axis === "x" ? e.clientX < rect.left + rect.width / 2 : e.clientY < rect.top + rect.height / 2;
+      const side: DropSide = before ? "before" : "after";
       setOver((o) => (o?.id === id && o.side === side ? o : { id, side }));
     },
-    // Moving onto the tab's own title or dot is not leaving it.
+    // Moving onto the item's own label or dot is not leaving it.
     onDragLeave: (e) => {
       if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
       setOver((o) => (o?.id === id ? null : o));
@@ -47,7 +48,7 @@ export function useTabDrag(onMove: (id: string, target: string, side: DropSide) 
     },
     onDragEnd: end,
   });
-  const dropSide = (id: string): DropSide | null =>
+  const dropSide = (id: K): DropSide | null =>
     over?.id === id && dragId !== null && dragId !== id ? over.side : null;
   return { dragId, props, dropSide };
 }

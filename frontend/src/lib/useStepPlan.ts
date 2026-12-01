@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTabInterval } from "./useTabInterval";
 import { api, apiErrorMessage } from "./api";
 import { eventBus } from "./events";
 import type { StepPlan } from "./types";
@@ -71,12 +72,7 @@ export function useStepPlan(planId: number, onChanged: () => void): StepPlanStat
 
   // Server events can be missed (a dropped stream, a reloaded server), so a
   // running plan is also re-read on a timer.
-  const running = plan?.auto_state === "running";
-  useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => void read(), POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [running, read]);
+  useTabInterval(() => void read(), POLL_MS, plan?.auto_state === "running");
 
   const mutate = useCallback(
     async <T,>(action: () => Promise<T>): Promise<T | undefined> => {

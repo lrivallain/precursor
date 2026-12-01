@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useContext, useSyncExternalStore } from "react";
 import {
   Archive,
   Info,
+  Keyboard,
   Settings as SettingsIcon,
   ShieldCheck,
   Smartphone,
@@ -13,6 +14,7 @@ import { githubIdentityChanges } from "../lib/githubAccounts";
 import type { CopilotQuota, Me } from "../lib/types";
 import { openMobileAccess, useRemoteContext } from "../lib/mobileAccess";
 import { AboutModal } from "./AboutModal";
+import { ShellContext } from "./shell/shellContext";
 import { MobileAccessHost } from "./MobileAccessModal";
 
 interface Props {
@@ -25,6 +27,7 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
   const [me, setMe] = useState<Me | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const shell = useContext(ShellContext);
   const [quota, setQuota] = useState<CopilotQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -160,6 +163,11 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
     onOpenArchive();
   }
 
+  function chooseShortcuts() {
+    setMenuOpen(false);
+    shell?.openShortcuts();
+  }
+
   function chooseAbout() {
     setMenuOpen(false);
     setAboutOpen(true);
@@ -202,6 +210,7 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
             connected={connected}
             onArchive={chooseArchive}
             onAbout={chooseAbout}
+          onShortcuts={shell ? chooseShortcuts : undefined}
             onMobileAccess={chooseMobileAccess}
           />
         )}
@@ -248,6 +257,7 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
           connected={connected}
           onArchive={chooseArchive}
           onAbout={chooseAbout}
+          onShortcuts={shell ? chooseShortcuts : undefined}
           onMobileAccess={chooseMobileAccess}
         />
       )}
@@ -264,6 +274,8 @@ interface PopoverProps {
   connected: boolean;
   onArchive: () => void;
   onAbout: () => void;
+  /** Absent outside the app shell. */
+  onShortcuts?: () => void;
   onMobileAccess: () => void;
 }
 
@@ -274,6 +286,7 @@ function PersonaMenuPopover({
   connected,
   onArchive,
   onAbout,
+  onShortcuts,
   onMobileAccess,
 }: PopoverProps) {
   // Hidden on a page opened through the tunnel: Mobile access is local-only.
@@ -312,6 +325,18 @@ function PersonaMenuPopover({
         >
           <Smartphone size={14} className="text-muted" />
           <span>Mobile access</span>
+        </button>
+      )}
+      {onShortcuts && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={onShortcuts}
+          className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-surface"
+        >
+          <Keyboard size={14} className="text-muted" />
+          <span>Keyboard shortcuts</span>
+          <kbd className="ml-auto rounded border border-border px-1 text-[10px] text-muted">?</kbd>
         </button>
       )}
       <button

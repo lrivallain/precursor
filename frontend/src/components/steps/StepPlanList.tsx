@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { stepPlanUrl } from "../../lib/routes";
 import type { StepPlanItem } from "../../lib/types";
 import { PLAN_STATUS_DOT, PLAN_STATUS_LABEL } from "../../lib/stepPlans";
 import { SectionList } from "../SectionList";
@@ -44,6 +45,7 @@ export function StepPlanList({ plans, ...props }: Props) {
     <SectionList
       {...props}
       label="Step plans"
+      urlOf={(id) => stepPlanUrl(id)}
       items={items}
       emptyMessage="No step plans yet. Create one with New step plan."
     />
