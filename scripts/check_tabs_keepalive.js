@@ -1,9 +1,12 @@
 // Smoke check of the keep-alive tabs (#538) against the seeded demo: hidden
 // tabs stay mounted (CSS hidden + inert), so state survives a switch, the
-// shared lists aren't refetched, and a hidden tab's key handlers stay quiet. Run it like capture_screenshots.js:
+// shared lists aren't refetched, and a hidden tab's key handlers stay quiet.
+// Then the ways to open and drive tabs (#544): the `t` sequences, ⌘-click and
+// middle click in the sidebar, "Open in new tab", ⌘K, the workflow dot, and
+// the browser's own tab keys left alone. Run it like capture_screenshots.js:
 //
 //   ./scripts/demo_server.sh &
-//   NODE_PATH=.demo/node_modules node scripts/check_tabs_keepalive.js
+//   NODE_PATH=.demo/node_modules node scripts/check_tabs_keepalive.js [keepalive|gestures]
 //
 // Exits non-zero on the first failed check.
 
@@ -25,7 +28,14 @@ function check(label, ok, detail = "") {
 }
 
 async function run() {
+  const only = process.argv[2];
   const browser = await chromium.launch();
+  if (only !== "gestures") await checkKeepAlive(browser);
+  if (only !== "keepalive") await checkGestures(browser);
+  await browser.close();
+}
+
+async function checkKeepAlive(browser) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await prepareDemoPage(page);
   const state = {
@@ -130,7 +140,7 @@ async function run() {
     `tree ${before.tree}→${count("/api/topics/tree")}, collections ${before.collections}→${count("/api/collections")}`,
   );
   await checkHiddenTopic(page, show);
-  await browser.close();
+  await page.close();
 }
 
 // A topic in a hidden tab: a reply that finishes there stays unread, and a
@@ -162,6 +172,113 @@ async function checkHiddenTopic(page, show) {
   await sleep(2500);
   const after = await replies();
   check("a message deleted elsewhere leaves a hidden tab's transcript", before > 0 && after === before - 1, `${before}→${after}`);
+}
+
+// The tabs of the page's window, from the store's sessionStorage copy.
+const tabState = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("precursor.tabs") ?? "{}"));
+
+async function checkGestures(browser) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await prepareDemoPage(page);
+  // A workflow that waits on the user, for the tab dot.
+  await page.route("**/api/workflows", async (route) => {
+    const response = await route.fetch();
+    const list = await response.json();
+    await route.fulfill({ response, json: list.map((w) => (w.id === 1 ? { ...w, status: "awaiting_approval" } : w)) });
+  });
+  await page.goto(`${BASE}/chats`, { waitUntil: "networkidle" });
+  const tabCount = async () => (await tabState(page)).tabs?.length ?? 0;
+  const activeUrl = async () => {
+    const st = await tabState(page);
+    const t = st.tabs.find((x) => x.id === st.activeId);
+    return t.history[t.cursor];
+  };
+
+  // The `t` sequence: hint, new tab, close, reopen, go to; never while typing.
+  const blur = () => page.evaluate(() => document.activeElement?.blur());
+  await blur();
+  await page.keyboard.press("t");
+  check("t shows the hint", await page.getByRole("status", { name: "Tab shortcuts" }).isVisible());
+  await sleep(1700);
+  check("the hint cancels after 1.5 s", !(await page.getByRole("status", { name: "Tab shortcuts" }).isVisible()));
+  await page.keyboard.press("t");
+  await page.keyboard.press("n");
+  check("t n opens a tab on home", (await tabCount()) === 2 && (await activeUrl()) === "/");
+  check("t n starts no new item as well", !(await page.getByRole("dialog").isVisible().catch(() => false)));
+  await page.keyboard.press("t");
+  await page.keyboard.press("w");
+  check("t w closes it", (await tabCount()) === 1 && (await activeUrl()) === "/chats");
+  await page.keyboard.press("t");
+  await page.keyboard.press("u");
+  check("t u reopens it", (await tabCount()) === 2 && (await activeUrl()) === "/");
+  await page.keyboard.press("t");
+  await page.keyboard.press("1");
+  check("t 1 goes to the first tab", (await activeUrl()) === "/chats");
+  await page.keyboard.press("t");
+  await page.keyboard.press("]");
+  check("t ] goes to the next tab", (await activeUrl()) === "/");
+  await page.keyboard.press("t");
+  await page.keyboard.press("t");
+  check("t t opens Go to tab…", await page.getByPlaceholder("Go to tab…").isVisible());
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("t");
+  await page.keyboard.press("w");
+  const search = page.getByPlaceholder(/Search chats/i).filter({ visible: true }).first();
+  await search.click();
+  await page.keyboard.type("tn");
+  check("t in a text field types", (await search.inputValue()) === "tn" && (await tabCount()) === 1);
+  await search.fill("");
+  await blur();
+
+  // The browser's own tab keys stay the browser's in a browser tab.
+  const prevented = await page.evaluate(() =>
+    [["t", "KeyT", "metaKey"], ["w", "KeyW", "metaKey"], ["1", "Digit1", "metaKey"], ["t", "KeyT", "ctrlKey"], ["†", "KeyT", "altKey"], ["Tab", "Tab", "ctrlKey"]].map(
+      ([key, code, mod]) => !window.dispatchEvent(new KeyboardEvent("keydown", { key, code, [mod]: true, bubbles: true, cancelable: true })),
+    ),
+  );
+  check("⌘T, ⌘W, ⌘1, Ctrl+T, ⌥T and ⌃Tab left to the browser", prevented.every((p) => !p) && (await tabCount()) === 1, prevented.join(","));
+
+  // Sidebar: ⌘-click, middle click and the context menu open background tabs.
+  const rows = page.locator("aside li [role=button]").filter({ visible: true });
+  await rows.nth(0).click({ modifiers: ["ControlOrMeta"] });
+  check("⌘-click on a chat opens a background tab", (await tabCount()) === 2 && (await activeUrl()) === "/chats");
+  await rows.nth(1).click({ button: "middle" });
+  check("middle click on a chat opens a background tab", (await tabCount()) === 3 && (await activeUrl()) === "/chats");
+  await rows.nth(2).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Open in new tab" }).click();
+  check("Open in new tab from the context menu", (await tabCount()) === 4 && (await activeUrl()) === "/chats");
+  await page.getByRole("tab").nth(3).click({ button: "middle" });
+  check("middle click on a tab closes it", (await tabCount()) === 3);
+  await page.getByRole("tablist").dblclick({ position: { x: 1400, y: 18 } });
+  check("double click on the bar's empty space opens a tab", (await tabCount()) === 4 && (await activeUrl()) === "/");
+
+  // ⌘K: the tab commands, and ⌘-click on a search hit keeps its highlight.
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("reopen");
+  check("⌘K lists Reopen closed tab", await page.getByRole("button", { name: /Reopen closed tab/ }).isVisible());
+  await page.getByPlaceholder(/Search topics/).fill("semver");
+  const hit = page.locator("[data-row]").filter({ hasText: "Regex for semver tags" }).first();
+  await hit.waitFor();
+  await hit.click({ modifiers: ["ControlOrMeta"] });
+  const opened = (await tabState(page)).tabs.map((t) => t.history[t.cursor]);
+  check("⌘-click on a ⌘K hit opens a background tab with ?q=", opened.some((u) => u.includes("?q=semver")) && (await activeUrl()) === "/", opened.join(" "));
+
+  const hitTab = (await tabState(page)).tabs.findIndex((t) => t.history[t.cursor].includes("?q=semver"));
+  await page.getByRole("tab").nth(hitTab).click();
+  await sleep(1500);
+  const highlighted = await page.locator(".search-hl").filter({ visible: true }).count();
+  check("the hit's tab, once shown, keeps ?q= and highlights", highlighted > 0 && page.url().includes("q=semver"), `${highlighted} marks, ${page.url()}`);
+
+  // A workflow tab's dot.
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto(`${BASE}/workflows/1`, { waitUntil: "networkidle" });
+  await blur();
+  await page.keyboard.press("t");
+  await page.keyboard.press("n");
+  await sleep(500);
+  const dot = await page.getByRole("tab").first().getAttribute("data-tooltip");
+  check("a workflow waiting on you shows its dot", /Waiting on you/.test(dot ?? ""), dot);
+  await page.close();
 }
 
 run().catch((e) => {

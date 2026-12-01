@@ -35,6 +35,7 @@ frontend/src/
   components/        React components; a feature with several files gets a folder
     tabs/            the window's tabs: TabHost (one TabWorkspace per mounted tab, hidden ones `hidden` + `inert`), TabBar,
                      TabSheet (phones), tab shortcuts
+    sidebar/         the sidebar's parts: section rail and switcher, header, topic tree and rows
     shell/           AppShell (app-wide: settings and archive panels, command palette, global
                      shortcuts, read sync, desktop notifications, app-level window events) and TabWorkspace (one view:
                      section, selection, controllers, sidebar, main pane, document title)
@@ -110,6 +111,10 @@ Conventions that keep this reusable:
 | Agent timeline rows, exchanges and folds | `buildRows`, `buildCockpitTimeline` | `lib/agentWorkflow.ts`, `lib/agentCockpitTimeline.ts` |
 | The window's tabs: open, activate, close, reopen; each tab's route source; status dots; mounted tabs | `getTabsStore()` (`open`, `activate`, `source(id)`, `activeSource`, `findTarget`, `report`) over the pure helpers in `lib/tabs.ts` (dedupe by `targetKey`, LRU `mountedIds`); `useTabs()`, `tabStatus` | `lib/tabsStore.ts`, `lib/tabs.ts`, `lib/tabStatus.ts`, `components/tabs/` |
 | Know whether this view's tab is the one on screen (gate window/document key and pointer handlers, pause polling) | `useIsActiveTab()`; the tab's id: `useTabId()`; is a dialog on screen: `isModalOpen()` | `lib/tabContext.ts`, `lib/openModal.ts` |
+| A polling timer in a workspace (paused while its tab is hidden) | `useTabInterval(fn, ms, enabled)` | `lib/useTabInterval.ts` |
+| Open an item in a background tab: ⌘/Ctrl-click and middle click on a row that isn't a link, the "Open in new tab" menu row | `newTabClickProps(url, onSelect)`, `openInNewTabItem(url)`, `openInBackgroundTab(url)` | `components/tabs/openInNewTab.ts` |
+| Drag-reorder a row of items (tabs, sidebar sections) | `useDragReorder(onMove, axis)` | `lib/useDragReorder.ts` |
+| A bare-key shortcut that must not fire while typing | `isTypingTarget(e)`; the `t` tab sequence: `leaderStep` | `lib/typingTarget.ts`, `lib/tabLeader.ts` |
 | Live speech capture that outlives its view (one at a time), its state and stop action | `liveCaptureStore` / `useLiveCapture()`; the Live view's handle is `useConversationTranscriber` | `lib/liveCaptureStore.ts`, `lib/liveCaptureSession.ts` |
 | The M365 agenda (WorkIQ) and its Past / Current & upcoming list; hide M365 surfaces when WorkIQ is off | `useAgenda()`, `MeetingAgendaList`, `useM365Enabled()` | `lib/useAgenda.ts`, `components/MeetingAgendaList.tsx`, `lib/settingsStore.ts` |
 | Show a conversation canvas, or render a workspace file's preview | `CanvasBlock` (```canvas fence), `parseCanvasRef`, `WorkspaceFilePreview`, `workspaceFileTypes` | `components/CanvasBlock.tsx`, `lib/canvas.ts`, `components/WorkspaceFilePreview.tsx` |

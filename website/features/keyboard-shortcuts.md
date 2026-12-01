@@ -19,24 +19,41 @@ the list in the app. On Windows and Linux, read ⌘ as **Ctrl**.
 | **?** | Show the shortcut list. |
 | **Esc** | Close the open dialog or menu. |
 
-The single-key shortcuts (**/**, **C**, **N**, **?**) only fire when you aren't typing in
+The single-key shortcuts (**/**, **C**, **N**, **?**, and the **t** sequences below) only fire when you aren't typing in
 a field and no dialog is open, so they never swallow a keystroke you meant to
 type.
 
 ## Tabs
 
-| Installed app | In a browser, on a Mac | Action |
-| --- | --- | --- |
-| **⌘T** | **⌥T** | New tab on the home launcher |
-| **⌘W** | **⌥W** | Close the tab |
-| **⌘⇧T** | **⌥⇧T** | Reopen the last closed tab |
-| **⌘1…9** | **⌥1…9** | Go to a tab (**9**: the last one) |
-| **⌃Tab** / **⌃⇧Tab** | **⌥]** / **⌥[** | Next / previous tab |
-| **⌘-click**, middle click | same | Open a link in a background tab |
+Press **t**, then a key, when you aren't typing in a field. It works on every
+platform, in a browser tab and in the installed app; a hint lists the keys
+after **t** and the sequence cancels after a second and a half.
 
-The ⌘ keys (Ctrl on Windows and Linux) reach Precursor only when it is
-installed as an app; in a browser they stay the browser's. The ⌥ keys work on
-a Mac, outside text fields. See [Tabs](/features/tabs).
+| Keys | Action |
+| --- | --- |
+| **t n** | New tab on the home launcher |
+| **t w** | Close the tab |
+| **t u** | Reopen the last closed tab |
+| **t 1…9** | Go to a tab (**9**: the last one) |
+| **t ]** / **t [** | Next / previous tab |
+| **t t** | Go to tab… (the palette, narrowed to the tabs) |
+| **⌘-click**, middle click | Open a link, a sidebar item or a ⌘K hit in a background tab |
+
+The ⌘K palette has the same commands (**New tab**, **Close tab**, **Reopen
+closed tab**, **Go to tab…**), for when you are in a text field.
+
+Installed as an app, the window also gets the usual tab keys, which a browser
+keeps for its own tabs:
+
+| Installed app | Action |
+| --- | --- |
+| **⌘T** | New tab |
+| **⌘W** | Close the tab |
+| **⌘⇧T** | Reopen the last closed tab |
+| **⌘1…9** | Go to a tab |
+| **⌃Tab** / **⌃⇧Tab** | Next / previous tab |
+
+See [Tabs](/features/tabs).
 
 ## Composer
 

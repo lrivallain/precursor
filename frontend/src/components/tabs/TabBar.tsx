@@ -31,6 +31,10 @@ export function TabBar() {
       role="tablist"
       aria-label="Tabs"
       onKeyDown={(e) => onTablistKey(e, list.map((t) => t.id), activeId, tabs)}
+      // A double click on the bar's empty space opens a tab, as in a browser.
+      onDoubleClick={(e) => {
+        if (e.target === e.currentTarget) void tabs.openHome();
+      }}
       className="hidden md:flex items-end gap-0.5 px-2 pt-1 h-9 shrink-0 border-b border-border bg-surface/40 overflow-x-auto"
     >
       {list.map((tab) => (
