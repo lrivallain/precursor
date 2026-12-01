@@ -361,6 +361,7 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
         // non-fatal
       }
     });
+    const showsTopic = (id: number | null | undefined) => id != null && activeTopicRef.current?.id === id;
     eventBus.start();
     const off = eventBus.subscribe((event) => {
       if (event.type === "topic.changed") {
@@ -379,7 +380,7 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
         if (event.chat_id != null) return;
         // Shown in this workspace, on screen or in a hidden tab: re-mount
         // ChatPanel so it re-fetches messages from scratch.
-        if (event.topic_id != null && activeTopicRef.current?.id === event.topic_id) {
+        if (showsTopic(event.topic_id)) {
           setChatReloadKey((k) => k + 1);
         }
       } else if (event.type === "stream.started") {
