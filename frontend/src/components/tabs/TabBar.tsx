@@ -7,7 +7,7 @@ import type { Tab } from "../../lib/tabs";
 import type { TabStatus } from "../../lib/tabStatus";
 import { STATUS_DOT, tabMode, tabTitle } from "./tabLabel";
 import { useTabs } from "./useTabs";
-import { useTabDrag, type DropSide, type TabDragProps } from "./useTabDrag";
+import { useDragReorder, type DragReorderProps, type DropSide } from "../../lib/useDragReorder";
 import { useTabStatuses } from "./useTabStatuses";
 
 /**
@@ -18,7 +18,7 @@ export function TabBar() {
   const tabs = useTabs();
   const statuses = useTabStatuses();
   const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
-  const drag = useTabDrag((id, target, side) => {
+  const drag = useDragReorder<string>((id, target, side) => {
     const rest = tabs.tabs().filter((t) => t.id !== id);
     tabs.move(id, rest.findIndex((t) => t.id === target) + (side === "after" ? 1 : 0));
   });
@@ -111,7 +111,7 @@ interface TabButtonProps {
   onSelect: () => void;
   onClose: () => void;
   onMenu: (e: MouseEvent) => void;
-  drag: TabDragProps;
+  drag: DragReorderProps;
   dragging: boolean;
   dropSide: DropSide | null;
 }
