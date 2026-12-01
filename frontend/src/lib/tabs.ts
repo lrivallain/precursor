@@ -4,7 +4,7 @@
 
 /** What a tab shows, reported by its workspace while it is on screen (status dots). */
 export interface TabTarget {
-  kind: "topic" | "chat" | "agent";
+  kind: "topic" | "chat" | "agent" | "workflow";
   id: number;
 }
 

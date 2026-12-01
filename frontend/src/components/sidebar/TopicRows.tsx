@@ -22,6 +22,7 @@ import { ApprovalBadge } from "../ApprovalBadge";
 import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import { InlineTitle } from "../InlineTitle";
 import { WakeupIcon } from "../WakeupIndicator";
+import { newTabClickProps, openInNewTabItem } from "../tabs/openInNewTab";
 
 /** What a topic row can do, shared by the tree and the pinned list. */
 export interface TopicRowActions {
@@ -34,6 +35,8 @@ export interface TopicRowActions {
   onOpenNotes: (id: number) => void;
   collections?: Collection[];
   onMoveToCollection?: (topicId: number, collectionId: number) => void | Promise<void>;
+  /** The topic's URL, for ⌘-click, middle click and "Open in new tab". */
+  urlOf: (node: TopicNode) => string;
 }
 
 /** Where the rows stand: the selection and what streams. */
@@ -97,6 +100,7 @@ function moveToCollectionItems(node: TopicNode, actions: TopicRowActions): Conte
 
 function topicMenuItems(node: TopicNode, actions: TopicRowActions, rename: () => void): ContextMenuItem[] {
   return [
+    openInNewTabItem(actions.urlOf(node)),
     { label: "Rename", icon: Pencil, onSelect: rename },
     {
       label: node.unread_count > 0 ? "Mark as read" : "Mark as unread",
@@ -219,7 +223,7 @@ export function TopicItem({ node, depth, state, actions, collapsedIds, onToggleC
           isActive ? "section-selected" : "hover:bg-surface text-text/90"
         }`}
         style={{ paddingLeft: 6 + depth * 12 }}
-        onClick={() => actions.onSelect(node.id)}
+        {...newTabClickProps(actions.urlOf(node), () => actions.onSelect(node.id))}
         onContextMenu={onContextMenu}
       >
         <ExpandToggle hasChildren={hasChildren} open={open} onToggle={() => onToggleCollapsed(node.id)} />
@@ -282,7 +286,7 @@ export function PinnedItem({ node, state, actions }: { node: TopicNode; state: T
         className={`flex items-center gap-1.5 px-2 py-1 rounded cursor-pointer text-sm ${
           isActive ? "section-selected" : "hover:bg-surface text-text/90"
         }`}
-        onClick={() => actions.onSelect(node.id)}
+        {...newTabClickProps(actions.urlOf(node), () => actions.onSelect(node.id))}
         onContextMenu={onContextMenu}
       >
         <Pin size={12} className="text-muted shrink-0" />

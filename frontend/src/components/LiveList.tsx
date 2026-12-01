@@ -6,6 +6,8 @@ import { useMultiSelect } from "../lib/useMultiSelect";
 import { useScrollActiveIntoView } from "../lib/useScrollActiveIntoView";
 import { SelectToggleButton, SelectionToolbar, SelectionCheckbox } from "./ListSelection";
 import { ContextMenu } from "./ContextMenu";
+import { newTabClickProps, openInNewTabItem } from "./tabs/openInNewTab";
+import { liveUrl } from "../lib/routes";
 
 interface LiveListProps {
   sessions: MeetingSession[] | null;
@@ -65,6 +67,10 @@ export function LiveList({
     }
   }
 
+  // A click selects (or toggles in select mode); ⌘-click and middle click open a background tab.
+  const rowClick = (s: MeetingSession) =>
+    newTabClickProps(sel.active ? null : liveUrl(s), () => (sel.active ? sel.toggle(s.id) : onSelect(s)));
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="px-3 py-2 border-b border-border">
@@ -114,7 +120,7 @@ export function LiveList({
                     ref={isActive && !sel.active ? activeItemRef : undefined}
                     role="button"
                     tabIndex={0}
-                    onClick={() => (sel.active ? sel.toggle(s.id) : onSelect(s))}
+                    {...rowClick(s)}
                     onContextMenu={(event) => {
                       if (sel.active) return;
                       event.preventDefault();
@@ -190,6 +196,7 @@ export function LiveList({
           label={`Actions for ${contextMenu.session.title}`}
           onClose={() => setContextMenu(null)}
           items={[
+            openInNewTabItem(liveUrl(contextMenu.session)),
             ...(onRename
               ? [
                   {

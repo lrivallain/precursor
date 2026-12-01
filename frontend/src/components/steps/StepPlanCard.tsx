@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTabInterval } from "../../lib/useTabInterval";
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Pause, Play, Send } from "lucide-react";
 import { api, apiErrorMessage } from "../../lib/api";
 import { eventBus } from "../../lib/events";
@@ -80,11 +81,7 @@ export function StepPlanCard({ planId }: { planId: number }) {
   }, [load, planId]);
 
   const running = plan != null && plan.archived_at == null && plan.auto_state === "running";
-  useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => void load(), POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [running, load]);
+  useTabInterval(() => void load(), POLL_MS, running);
 
   if (!plan) {
     return loadError ? <p className="mt-3 text-xs text-red-600 dark:text-red-300" role="alert">{loadError}</p> : null;

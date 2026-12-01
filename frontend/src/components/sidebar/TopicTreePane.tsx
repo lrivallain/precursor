@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Pin, Search } from "lucide-react";
+import { topicUrl } from "../../lib/routes";
 import type { RemindersController } from "../../lib/useRemindersController";
 import { useScrollActiveIntoView } from "../../lib/useScrollActiveIntoView";
 import type { TopicsController } from "../../lib/useTopicsController";
@@ -43,6 +44,7 @@ export function TopicTreePane({ topics, reminders, streamingTopicIds, onManageCo
     onOpenNotes: (id) => void topics.handleOpenTopicNotes(id),
     collections,
     onMoveToCollection: topics.moveTopicToCollection,
+    urlOf: (node) => topicUrl(tree, node, collections),
   };
   const state: TopicRowState = { activeId, activeItemRef, streamingTopicIds, reminderTopicIds: reminders.reminderTopicIds };
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useIsActiveTab } from "./tabContext";
 import { workflowListStore as store } from "./workflowListStore";
 import type { Workflow } from "./types";
 
@@ -26,8 +27,10 @@ export function useWorkflowCollection(enabled: boolean) {
   const error = store.error();
   const loading = store.list() === null && (store.loading() || error === null);
 
-  // The store polls running workflows, one timer for every enabled reader.
-  useEffect(() => (enabled ? store.startPolling() : undefined), [enabled]);
+  // The store polls running workflows, one timer for every enabled reader on
+  // screen: a hidden tab follows the bus only.
+  const tabActive = useIsActiveTab();
+  useEffect(() => (enabled && tabActive ? store.startPolling() : undefined), [enabled, tabActive]);
 
   const upsert = useCallback((workflow: Workflow) => store.upsert(workflow), []);
   const remove = useCallback((id: number) => store.remove(id), []);

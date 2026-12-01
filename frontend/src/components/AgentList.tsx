@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { AGENT_STATUS_DOT, AGENT_STATUS_LABEL, groupAgentsByWorkflow } from "../lib/agents";
+import { agentUrl } from "../lib/routes";
 import type { AgentSession } from "../lib/types";
 import { SectionList } from "./SectionList";
 import { WakeupIcon } from "./WakeupIndicator";
@@ -44,6 +45,7 @@ export function AgentList({
     <SectionList
       {...props}
       label="Agents"
+      urlOf={(id) => agentUrl(id, agents)}
       items={enabled ? items : []}
       controls={enabled && (
         <WorkflowAgentFilter checked={showWorkflowAgents} onChange={onShowWorkflowAgentsChange} />

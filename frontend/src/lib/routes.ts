@@ -206,7 +206,7 @@ export function isHomePath(loc: Loc): boolean {
   return pathSegments(loc).filter(Boolean).length === 0;
 }
 
-export function topicUrl(tree: TopicNode[], topic: Topic, collections: Collection[]): string {
+export function topicUrl(tree: TopicNode[], topic: Pick<Topic, "id" | "slug" | "collection_id">, collections: Collection[]): string {
   const segs = topicSlugPath(tree, topic.id);
   const chain = segs.length ? segs : [topic.slug];
   const collectionSlug = collections.find((c) => c.id === topic.collection_id)?.slug;

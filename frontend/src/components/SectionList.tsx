@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { LayoutDashboard, Loader2, Search } from "lucide-react";
 import { useScrollActiveIntoView } from "../lib/useScrollActiveIntoView";
+import { ContextMenu } from "./ContextMenu";
+import { newTabClickProps, openInNewTabItem } from "./tabs/openInNewTab";
 
 export interface SectionListItem {
   id: number;
@@ -28,6 +30,8 @@ interface Props {
   onRetry: () => void;
   onOverview: () => void;
   onSelect: (id: number) => void;
+  /** An item's URL: ⌘-click, middle click and the context menu open it in a new tab. */
+  urlOf?: (id: number) => string;
 }
 
 /** Compact navigation; monitoring and execution controls belong to the overview. */
@@ -43,8 +47,10 @@ export function SectionList({
   onRetry,
   onOverview,
   onSelect,
+  urlOf,
 }: Props) {
   const [query, setQuery] = useState("");
+  const [menu, setMenu] = useState<{ x: number; y: number; url: string } | null>(null);
   const activeItemRef = useScrollActiveIntoView<HTMLButtonElement>(activeId);
   const search = query.trim().toLowerCase();
   const filtered = items.filter((item) => item.label.toLowerCase().includes(search));
@@ -113,7 +119,11 @@ export function SectionList({
                     <button
                       ref={item.id === activeId ? activeItemRef : undefined}
                       type="button"
-                      onClick={() => onSelect(item.id)}
+                      {...newTabClickProps(urlOf?.(item.id) ?? null, () => onSelect(item.id))}
+                      onContextMenu={urlOf && ((e) => {
+                        e.preventDefault();
+                        setMenu({ x: e.clientX, y: e.clientY, url: urlOf(item.id) });
+                      })}
                       aria-current={item.id === activeId ? "page" : undefined}
                       className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm ${
                         item.id === activeId ? "section-selected" : "hover:bg-surface"
@@ -152,6 +162,9 @@ export function SectionList({
           </div>
         )}
       </div>
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} label="Item actions" items={[openInNewTabItem(menu.url)]} onClose={() => setMenu(null)} />
+      )}
     </nav>
   );
 }
