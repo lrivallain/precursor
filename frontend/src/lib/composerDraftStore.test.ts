@@ -37,8 +37,18 @@ describe("ComposerDraftStore", () => {
     store.retain("chat:1");
     store.setText("chat:1", "look");
     store.addAttachment("chat:1", att(7));
+    // Each copy reads its own snapshot when notified, as useComposerDraft does.
+    const seen: { left: string[]; right: string[] } = { left: [], right: [] };
+    const read = (side: "left" | "right") => () => {
+      const d = store.draft("chat:1");
+      seen[side].push(`${d.text}|${d.attachments.length}`);
+    };
+    store.subscribe(read("left"));
+    store.subscribe(read("right"));
     store.setText("chat:1", "");
     expect(store.takeAttachments("chat:1").map((a) => a.id)).toEqual([7]);
+    expect(seen.left.at(-1)).toBe("|0");
+    expect(seen.right.at(-1)).toBe("|0");
     expect(store.draft("chat:1").text).toBe("");
     expect(store.draft("chat:1").attachments).toEqual([]);
   });
@@ -72,24 +82,42 @@ describe("ComposerDraftStore", () => {
     const store = new ComposerDraftStore();
     store.retain("chat:1")();
     expect(store.addAttachment("chat:1", att(9))).toBe(false);
-    store.trackUploads("chat:1", -1);
+    store.startUpload("chat:1")();
     store.setError("chat:1", "late");
+    store.setText("chat:1", "a late dictation chunk");
     expect(store.draft("chat:1")).toBe(EMPTY_DRAFT);
   });
 
-  it("keeps text written before the copy retains it", () => {
+  it("leaves no stale text when nothing holds the key", () => {
     const store = new ComposerDraftStore();
-    store.setText("chat:2", "/agent ");
+    store.setText("chat:2", "orphan");
     store.retain("chat:2");
-    expect(store.draft("chat:2").text).toBe("/agent ");
+    expect(store.draft("chat:2").text).toBe("");
   });
 
-  it("counts uploads in progress for every copy", () => {
+  it("counts uploads in progress for every copy, each settled once", () => {
     const store = new ComposerDraftStore();
     store.retain("chat:1");
-    store.trackUploads("chat:1", 2);
+    const a = store.startUpload("chat:1");
+    const b = store.startUpload("chat:1");
     expect(store.draft("chat:1").uploading).toBe(2);
-    store.trackUploads("chat:1", -3);
+    a();
+    a();
+    expect(store.draft("chat:1").uploading).toBe(1);
+    b();
+    expect(store.draft("chat:1").uploading).toBe(0);
+  });
+
+  it("keeps a remounted copy's uploads when the old copy's settle", () => {
+    const store = new ComposerDraftStore();
+    const release = store.retain("chat:1");
+    const oldUpload = store.startUpload("chat:1");
+    release();
+    store.retain("chat:1");
+    const newUpload = store.startUpload("chat:1");
+    oldUpload();
+    expect(store.draft("chat:1").uploading).toBe(1);
+    newUpload();
     expect(store.draft("chat:1").uploading).toBe(0);
   });
 });

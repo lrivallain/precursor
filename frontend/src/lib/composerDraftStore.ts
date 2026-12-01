@@ -26,6 +26,8 @@ interface Entry {
   draft: ComposerDraft;
   /** Mounted copies of the conversation (panes side by side). */
   copies: number;
+  /** Uploads in progress, by id: a copy remounted on the key starts afresh. */
+  uploads: Set<symbol>;
 }
 
 /**
@@ -55,7 +57,7 @@ export class ComposerDraftStore extends VersionedStore {
   retain(key: string): () => Attachment[] {
     const entry = this.entries.get(key);
     if (entry) entry.copies++;
-    else this.entries.set(key, { draft: EMPTY_DRAFT, copies: 1 });
+    else this.entries.set(key, { draft: EMPTY_DRAFT, copies: 1, uploads: new Set() });
     let released = false;
     return () => {
       if (released) return [];
@@ -72,9 +74,6 @@ export class ComposerDraftStore extends VersionedStore {
   setText(key: string, action: SetStateAction<string>): void {
     const prev = this.draft(key).text;
     const text = typeof action === "function" ? action(prev) : action;
-    // A copy may write before its mount effect retains the entry (a child's
-    // effect runs first): the text waits there for the copy.
-    if (!this.entries.has(key) && text) this.entries.set(key, { draft: EMPTY_DRAFT, copies: 0 });
     this.update(key, (d) => (d.text === text ? d : { ...d, text }));
   }
 
@@ -83,7 +82,7 @@ export class ComposerDraftStore extends VersionedStore {
    * more: the caller deletes the upload, which nothing can send now.
    */
   addAttachment(key: string, attachment: Attachment): boolean {
-    if (this.copies(key) === 0) return false;
+    if (!this.entries.has(key)) return false;
     this.update(key, (d) => ({ ...d, attachments: [...d.attachments, attachment] }));
     return true;
   }
@@ -104,12 +103,25 @@ export class ComposerDraftStore extends VersionedStore {
     return taken;
   }
 
-  /** `delta` uploads started (positive) or settled (negative). */
-  trackUploads(key: string, delta: number): void {
-    this.update(key, (d) => {
-      const uploading = Math.max(0, d.uploading + delta);
-      return uploading === d.uploading ? d : { ...d, uploading };
-    });
+  /**
+   * Count an upload in progress until the returned `settle` runs. Settling is
+   * tied to the entry it started in: after a remount on the same key it
+   * leaves the new copy's uploads alone.
+   */
+  startUpload(key: string): () => void {
+    const entry = this.entries.get(key);
+    if (!entry) return () => {};
+    const id = Symbol("upload");
+    entry.uploads.add(id);
+    this.syncUploads(key, entry);
+    return () => {
+      if (entry.uploads.delete(id) && this.entries.get(key) === entry) this.syncUploads(key, entry);
+    };
+  }
+
+  private syncUploads(key: string, entry: Entry): void {
+    const uploading = entry.uploads.size;
+    this.update(key, (d) => (d.uploading === uploading ? d : { ...d, uploading }));
   }
 
   setError(key: string, error: string | null): void {
@@ -117,8 +129,9 @@ export class ComposerDraftStore extends VersionedStore {
   }
 
   private update(key: string, change: (d: ComposerDraft) => ComposerDraft): void {
-    // No copy mounted (an upload settling after the last one left): nothing
-    // can show or send it, so the write is dropped.
+    // No copy mounted (an upload or a dictation chunk settling after the last
+    // one left): nothing can show or send it, so the write is dropped rather
+    // than left behind as stale text for the next open.
     const entry = this.entries.get(key);
     if (!entry) return;
     const next = change(entry.draft);

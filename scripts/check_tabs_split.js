@@ -134,7 +134,14 @@ async function checkSharedDraft(page) {
   await page.keyboard.type("shared draft");
   await sleep(200);
   check("typing on the left shows on the right", (await box(right).inputValue()) === "shared draft");
-  check("the left copy keeps the caret", await box(left).evaluate((el) => el === document.activeElement && el.selectionStart === el.value.length));
+  // Type in the middle: a caret thrown to the end by the shared value would
+  // put the next keys after "draft".
+  await box(left).evaluate((el) => el.setSelectionRange(6, 6));
+  await page.keyboard.type(" big");
+  await sleep(200);
+  const caret = await box(left).evaluate((el) => ({ focused: el === document.activeElement, at: el.selectionStart, value: el.value }));
+  check("the left copy keeps its caret mid-text", caret.focused && caret.at === 10 && caret.value === "shared big draft", JSON.stringify(caret));
+  check("and the right copy follows", (await box(right).inputValue()) === "shared big draft");
   await left.locator("input[type=file]").setInputFiles({ name: "shared.png", mimeType: "image/png", buffer: PNG });
   const chip = (ws) => ws.getByRole("button", { name: /^Remove shared\.png/ });
   await chip(right).waitFor({ timeout: 5000 }).catch(() => {});

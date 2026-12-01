@@ -24,18 +24,16 @@ export async function uploadDraftFiles(
   if (unsupported.length > 0) store.setError(key, unsupportedAttachmentMessage(unsupported));
   if (supported.length === 0) return;
   if (unsupported.length === 0) store.setError(key, null);
-  store.trackUploads(key, supported.length);
-  try {
-    for (const file of supported) {
-      try {
-        const att = await upload(file);
-        if (!store.addAttachment(key, att)) void remove(att.id).catch(() => {});
-      } catch (err) {
-        store.setError(key, (err as Error).message || "Upload failed");
-      }
+  const settles = supported.map(() => store.startUpload(key));
+  for (const [i, file] of supported.entries()) {
+    try {
+      const att = await upload(file);
+      if (!store.addAttachment(key, att)) void remove(att.id).catch(() => {});
+    } catch (err) {
+      store.setError(key, (err as Error).message || "Upload failed");
+    } finally {
+      settles[i]();
     }
-  } finally {
-    store.trackUploads(key, -supported.length);
   }
 }
 
