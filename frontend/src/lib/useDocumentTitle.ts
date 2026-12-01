@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { useIsActiveTab } from "./tabContext";
 
 export interface DocumentTitleDeps {
   /** What is on screen — see `pageTitle` in lib/pageTitle.ts. */
@@ -34,12 +35,15 @@ export function useDocumentTitle(deps: DocumentTitleDeps): UnreadByMode {
     [topicsUnread, chatsUnread, agentsUnread],
   );
   // The unread count shows regardless of the notification permission/setting.
+  // Only the tab on screen titles the window.
+  const tabActive = useIsActiveTab();
   useEffect(() => {
+    if (!tabActive) return;
     const n = topicsUnread + chatsUnread + agentsUnread;
     const bell = tabsWaiting > 0 ? `🔔${tabsWaiting} ` : agentsWaiting > 0 ? "🔔 " : "";
     const count = n > 0 ? `(${n}) ` : "";
     document.title = `${bell}${count}${page}`;
-  }, [page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting, tabsWaiting]);
+  }, [page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting, tabsWaiting, tabActive]);
 
   return unreadByMode;
 }

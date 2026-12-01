@@ -9,7 +9,6 @@ import { useResizableWidth } from "../lib/useResizableWidth";
 import { ChatPanel } from "./ChatPanel";
 import { ChatSessionPanel } from "./ChatSessionPanel";
 import { ResizeHandle } from "./ResizeHandle";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 export function DiscussButton({ active, onClick }: { active: boolean; onClick: () => void }) {
   return (
@@ -45,7 +44,7 @@ function useResolvedDiscussion(discussion: WsDiscussionRef) {
   const [resolved, setResolved] = useState<Resolved>({ status: "loading" });
   const { kind, ref } = discussion;
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     let cancelled = false;
     setResolved({ status: "loading" });
     const load =

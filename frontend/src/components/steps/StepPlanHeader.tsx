@@ -12,7 +12,7 @@ import { ScoreChip } from "./AssessmentPanel";
 import { AutomationBar } from "./AutomationBar";
 import { LinkTopicDialog } from "./LinkTopicDialog";
 import { dropPlanDrafts } from "../../lib/stepDrafts";
-import { TabIdContext } from "../../lib/useKeepAliveEffect";
+import { TabIdContext } from "../../lib/tabContext";
 import { stepsHeaderSlotId } from "./StepsSectionParts";
 import {
   BTN_PRIMARY,

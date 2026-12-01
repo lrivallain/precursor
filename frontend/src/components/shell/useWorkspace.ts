@@ -6,11 +6,10 @@ import { useConfirm } from "../ConfirmDialog";
 import { isHomePath, isPluginMode, parseAppRoute } from "../../lib/routes";
 import { useSettings, useSettingsReady } from "../../lib/settingsStore";
 import { useStreamVersion } from "../../lib/streamStore";
-import { useKeepAliveEffect } from "../../lib/useKeepAliveEffect";
 import { useDrawerEscape } from "../../lib/useGlobalShortcuts";
 import { useIsNarrow } from "../../lib/useMediaQuery";
 import { useMobileNav } from "../../lib/useMobileNav";
-import { locHref } from "../../lib/routeSource";
+import { useIsActiveTab } from "../../lib/tabContext";
 import { useRouteSource } from "../../lib/useRoute";
 import type { ViewedConversation } from "../../lib/workspaceRegistry";
 import { useShell } from "./shellContext";
@@ -29,10 +28,13 @@ export function useWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+  // A conversation in a hidden tab is not being viewed (it stays unread).
+  const tabActiveRef = useRef(true);
+  tabActiveRef.current = useIsActiveTab();
   const isViewing = useCallback(
     (kind: "topic" | "chat" | "agent", id: number): boolean => {
       const v = currentlyViewed();
-      return v != null && v.kind === kind && v.id === id;
+      return tabActiveRef.current && v != null && v.kind === kind && v.id === id;
     },
     [currentlyViewed],
   );
@@ -137,24 +139,18 @@ function useUrlSync(frame: WorkspaceFrame, ctlRef: RefObject<SectionControllers 
   // that fails to resolve stays in the address bar, since the controller's
   // "nothing selected" URL effect waits on the collections and on the pending
   // resolution. The reminders load goes first.
-  // Once per workspace: a tab shown again keeps its state (see useKeepAliveEffect).
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     const c = ctlRef.current!;
     void c.reminders.loadReminders();
     void c.topics.refreshTree();
     void c.topics.refreshCollections();
     c.chats.reloadChatList();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The initial sync runs once. A tab shown again re-syncs only if its route
-  // moved while it was hidden (a link opened into it); otherwise it just
-  // re-attaches Back/Forward, so an open editor or composer survives.
-  const seenHref = useRef<string | null>(null);
   useEffect(() => {
     const c = ctlRef.current!;
-    const href = () => locHref(route.location());
     const syncFromUrl = (): void => {
-      seenHref.current = href();
       c.agents.setAgentComposerOpen(false);
       c.workflows.setWorkflowEditor(null);
       closeMobileNav();
@@ -175,16 +171,8 @@ function useUrlSync(frame: WorkspaceFrame, ctlRef: RefObject<SectionControllers 
       c.ws.closeRoute();
       syncSection(c, r);
     };
-    if (seenHref.current !== href()) syncFromUrl();
-    const offPop = route.onPop(syncFromUrl);
-    // The workspace's own writes, seen while it is on screen.
-    const offChange = route.subscribe(() => {
-      seenHref.current = href();
-    });
-    return () => {
-      offPop();
-      offChange();
-    };
+    syncFromUrl();
+    return route.onPop(syncFromUrl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);
 }

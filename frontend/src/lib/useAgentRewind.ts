@@ -8,7 +8,6 @@ import type {
   RewindPreview,
 } from "./useRewind";
 import type { AgentRewindMode, AgentRewindPreview, AgentRewindResult, TurnIndexItem } from "./types";
-import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 /**
  * A cockpit exchange (a human prompt, its work and its answer) as a timeline
@@ -106,7 +105,7 @@ export function useAgentRewind({
     setRestore(false);
   }, []);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     clearPreview();
     setNotice(null);
   }, [resetKey, clearPreview]);

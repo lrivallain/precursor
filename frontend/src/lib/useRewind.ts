@@ -3,7 +3,6 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { TIMING } from "./constants";
 import { rewindCut, type RewindMode } from "./timeline";
 import type { Message, TurnIndexItem } from "./types";
-import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 export interface RewindPreview {
   /** 0-based index of the turn the rewind was asked on. */
@@ -136,7 +135,7 @@ export function useRewind({
 
   // Commit a queued rewind when leaving the conversation so the next visit
   // matches what the user saw; drop any unconfirmed preview.
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     return () => {
       const queued = pendingRef.current;
       pendingRef.current = null;

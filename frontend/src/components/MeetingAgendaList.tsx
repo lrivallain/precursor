@@ -1,7 +1,6 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { History } from "lucide-react";
 import type { AgendaEvent } from "../lib/types";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 /**
  * The agenda split into "Past" and "Current & upcoming", scrolled so the "Now"
@@ -25,7 +24,7 @@ export function MeetingAgendaList({
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const boundaryRef = useRef<HTMLDivElement>(null);
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     if (past.length === 0 || upcoming.length === 0) return;
     const box = listRef.current;
     const marker = boundaryRef.current;

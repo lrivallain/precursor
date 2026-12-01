@@ -12,7 +12,6 @@ import {
 } from "../lib/monaco";
 import { isDefinitionFile } from "./DefinitionFileIssues";
 import type { LineChange } from "../lib/diffGutter";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 /** A finding to underline, e.g. from the definitions check. 1-based, end exclusive. */
 export interface EditorMarker {
@@ -92,7 +91,7 @@ export function CodeEditor({
   // What the editor reported and the parent may not have rendered yet.
   const emitted = useRef<string[]>([]);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     let disposed = false;
     let dispose = () => {};
     // A definition file waits for its schema: configuring it later would

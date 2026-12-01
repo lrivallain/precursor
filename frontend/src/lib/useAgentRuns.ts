@@ -3,7 +3,6 @@ import { api } from "./api";
 import { subscribeAgentChanged } from "./events";
 import { useRouteSource } from "./useRoute";
 import type { AgentRun } from "./types";
-import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 export type RunChoice = number | "all" | null;
 
@@ -62,7 +61,7 @@ export function useAgentRuns(agentId: number | null, linked: boolean): AgentRuns
   // A pinned run belongs to the agent it was chosen on — switching agents must
   // not leave the next transcript scoped to a run that isn't even theirs, or
   // stuck on "all runs" when the default is to read the latest.
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     setRunChoice(null);
   }, [agentId]);
 

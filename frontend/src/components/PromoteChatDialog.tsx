@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { Chat, Collection, TopicNode } from "../lib/types";
 import { Select } from "./Select";
+import { useIsActiveTab } from "../lib/tabContext";
 
 interface Props {
   chat: Chat;
@@ -56,13 +57,16 @@ export function PromoteChatDialog({ chat, collectionId = null, busy, onCancel, o
     };
   }, [collection, isSideChat]);
 
+  // A hidden tab stays mounted: its keys belong to the tab on screen.
+  const tabActive = useIsActiveTab();
   useEffect(() => {
+    if (!tabActive) return;
     function onKey(e: KeyboardEvent): void {
       if (e.key === "Escape" && !busy) onCancel();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onCancel]);
+  }, [busy, onCancel, tabActive]);
 
   return (
     <div

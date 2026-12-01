@@ -1,9 +1,8 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, GitMerge, Loader2, X } from "lucide-react";
 import { api } from "../lib/api";
 import type { GitCommit, GitCommitDetail, GitCommitFile } from "../lib/types";
 import { commitFileMark } from "./GitChanges";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 const PAGE = 30;
 
@@ -85,7 +84,7 @@ export function HistoryPanel({
     [workspaceId, path],
   );
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     setExpanded(null);
     void load(0);
   }, [load, head]);

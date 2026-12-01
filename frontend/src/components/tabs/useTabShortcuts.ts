@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isModalOpen } from "../../lib/openModal";
 import { getTabsStore, type TabsStore } from "../../lib/tabsStore";
 
 // Installed as an app (PWA), the window takes ⌘T, ⌘W, ⌘⇧T, ⌘1…9 and ⌃Tab
@@ -77,7 +78,7 @@ export function tabShortcut(e: KeyboardEvent, tabCount: number): TabAction | nul
 export function useTabShortcuts(): void {
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
-      if (e.repeat || document.querySelector('[aria-modal="true"]')) return;
+      if (e.repeat || isModalOpen()) return;
       const action = tabShortcut(e, getTabsStore().tabs().length);
       if (!action) return;
       e.preventDefault();

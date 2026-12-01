@@ -1,6 +1,5 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Message } from "./types";
-import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 /** A source range to pre-select when the editor opens (from a selection). */
 export interface ReplyEditSelection {
@@ -43,7 +42,7 @@ export function useReplyEdit({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     setEditingId(null);
     setSelection(null);
     setError(null);

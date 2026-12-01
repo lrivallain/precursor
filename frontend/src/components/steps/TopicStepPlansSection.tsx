@@ -6,7 +6,6 @@ import { openStepPlan } from "../../lib/stepPlans";
 import type { StepPlanItem } from "../../lib/types";
 import { relativeWhen } from "../ChatStatsReminder";
 import { PlanStatusPill } from "./StepUi";
-import { useKeepAliveEffect } from "../../lib/useKeepAliveEffect";
 
 export interface TopicStepPlansControls {
   items: StepPlanItem[];
@@ -27,7 +26,7 @@ export function useTopicStepPlans(topicId: number): StepPlanItem[] {
     }
   }, [topicId]);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     setItems([]);
     void load();
   }, [load]);

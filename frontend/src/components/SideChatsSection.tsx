@@ -6,7 +6,6 @@ import { eventBus } from "../lib/events";
 import { openChatById } from "../lib/sideChats";
 import type { SideChatItem } from "../lib/types";
 import { relativeWhen } from "./ChatStatsReminder";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 export interface SideChatsControls {
   items: SideChatItem[];
@@ -34,7 +33,7 @@ export function useSideChats(topicId: number): SideChatItem[] {
     }
   }, [topicId]);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     setItems([]);
     idsRef.current = new Set();
     void load();

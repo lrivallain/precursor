@@ -7,7 +7,6 @@ import type { Chat } from "../../lib/types";
 import { ChatSessionPanel } from "../ChatSessionPanel";
 import { ArtifactActionContext, type ArtifactAction } from "./ArtifactCard";
 import { BTN_SECONDARY, ErrorBanner } from "./StepUi";
-import { useKeepAliveEffect } from "../../lib/useKeepAliveEffect";
 
 /**
  * A plan chat (a step's discussion, or the consolidation chat): a normal Chat
@@ -29,7 +28,7 @@ export function PlanChat({
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     let cancelled = false;
     setChat(null);
     setError(null);

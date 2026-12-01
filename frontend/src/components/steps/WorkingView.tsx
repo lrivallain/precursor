@@ -9,7 +9,6 @@ import { StaleBadge } from "./StepUi";
 import { ConsolidationPanel } from "./ConsolidationPanel";
 import { StepDetail } from "./StepDetail";
 import { StepTree } from "./StepTree";
-import { useKeepAliveEffect } from "../../lib/useKeepAliveEffect";
 
 function formatTime(iso: string): string {
   const d = new Date(iso);
@@ -27,7 +26,7 @@ function ActivityFeed({ plan, onSelect }: { plan: StepPlan; onSelect: (selection
     wasRunning.current = running;
   }, [running]);
   const listRef = useRef<HTMLOListElement>(null);
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     if (open && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [open, notes.length]);
   if (notes.length === 0 && !running) return null;

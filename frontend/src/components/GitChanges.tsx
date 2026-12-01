@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
 import {
   Columns2,
@@ -23,7 +23,6 @@ import type {
   GitFileStatus,
 } from "../lib/types";
 import type { ConfirmOptions } from "./ConfirmDialog";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 // Monaco's diff editor, in the same lazy chunk family as the file editor.
 const DiffEditor = lazy(() =>
@@ -393,7 +392,7 @@ export function GitDiffPane({
   const head = commit?.sha;
   const key = `${commit?.sha ?? "working"}:${file.path}`;
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     let cancelled = false;
     setError(null);
     setVersions(null);

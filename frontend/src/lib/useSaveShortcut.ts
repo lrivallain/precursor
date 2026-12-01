@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useIsActiveTab } from "./tabContext";
 
 type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
@@ -18,7 +19,10 @@ export function isSaveShortcut(e: KeyLike): boolean {
 export function useSaveShortcut(enabled: boolean, onSave: () => void): void {
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  // A hidden tab stays mounted: its keys belong to the tab on screen.
+  const tabActive = useIsActiveTab();
   useEffect(() => {
+    if (!tabActive) return;
     if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !isSaveShortcut(e)) return;
@@ -27,5 +31,5 @@ export function useSaveShortcut(enabled: boolean, onSave: () => void): void {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled]);
+  }, [enabled, tabActive]);
 }

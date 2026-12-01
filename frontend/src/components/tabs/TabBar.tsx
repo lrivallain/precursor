@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Pin, PinOff, Plus, RotateCcw, X, XCircle } from "lucide-react";
 import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import { sectionColor } from "../../lib/sections";
-import { getTabsStore } from "../../lib/tabsStore";
+import { getTabsStore, type TabsStore } from "../../lib/tabsStore";
 import type { Tab } from "../../lib/tabs";
 import type { TabStatus } from "../../lib/tabStatus";
 import { STATUS_DOT, tabMode, tabTitle } from "./tabLabel";
@@ -30,7 +30,7 @@ export function TabBar() {
     <div
       role="tablist"
       aria-label="Tabs"
-      onKeyDown={(e) => onTablistKey(e, list.map((t) => t.id), activeId, (id) => tabs.activate(id))}
+      onKeyDown={(e) => onTablistKey(e, list.map((t) => t.id), activeId, tabs)}
       className="hidden md:flex items-end gap-0.5 px-2 pt-1 h-9 shrink-0 border-b border-border bg-surface/40 overflow-x-auto"
     >
       {list.map((tab) => (
@@ -92,13 +92,15 @@ const TABLIST_KEYS: Record<string, (at: number, n: number) => number> = {
   End: (_, n) => n - 1,
 };
 
-// Roving focus: ←/→ (wrapping), Home and End move to a tab and show it.
-function onTablistKey(e: KeyboardEvent, ids: string[], activeId: string, activate: (id: string) => void): void {
+// The WAI-ARIA tabs pattern: roving focus with ←/→ (wrapping), Home and End,
+// which also show the tab; Delete closes it.
+function onTablistKey(e: KeyboardEvent, ids: string[], activeId: string, tabs: TabsStore): void {
   const move = TABLIST_KEYS[e.key];
-  if (!move || (e.target as HTMLElement).getAttribute("role") !== "tab") return;
+  if ((!move && e.key !== "Delete") || (e.target as HTMLElement).getAttribute("role") !== "tab") return;
   e.preventDefault();
-  const id = ids[move(ids.indexOf(activeId), ids.length)];
-  activate(id);
+  if (move) tabs.activate(ids[move(ids.indexOf(activeId), ids.length)]);
+  else tabs.close(activeId);
+  const id = tabs.active().id;
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`[role="tab"][data-tab-id="${id}"]`)?.focus());
 }
 

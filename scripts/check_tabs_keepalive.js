@@ -1,15 +1,18 @@
-// Smoke check of the keep-alive tabs (#538) against the seeded demo: state
-// kept across a hide/show round trip inside <Activity>, no refetch of the
-// shared lists on a tab switch. Run it like capture_screenshots.js:
+// Smoke check of the keep-alive tabs (#538) against the seeded demo: hidden
+// tabs stay mounted (CSS hidden + inert), so state survives a switch, the
+// shared lists aren't refetched, and a hidden tab's key handlers stay quiet. Run it like capture_screenshots.js:
 //
 //   ./scripts/demo_server.sh &
 //   NODE_PATH=.demo/node_modules node scripts/check_tabs_keepalive.js
 //
 // Exits non-zero on the first failed check.
 
+const fs = require("fs");
+const path = require("path");
 const { chromium } = require("playwright");
 const { BASE, prepareDemoPage } = require("./demo_browser");
 
+const DEMO_DATA = path.resolve(__dirname, "..", ".demo", "data");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function tab(id, url) {
@@ -94,6 +97,12 @@ async function run() {
   check("chat attachment kept across a switch", await page.getByText("notes.txt").filter({ visible: true }).first().isVisible());
   await show("file");
   check("Monaco keeps its unsaved edit", (await editorText()).includes("unsaved"));
+  // ⌘S from another tab must not save the hidden file's edit.
+  await show("home");
+  await page.keyboard.press("ControlOrMeta+s");
+  await sleep(800);
+  const onDisk = fs.readFileSync(path.join(DEMO_DATA, "workspaces/definitions/workflows/weekly-digest.workflow.yaml"), "utf8");
+  check("a hidden tab's save shortcut stays quiet", !onDisk.includes("#unsaved"));
   await show("agents");
   const taskValue = await page.getByPlaceholder(/Investigate the flaky CI test/).filter({ visible: true }).first().inputValue().catch(() => "");
   check("agent start form keeps its task", taskValue === "A task typed before switching", taskValue);

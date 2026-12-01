@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Emitter } from "../../lib/externalStore";
+import { useIsActiveTab } from "../../lib/tabContext";
 import { markViewedRead } from "../../lib/useReadSync";
 import { workspaceRegistry, type ArchiveHandlers, type WorkspaceHandle } from "../../lib/workspaceRegistry";
 import type { Workspace } from "./useWorkspace";
@@ -45,16 +46,16 @@ export function useWorkspaceHandle(
   };
   const ref = useRef(handle);
   ref.current = handle;
-  // A hidden tab's effects are paused, so only the tab on screen is registered;
-  // activating it covers the commit where the previous one has not left yet.
-  // Shown again, the conversation on screen is read: a reply that finished
-  // while the tab was hidden clears its badge as on a window focus.
+  useEffect(() => workspaceRegistry.register(id, ref), [id]);
+  // Every mounted tab is registered; the one on screen is the active one.
+  // Shown again, its conversation is read: a reply that finished while the tab
+  // was hidden clears its badge, as on a window focus.
+  const active = useIsActiveTab();
   useEffect(() => {
-    const off = workspaceRegistry.register(id, ref);
+    if (!active) return;
     workspaceRegistry.activate(id);
     if (document.visibilityState === "visible") void markViewedRead();
-    return off;
-  }, [id]);
+  }, [active, id]);
 }
 
 // Restores refresh the shared lists; a deletion also drops the selection when

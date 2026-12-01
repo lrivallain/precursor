@@ -39,7 +39,6 @@ import {
   RecurrenceListEditor,
   type RecurrenceValue,
 } from "./RecurrenceEditor";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 type Tab = "settings" | "context";
 
@@ -99,7 +98,7 @@ export function TopicSettingsPanel({
   const [runningNow, setRunningNow] = useState(false);
   const hasSchedule = topic.schedule !== null || schedule !== null;
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     if (topic.schedule === null) return;
     void (async () => {
       try {
@@ -110,7 +109,9 @@ export function TopicSettingsPanel({
         setClearContext(s.clear_context);
         setApprovalTimeout(s.approval_timeout_minutes == null ? "" : String(s.approval_timeout_minutes));
         setScheduleOn(s.enabled);
-      } catch { /* the schedule may have been deleted elsewhere */ }
+      } catch {
+        /* schedule may have been deleted elsewhere */
+      }
     })();
   }, [topic.id]);
 

@@ -1,9 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ComposerAttachments } from "../components/Composer";
 import { api } from "./api";
 import { splitSupportedAttachmentFiles, unsupportedAttachmentMessage } from "./attachments";
 import type { Attachment, Chat } from "./types";
-import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 export interface StartChatDraft {
   /** The chat created to hold the uploads; null until the first attachment. */
@@ -53,7 +52,7 @@ export function useStartChatDraft(roleName: string | null): StartChatDraft {
     return creatingRef.current;
   }
 
-  useKeepAliveEffect(
+  useEffect(
     () => () => {
       if (releasedRef.current) return;
       const orphans = pendingRef.current;

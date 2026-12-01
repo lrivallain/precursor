@@ -8,7 +8,6 @@ import { selectedModelCategoryEntry, modelPresetMenuEntries, providerModelMenuVa
 import { openModelPresetSettings } from "../lib/modelPresetSettingsOpen";
 import { providerSetupIssue } from "../lib/modelPresetHealth";
 import { ComposerSelectMenu, type MenuGroup, type MenuOption } from "./ComposerSelectMenu";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 const EFFORT_LABELS: Record<string, string> = {
   minimal: "Minimal",
@@ -131,7 +130,7 @@ function LlmModelControls({ conversation }: { conversation?: Parameters<typeof C
   const currentProvider = providers.find((entry) => entry.id === providerId);
   const configuredProviders = settings ? providers.filter((provider) => !providerSetupIssue(settings, provider)) : [];
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     setSelection(conversation?.selection ?? null);
   }, [conversation?.selection]);
   useEffect(() => {

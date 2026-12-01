@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { useFlash } from "../../lib/useFlash";
 import type { AgentArtifact, AgentSession } from "../../lib/types";
 import { Markdown } from "../Markdown";
+import { useIsActiveTab } from "../../lib/tabContext";
 
 const ACTION =
   "inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[12px] font-medium text-muted hover:bg-surface hover:text-text";
@@ -57,13 +58,16 @@ export function ArtifactViewer({
   const ref = agent.public_id ?? String(agent.id);
   const permalink = `${window.location.origin}/agents/${encodeURIComponent(ref)}?artifact=${artifact.id}`;
 
+  // A hidden tab stays mounted: its keys belong to the tab on screen.
+  const tabActive = useIsActiveTab();
   useEffect(() => {
+    if (!tabActive) return;
     function onKey(e: KeyboardEvent): void {
       if (e.key === "Escape") onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, tabActive]);
 
   return (
     <div

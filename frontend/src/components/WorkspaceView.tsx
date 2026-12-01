@@ -70,7 +70,6 @@ import type {
   WorkspaceFileNode,
 } from "../lib/types";
 import { OpenInVSCode } from "./OpenInVSCode";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 // Monaco is its own chunk, fetched the first time a file is edited.
 const CodeEditor = lazy(() =>
@@ -291,7 +290,7 @@ export function WorkspaceView({
     }
   }, [area.id, area.kind]);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     setFetchError(null);
     setDiff(null);
     setHistoryPath(null);
@@ -341,11 +340,12 @@ export function WorkspaceView({
   // currently-open file rather than a one-shot flag, so a *new* deep link —
   // e.g. the workspace-file chip on a tool call in a chat — still opens while
   // this view stays mounted.
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     if (!initialPath || files.length === 0 || loadingFile) return;
     if (initialPath === activePath) return;
     const target = resolveLinkedFile(files, initialPath);
     if (target && target !== activePath) void openFile(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files, initialPath]);
 
   async function openFile(path: string, refresh = false): Promise<void> {

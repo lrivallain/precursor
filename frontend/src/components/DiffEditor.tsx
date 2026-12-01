@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { EDITOR_FONT, languageFor, monaco } from "../lib/monaco";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 /**
  * Monaco's diff editor, read-only: `original` (e.g. HEAD) against `modified`
@@ -22,7 +21,7 @@ export function DiffEditor({
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     if (!host.current) return;
     const language = languageFor(path);
     // No URI: private models, so they never meet the file's own editor model.

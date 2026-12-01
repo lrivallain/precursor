@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 /**
  * A title that becomes an inline text field on double-click, commits on Enter
@@ -25,11 +24,11 @@ export function InlineTitle({
   // Guards against committing twice (Enter triggers a blur right after).
   const activeRef = useRef(false);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     setDraft(title);
   }, [title]);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     if (editRequest === 0) return;
     setDraft(title);
     setEditing(true);

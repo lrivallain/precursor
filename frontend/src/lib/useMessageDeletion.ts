@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { TIMING } from "./constants";
 import type { Message } from "./types";
-import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 export interface PendingDelete {
   message: Message;
@@ -48,7 +47,7 @@ export function useMessageDeletion({
 
   // Flush queued deletions on unmount / conversation switch: cancel the grace
   // timer and commit each delete immediately so the next visit is consistent.
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     return () => {
       const queued = pendingDeletesRef.current;
       pendingDeletesRef.current = [];

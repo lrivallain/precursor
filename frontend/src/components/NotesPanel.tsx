@@ -16,7 +16,6 @@ import { api } from "../lib/api";
 import { ATTACHMENT_ACCEPT } from "../lib/attachments";
 import { joinNote, type NoteAppendRequest } from "../lib/notesOpen";
 import type { NoteDraftAttachment } from "../lib/types";
-import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 export type NotesAction =
   | "append"
@@ -91,13 +90,13 @@ export function NotesPanel({
   const [text, setText] = useState(initialText ?? "");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     setText(initialText ?? "");
   }, [initialText]);
 
   const textRef = useRef(text);
   textRef.current = text;
-  useKeepAliveEffect(() => {
+  useEffect(() => {
     if (!appendRequest) return;
     const next = joinNote(textRef.current, appendRequest.text);
     setText(next);

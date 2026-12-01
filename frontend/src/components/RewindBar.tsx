@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowDown, History, X } from "lucide-react";
 import { rewindOffered, type RewindController, type RewindFiles } from "../lib/useRewind";
 import type { TurnTimeline } from "../lib/useTurnTimeline";
+import { useIsActiveTab } from "../lib/tabContext";
 
 interface RewindBarProps {
   timeline: TurnTimeline;
@@ -22,14 +23,17 @@ export function RewindBar({ timeline, rewind, streaming, scrollRef }: RewindBarP
   const { preview, pending } = rewind;
   const { turns, view } = timeline;
 
+  // A hidden tab stays mounted: its keys belong to the tab on screen.
+  const tabActive = useIsActiveTab();
   useEffect(() => {
+    if (!tabActive) return;
     if (!preview) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") rewind.cancel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [preview, rewind]);
+  }, [preview, rewind, tabActive]);
 
   const announce = pending
     ? `${plural(pending.droppedTurns, "turn")} removed. Undo is available for a few seconds.`
