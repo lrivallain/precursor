@@ -18,8 +18,16 @@ export interface RewindEdit {
   prefill: string;
 }
 
+/**
+ * Where the conversation's rewind is: `queued` in its undo window (Undo works),
+ * `committing` once the request is sent (it can no longer be cancelled, and
+ * no new rewind starts until it lands), `idle` otherwise (done or none).
+ */
+export type RewindPhase = "idle" | "queued" | "committing";
+
 export interface RewindState {
-  /** A confirmed cut inside its undo grace window. */
+  phase: RewindPhase;
+  /** The confirmed cut, queued or committing. */
   pending: PendingRewind | null;
   /** Ids hidden by the pending cut. */
   hidden: { fromId: number; throughId: number } | null;
@@ -31,7 +39,7 @@ export interface RewindState {
   committed: { fromId: number; throughId: number; seq: number } | null;
 }
 
-const IDLE: RewindState = Object.freeze({ pending: null, hidden: null, committed: null });
+const IDLE: RewindState = Object.freeze({ phase: "idle", pending: null, hidden: null, committed: null });
 
 interface Entry {
   copies: number;
@@ -76,11 +84,12 @@ export class RewindStore extends VersionedStore {
   /** Hide `cut` in every copy and commit it with `run` once `graceMs` pass. */
   queue(key: string, cut: PendingRewind, run: () => Promise<boolean>, graceMs: number, edit: RewindEdit | null): void {
     const entry = this.entries.get(key);
-    if (!entry || entry.run) return;
+    if (!entry || entry.state.phase !== "idle") return;
     entry.run = run;
     entry.edit = edit;
     entry.timer = setTimeout(() => void this.commit(key), graceMs);
-    this.setState(entry, { ...entry.state, pending: cut, hidden: { fromId: cut.fromId, throughId: cut.throughId } });
+    const hidden = { fromId: cut.fromId, throughId: cut.throughId };
+    this.setState(entry, { ...entry.state, phase: "queued", pending: cut, hidden });
   }
 
   /**
@@ -91,9 +100,11 @@ export class RewindStore extends VersionedStore {
     const entry = this.entries.get(key);
     if (!entry) return Promise.resolve(true);
     const { run, state } = entry;
-    if (!run || !state.pending) return entry.inflight ?? Promise.resolve(true);
+    if (state.phase !== "queued" || !run || !state.pending) return entry.inflight ?? Promise.resolve(true);
     this.clearQueued(entry);
     const cut = state.pending;
+    // Sent: the rows stay hidden, and Undo or a new rewind wait for the result.
+    this.setState(entry, { ...state, phase: "committing" });
     const inflight = (async () => {
       let ok = false;
       try {
@@ -104,7 +115,7 @@ export class RewindStore extends VersionedStore {
         const committed = ok
           ? { fromId: cut.fromId, throughId: cut.throughId, seq: (entry.state.committed?.seq ?? 0) + 1 }
           : entry.state.committed;
-        this.setState(entry, { pending: null, hidden: null, committed });
+        this.setState(entry, { phase: "idle", pending: null, hidden: null, committed });
       }
       return ok;
     })();
@@ -112,13 +123,16 @@ export class RewindStore extends VersionedStore {
     return inflight;
   }
 
-  /** Drop the pending cut; returns the edit it made, to give the draft back. */
+  /**
+   * Drop the queued cut; returns the edit it made, to give the draft back.
+   * Once the cut is committing its deletion can't be called back: no-op.
+   */
   undo(key: string): RewindEdit | null {
     const entry = this.entries.get(key);
-    if (!entry?.state.pending) return null;
+    if (entry?.state.phase !== "queued") return null;
     const edit = entry.edit;
     this.clearQueued(entry);
-    this.setState(entry, { ...entry.state, pending: null, hidden: null });
+    this.setState(entry, { ...entry.state, phase: "idle", pending: null, hidden: null });
     return edit;
   }
 

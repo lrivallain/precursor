@@ -89,4 +89,36 @@ describe("RewindStore", () => {
     store.queue("chat:1", { ...cut, fromId: 2 }, () => Promise.resolve(true), 5000, null);
     expect(store.state("chat:1").pending?.fromId).toBe(10);
   });
+
+  it("ignores Undo once the cut is committing, and keeps it hidden until it lands", async () => {
+    const store = new RewindStore();
+    store.retain("chat:1");
+    let finish!: (ok: boolean) => void;
+    store.queue("chat:1", cut, () => new Promise<boolean>((r) => (finish = r)), 5000, { before: "", prefill: "p" });
+    const flushing = store.commit("chat:1"); // a delayed commit, e.g. a slow server
+    expect(store.state("chat:1").phase).toBe("committing");
+    expect(store.undo("chat:1")).toBeNull();
+    expect(store.state("chat:1").hidden).toEqual({ fromId: 10, throughId: 14 });
+    finish(true);
+    expect(await flushing).toBe(true);
+    expect(store.state("chat:1").phase).toBe("idle");
+    expect(store.state("chat:1").committed?.seq).toBe(1);
+  });
+
+  it("refuses a new rewind while one is committing, so it isn't cleared when the first lands", async () => {
+    const store = new RewindStore();
+    store.retain("chat:1");
+    let finish!: (ok: boolean) => void;
+    store.queue("chat:1", cut, () => new Promise<boolean>((r) => (finish = r)), 5000, null);
+    const flushing = store.commit("chat:1");
+    const second = vi.fn(() => Promise.resolve(true));
+    store.queue("chat:1", { ...cut, fromId: 2 }, second, 5000, null);
+    expect(store.state("chat:1").pending?.fromId).toBe(10);
+    finish(true);
+    await flushing;
+    // Done: a new rewind can start now.
+    store.queue("chat:1", { ...cut, fromId: 2 }, second, 5000, null);
+    expect(store.state("chat:1").phase).toBe("queued");
+    expect(store.state("chat:1").pending?.fromId).toBe(2);
+  });
 });

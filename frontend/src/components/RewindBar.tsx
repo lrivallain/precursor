@@ -45,7 +45,7 @@ export function RewindBar({ timeline, rewind, streaming, scrollRef }: RewindBarP
 
   let body: React.ReactNode = null;
   if (pending) {
-    body = <PendingRow pending={pending} onUndo={rewind.undo} />;
+    body = <PendingRow pending={pending} onUndo={rewind.undo} committing={Boolean(rewind.busy)} />;
   } else if (preview) {
     const n = preview.index + 1;
     body = (
@@ -214,9 +214,12 @@ function FilesRow({ files, disabled }: { files: RewindFiles; disabled: boolean }
 function PendingRow({
   pending,
   onUndo,
+  committing,
 }: {
   pending: NonNullable<RewindController["pending"]>;
   onUndo: () => void;
+  /** The cut is being applied: too late to undo. */
+  committing: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -233,7 +236,8 @@ function PendingRow({
       <button
         type="button"
         onClick={onUndo}
-        className="shrink-0 text-accent hover:underline"
+        disabled={committing}
+        className="shrink-0 text-accent hover:underline disabled:opacity-40 disabled:no-underline"
         aria-label={`Undo rewind: restore ${plural(pending.droppedTurns, "turn")}`}
       >
         Undo

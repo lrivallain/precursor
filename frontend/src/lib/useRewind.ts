@@ -123,7 +123,7 @@ export function useRewind({
   onError,
 }: UseRewindOptions): RewindController {
   const [preview, setPreview] = useState<RewindPreview | null>(null);
-  const { pending, hidden, committed } = useRewindState(key);
+  const { phase, pending, hidden, committed } = useRewindState(key);
   const rewindRef = useRef(rewind);
   rewindRef.current = rewind;
   // The commit may run after this copy unmounts: read its callbacks late.
@@ -171,14 +171,14 @@ export function useRewind({
   }
 
   function start(turns: readonly TurnIndexItem[], index: number, mode: RewindMode): void {
-    if (streaming || rewindStore.state(key).pending) return;
+    if (streaming || rewindStore.state(key).phase !== "idle") return;
     const cut = rewindCut(turns, index, mode);
     if (!cut) return;
     setPreview({ index, mode, ...cut });
   }
 
   function confirm(): void {
-    if (!preview || streaming || rewindStore.state(key).pending) return;
+    if (!preview || streaming || rewindStore.state(key).phase !== "idle") return;
     setPreview(null);
     let edit = null;
     if (preview.mode === "edit") {
@@ -212,5 +212,6 @@ export function useRewind({
     confirm,
     undo,
     flush: () => rewindStore.commit(key),
+    busy: phase === "committing",
   };
 }

@@ -131,6 +131,17 @@ export class ComposerDraftStore extends VersionedStore {
   }
 
   /**
+   * Clear what a send consumed, in every copy: the text, and the attachments
+   * when they go with it (returned). The sender writes here directly rather
+   * than through its own leased setter, which ended if its pane closed while
+   * the send waited and another copy stays open.
+   */
+  takeSent(key: string, { attachments }: { attachments: boolean }): Attachment[] {
+    this.setText(key, "");
+    return attachments ? this.takeAttachments(key) : [];
+  }
+
+  /**
    * Count an upload in progress until the returned `settle` runs. Settling is
    * tied to the entry it started in: after a remount on the same key it
    * leaves the new copy's uploads alone.

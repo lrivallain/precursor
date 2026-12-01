@@ -13,8 +13,6 @@ export interface UsePendingAttachmentsOptions {
 
 export interface PendingAttachments {
   pendingAttachments: Attachment[];
-  /** Hand the attachments to a send; clears them in every copy. */
-  takePendingAttachments: () => Attachment[];
   uploadingCount: number;
   attachmentError: string | null;
   uploadFiles: (files: Iterable<File>) => Promise<void>;
@@ -45,7 +43,6 @@ export function usePendingAttachments({
 
   return {
     pendingAttachments: draft.attachments,
-    takePendingAttachments: () => composerDraftStore.takeAttachments(draftKey),
     uploadingCount: draft.uploading,
     attachmentError: draft.error,
     uploadFiles: (files) =>

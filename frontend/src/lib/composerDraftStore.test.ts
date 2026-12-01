@@ -121,6 +121,9 @@ describe("ComposerDraftStore", () => {
     expect(store.draft("chat:1").uploading).toBe(0);
   });
 
+});
+
+describe("ComposerDraftStore sends and late writes", () => {
   it("aborts a send whose draft was closed and reopened during the flush", async () => {
     const store = new ComposerDraftStore();
     const release = store.retain("chat:1");
@@ -156,6 +159,36 @@ describe("ComposerDraftStore", () => {
     leftLease.live = false; // the left pane closes with a refine in flight
     left("refined text from the closed pane");
     expect(store.draft("chat:1").text).toBe("kept by the right pane");
+  });
+
+  it("clears a send in the surviving copy when the sending pane closed during the flush", async () => {
+    const store = new ComposerDraftStore();
+    const releaseSender = store.retain("chat:1");
+    store.retain("chat:1"); // the other pane stays open
+    const senderLease = { live: true };
+    leasedTextSetter(store, "chat:1", senderLease)("the prompt");
+    store.addAttachment("chat:1", att(31));
+    let finish!: (ok: boolean) => void;
+    const sending = store.sameDraftAfter("chat:1", () => new Promise<boolean>((r) => (finish = r)));
+    senderLease.live = false; // the sending pane closes mid-flush
+    releaseSender();
+    finish(true);
+    expect(await sending).toBe(true); // same draft: the send goes on
+    leasedTextSetter(store, "chat:1", senderLease)(""); // its own setter can't clear any more
+    expect(store.draft("chat:1").text).toBe("the prompt");
+    expect(store.takeSent("chat:1", { attachments: true }).map((a) => a.id)).toEqual([31]);
+    expect(store.draft("chat:1").text).toBe("");
+    expect(store.draft("chat:1").attachments).toEqual([]);
+  });
+
+  it("keeps the attachments when a handled command is sent", () => {
+    const store = new ComposerDraftStore();
+    store.retain("chat:1");
+    store.setText("chat:1", "/notes");
+    store.addAttachment("chat:1", att(32));
+    expect(store.takeSent("chat:1", { attachments: false })).toEqual([]);
+    expect(store.draft("chat:1").text).toBe("");
+    expect(store.draft("chat:1").attachments.map((a) => a.id)).toEqual([32]);
   });
 });
 

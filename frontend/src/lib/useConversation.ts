@@ -187,7 +187,6 @@ export function useConversation({
   const { persisted, setPersisted, loadingOlder } = win;
   const {
     pendingAttachments,
-    takePendingAttachments,
     uploadingCount,
     attachmentError,
     uploadFiles,
@@ -488,7 +487,7 @@ export function useConversation({
       steerDraft();
       return;
     }
-    const { draft, setDraft, speech, parseCommand } = composer;
+    const { draft, speech, parseCommand } = composer;
     const content = draft.trim();
     const hasAttachments = pendingAttachments.length > 0;
     if (!content && !hasAttachments) return;
@@ -500,16 +499,17 @@ export function useConversation({
     if (speech.listening) speech.stop();
 
     const cmd = content ? parseCommand(content) : null;
+    // Clear through the store, not this pane's setter: if this pane closed
+    // during the flush while another copy stays, its lease has ended.
     if (cmd && handledCommands.has(cmd.name)) {
-      setDraft("");
+      composerDraftStore.takeSent(streamKey, { attachments: false });
       echoCommand(content);
       if (!(await runSharedCommand(cmd.name, cmd.argument))) {
         await onCommand(cmd.name, cmd.argument);
       }
       return;
     }
-    setDraft("");
-    const atts = takePendingAttachments();
+    const atts = composerDraftStore.takeSent(streamKey, { attachments: true });
     // The transcript keeps what was typed; the LLM receives the skill-expanded
     // prompt for this turn only.
     const resolved = resolveSkillPrompt(content, parseCommand);
