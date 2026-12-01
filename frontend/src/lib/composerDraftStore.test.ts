@@ -82,7 +82,7 @@ describe("ComposerDraftStore", () => {
     const store = new ComposerDraftStore();
     store.retain("chat:1")();
     expect(store.addAttachment("chat:1", att(9))).toBe(false);
-    store.startUpload("chat:1")();
+    store.startUpload("chat:1").settle();
     store.setError("chat:1", "late");
     store.setText("chat:1", "a late dictation chunk");
     expect(store.draft("chat:1")).toBe(EMPTY_DRAFT);
@@ -98,8 +98,8 @@ describe("ComposerDraftStore", () => {
   it("counts uploads in progress for every copy, each settled once", () => {
     const store = new ComposerDraftStore();
     store.retain("chat:1");
-    const a = store.startUpload("chat:1");
-    const b = store.startUpload("chat:1");
+    const a = store.startUpload("chat:1").settle;
+    const b = store.startUpload("chat:1").settle;
     expect(store.draft("chat:1").uploading).toBe(2);
     a();
     a();
@@ -111,10 +111,10 @@ describe("ComposerDraftStore", () => {
   it("keeps a remounted copy's uploads when the old copy's settle", () => {
     const store = new ComposerDraftStore();
     const release = store.retain("chat:1");
-    const oldUpload = store.startUpload("chat:1");
+    const oldUpload = store.startUpload("chat:1").settle;
     release();
     store.retain("chat:1");
-    const newUpload = store.startUpload("chat:1");
+    const newUpload = store.startUpload("chat:1").settle;
     oldUpload();
     expect(store.draft("chat:1").uploading).toBe(1);
     newUpload();

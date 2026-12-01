@@ -12,7 +12,8 @@ export interface DraftUploadDeps {
 /**
  * Upload files into the shared draft of `key`: every copy sees the uploads in
  * progress, then the attachments. An upload that lands after the last copy
- * left is deleted, since nothing can send it.
+ * left (even if the conversation was opened again since) is deleted, since
+ * nothing can send it.
  */
 export async function uploadDraftFiles(
   store: ComposerDraftStore,
@@ -24,15 +25,18 @@ export async function uploadDraftFiles(
   if (unsupported.length > 0) store.setError(key, unsupportedAttachmentMessage(unsupported));
   if (supported.length === 0) return;
   if (unsupported.length === 0) store.setError(key, null);
-  const settles = supported.map(() => store.startUpload(key));
+  // Each upload is bound to the draft it started in: if the last copy closes
+  // and the conversation reopens meanwhile, its result is deleted, not added
+  // to the fresh draft, and its count and errors leave that draft alone.
+  const uploads = supported.map(() => store.startUpload(key));
   for (const [i, file] of supported.entries()) {
     try {
       const att = await upload(file);
-      if (!store.addAttachment(key, att)) void remove(att.id).catch(() => {});
+      if (!uploads[i].add(att)) void remove(att.id).catch(() => {});
     } catch (err) {
-      store.setError(key, (err as Error).message || "Upload failed");
+      uploads[i].fail((err as Error).message || "Upload failed");
     } finally {
-      settles[i]();
+      uploads[i].settle();
     }
   }
 }

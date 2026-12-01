@@ -28,6 +28,17 @@ interface Entry {
   copies: number;
   /** Uploads in progress, by id: a copy remounted on the key starts afresh. */
   uploads: Set<symbol>;
+  /** Bumped each time the key is opened afresh, so late results find their own draft. */
+  generation: number;
+}
+
+/** One upload in progress, bound to the draft generation it started in. */
+export interface DraftUpload {
+  /** Add the uploaded attachment; false when its draft is gone (delete it). */
+  add: (attachment: Attachment) => boolean;
+  fail: (error: string) => void;
+  /** Stop counting it as in progress (once). */
+  settle: () => void;
 }
 
 /**
@@ -40,6 +51,7 @@ interface Entry {
  */
 export class ComposerDraftStore extends VersionedStore {
   private readonly entries = new Map<string, Entry>();
+  private generations = 0;
 
   /** The draft of `key` (a stable reference until it changes). */
   draft(key: string): ComposerDraft {
@@ -57,7 +69,10 @@ export class ComposerDraftStore extends VersionedStore {
   retain(key: string): () => Attachment[] {
     const entry = this.entries.get(key);
     if (entry) entry.copies++;
-    else this.entries.set(key, { draft: EMPTY_DRAFT, copies: 1, uploads: new Set() });
+    else {
+      const generation = ++this.generations;
+      this.entries.set(key, { draft: EMPTY_DRAFT, copies: 1, uploads: new Set(), generation });
+    }
     let released = false;
     return () => {
       if (released) return [];
@@ -108,14 +123,21 @@ export class ComposerDraftStore extends VersionedStore {
    * tied to the entry it started in: after a remount on the same key it
    * leaves the new copy's uploads alone.
    */
-  startUpload(key: string): () => void {
+  startUpload(key: string): DraftUpload {
     const entry = this.entries.get(key);
-    if (!entry) return () => {};
+    const live = () => entry != null && this.entries.get(key)?.generation === entry.generation;
+    if (!entry) return { add: () => false, fail: () => {}, settle: () => {} };
     const id = Symbol("upload");
     entry.uploads.add(id);
     this.syncUploads(key, entry);
-    return () => {
-      if (entry.uploads.delete(id) && this.entries.get(key) === entry) this.syncUploads(key, entry);
+    return {
+      add: (attachment) => live() && this.addAttachment(key, attachment),
+      fail: (error) => {
+        if (live()) this.setError(key, error);
+      },
+      settle: () => {
+        if (entry.uploads.delete(id) && live()) this.syncUploads(key, entry);
+      },
     };
   }
 
