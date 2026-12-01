@@ -23,6 +23,21 @@ The single-key shortcuts (**/**, **C**, **N**, **?**) only fire when you aren't 
 a field and no dialog is open, so they never swallow a keystroke you meant to
 type.
 
+## Tabs
+
+| Installed app | In a browser, on a Mac | Action |
+| --- | --- | --- |
+| **⌘T** | **⌥T** | New tab on the home launcher |
+| **⌘W** | **⌥W** | Close the tab |
+| **⌘⇧T** | **⌥⇧T** | Reopen the last closed tab |
+| **⌘1…9** | **⌥1…9** | Go to a tab (**9**: the last one) |
+| **⌃Tab** / **⌃⇧Tab** | **⌥]** / **⌥[** | Next / previous tab |
+| **⌘-click**, middle click | same | Open a link in a background tab |
+
+The ⌘ keys (Ctrl on Windows and Linux) reach Precursor only when it is
+installed as an app; in a browser they stay the browser's. The ⌥ keys work on
+a Mac, outside text fields. See [Tabs](/features/tabs).
+
 ## Composer
 
 | Keys | Action |
@@ -55,5 +70,7 @@ Appearance**.
 | **Enter** / **Space** | Pick an action |
 | **Esc** | Close the menu |
 
-None of Precursor's shortcuts override the browser's (**⌘/Ctrl** + **N**,
-**T**, **W**, **L**, **R**, **F**, **D**, digits).
+In a browser tab, none of Precursor's shortcuts override the browser's
+(**⌘/Ctrl** + **N**, **T**, **W**, **L**, **R**, **F**, **D**, digits, **⌃Tab**).
+Installed as an app, the tab keys above take **⌘T**, **⌘W**, **⌘⇧T**,
+**⌘1…9** and **⌃Tab**.

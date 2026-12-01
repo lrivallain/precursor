@@ -361,6 +361,7 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
         // non-fatal
       }
     });
+    const showsTopic = (id: number | null | undefined) => id != null && activeTopicRef.current?.id === id;
     eventBus.start();
     const off = eventBus.subscribe((event) => {
       if (event.type === "topic.changed") {
@@ -377,8 +378,9 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
         }
       } else if (event.type === "message.changed") {
         if (event.chat_id != null) return;
-        if (event.topic_id != null && isViewing("topic", event.topic_id)) {
-          // Re-mount ChatPanel so it re-fetches messages from scratch.
+        // Shown in this workspace, on screen or in a hidden tab: re-mount
+        // ChatPanel so it re-fetches messages from scratch.
+        if (showsTopic(event.topic_id)) {
           setChatReloadKey((k) => k + 1);
         }
       } else if (event.type === "stream.started") {

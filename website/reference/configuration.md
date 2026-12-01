@@ -123,6 +123,14 @@ The [OpenAI-compatible endpoint](/features/openai-endpoint) (`openai_proxy_enabl
 off by default, and its API key) is set in **Settings → Model**; its URL
 follows `PRECURSOR_HOST` / `PRECURSOR_PORT`.
 
+## Tabs
+
+Set in **Settings → Appearance**:
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `tabs_max_mounted` | `6` | How many [tabs](/features/tabs#what-a-tab-keeps) stay loaded (1–30). Older ones are unloaded to their link and reload when shown; pinned tabs never are. |
+
 ## Backup
 
 Enabled, targeted and retained from **Settings → Backup**. Each run writes `db/`

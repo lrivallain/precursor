@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { isModalOpen } from "./openModal";
+import { useIsActiveTab } from "./tabContext";
 
 // Shell state the window-level shortcuts drive. Both setters are React state
 // setters, so they're stable: the listener registers once, in the app shell.
@@ -67,14 +69,15 @@ export function useDrawerEscape(
   mobileNavOpen: boolean,
   setMobileNavOpen: Dispatch<SetStateAction<boolean>>,
 ): void {
+  const tabActive = useIsActiveTab();
   useEffect(() => {
-    if (!mobileNavOpen) return;
+    if (!mobileNavOpen || !tabActive) return;
     function onKeyDown(e: KeyboardEvent): void {
       if (e.key === "Escape") setMobileNavOpen(false);
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileNavOpen]);
+  }, [mobileNavOpen, tabActive]);
 }
 
 export function useGlobalShortcuts(deps: GlobalShortcutsDeps): void {
@@ -96,7 +99,7 @@ export function useGlobalShortcuts(deps: GlobalShortcutsDeps): void {
     function onKey(e: KeyboardEvent): void {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (document.querySelector(OTHER_MODAL)) return;
+        if (isModalOpen(OTHER_MODAL)) return;
         setPaletteOpen(false);
         askRef.current(selectedText());
         return;
@@ -109,7 +112,7 @@ export function useGlobalShortcuts(deps: GlobalShortcutsDeps): void {
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (isTypingTarget(e)) return;
         // Any open modal (including the palette itself) keeps the key.
-        if (document.querySelector('[aria-modal="true"]')) return;
+        if (isModalOpen()) return;
         e.preventDefault();
         setPaletteOpen(true);
         return;
@@ -119,7 +122,7 @@ export function useGlobalShortcuts(deps: GlobalShortcutsDeps): void {
       const isComposer = e.key === "c" && !e.shiftKey;
       const isNew = e.key === "n" && !e.shiftKey;
       if (!isHelp && !isComposer && !isNew) return;
-      if (isTypingTarget(e) || document.querySelector('[aria-modal="true"]')) return;
+      if (isTypingTarget(e) || isModalOpen()) return;
       if (isHelp) {
         e.preventDefault();
         setShortcutsOpen(true);

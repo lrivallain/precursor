@@ -33,6 +33,8 @@ frontend/src/
   lib/               API client, stores, hooks, pure helpers
     generated/       apiTypes.ts, generated from the backend (never edit)
   components/        React components; a feature with several files gets a folder
+    tabs/            the window's tabs: TabHost (one TabWorkspace per mounted tab, hidden ones `hidden` + `inert`), TabBar,
+                     TabSheet (phones), tab shortcuts
     shell/           AppShell (app-wide: settings and archive panels, command palette, global
                      shortcuts, read sync, desktop notifications, app-level window events) and TabWorkspace (one view:
                      section, selection, controllers, sidebar, main pane, document title)
@@ -106,6 +108,8 @@ Conventions that keep this reusable:
 | Fire an app-level open event from any component | `openTopic`, `openChat` (`sideChats.ts`), `openStepPlan` (`stepPlans.ts`), `openWorkspaceFile` (`workspaceLink.ts`), `precursor:open-agent`, `precursor:message-jump`; `useWorkspaceEvents` routes them to the active workspace; a discussion retries its jump through `MessageJumpContext` | `lib/useWorkspaceEvents.ts`, `lib/messageJump.ts` |
 | A desktop notification (a reply, an approval, a fired reminder, a workflow outcome) | `useAppNotifications` (called once by `AppShell`): a bus subscription and the list stores' `onLoaded` hooks, reading the setting when it fires; never from a controller, which every mounted view runs | `lib/appNotifications.ts`, `lib/notifications.ts` |
 | Agent timeline rows, exchanges and folds | `buildRows`, `buildCockpitTimeline` | `lib/agentWorkflow.ts`, `lib/agentCockpitTimeline.ts` |
+| The window's tabs: open, activate, close, reopen; each tab's route source; status dots; mounted tabs | `getTabsStore()` (`open`, `activate`, `source(id)`, `activeSource`, `findTarget`, `report`) over the pure helpers in `lib/tabs.ts` (dedupe by `targetKey`, LRU `mountedIds`); `useTabs()`, `tabStatus` | `lib/tabsStore.ts`, `lib/tabs.ts`, `lib/tabStatus.ts`, `components/tabs/` |
+| Know whether this view's tab is the one on screen (gate window/document key and pointer handlers, pause polling) | `useIsActiveTab()`; the tab's id: `useTabId()`; is a dialog on screen: `isModalOpen()` | `lib/tabContext.ts`, `lib/openModal.ts` |
 | Live speech capture that outlives its view (one at a time), its state and stop action | `liveCaptureStore` / `useLiveCapture()`; the Live view's handle is `useConversationTranscriber` | `lib/liveCaptureStore.ts`, `lib/liveCaptureSession.ts` |
 | The M365 agenda (WorkIQ) and its Past / Current & upcoming list; hide M365 surfaces when WorkIQ is off | `useAgenda()`, `MeetingAgendaList`, `useM365Enabled()` | `lib/useAgenda.ts`, `components/MeetingAgendaList.tsx`, `lib/settingsStore.ts` |
 | Show a conversation canvas, or render a workspace file's preview | `CanvasBlock` (```canvas fence), `parseCanvasRef`, `WorkspaceFilePreview`, `workspaceFileTypes` | `components/CanvasBlock.tsx`, `lib/canvas.ts`, `components/WorkspaceFilePreview.tsx` |
@@ -118,8 +122,15 @@ Conventions that keep this reusable:
 - A list more than one view reads lives in a store, not in a controller's
   `useState`. The bus drops this window's own events, so a change made here
   updates the store directly (`load()` or `patch()`) for every reader to see.
-- Several workspaces may be mounted at once (tabs, #533), each in its own
-  `RouteSourceProvider`. Anything that must exist once per window (a modal,
+- Several workspaces may be mounted at once (tabs, #538), each in its own
+  `RouteSourceProvider` on its tab's source (`tabsStore.source(id)`). A
+  hidden tab stays fully mounted, effects and streams included; it is only
+  hidden (`hidden` + `inert`). So a window or document key/pointer handler in
+  a workspace checks `useIsActiveTab()`, the window title comes from the
+  active tab only, and a lookup by id or selector in the document stays inside
+  its own tab or skips hidden elements (`isModalOpen`). `tabs_max_mounted`
+  bounds how many stay mounted. `scripts/check_tabs_keepalive.js` checks a
+  switch on the demo. Anything that must exist once per window (a modal,
   a window listener, a notification) lives in `AppShell`; a workspace reaches it through `useShell()`, and the shell
   reaches the active workspace through `workspaceRegistry`, never a raw
   `window` listener in a controller.

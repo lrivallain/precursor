@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { Z_INDEX } from "../lib/constants";
+import { useIsActiveTab } from "../lib/tabContext";
 
 export interface ModalProps {
   /** Dismiss handler, invoked on backdrop click and Escape (when enabled). */
@@ -45,7 +46,10 @@ export function Modal({
   labelledBy,
   describedBy,
 }: ModalProps) {
+  // A hidden tab stays mounted: its keys belong to the tab on screen.
+  const tabActive = useIsActiveTab();
   useEffect(() => {
+    if (!tabActive) return;
     if (!closeOnEscape) return;
     function onKeyDown(e: KeyboardEvent): void {
       if (e.key === "Escape") {
@@ -55,7 +59,7 @@ export function Modal({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeOnEscape, onClose]);
+  }, [closeOnEscape, onClose, tabActive]);
 
   return (
     <div

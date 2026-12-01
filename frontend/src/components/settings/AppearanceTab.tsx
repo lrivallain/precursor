@@ -1,4 +1,5 @@
 import { FONT_OPTIONS } from "../../lib/font";
+import { NumberInput } from "./NumberInput";
 import { FONT_PREVIEW_STACKS } from "./panelConfig";
 import type { AppearanceSettings } from "./useAppearanceSettings";
 
@@ -10,6 +11,8 @@ export function AppearanceTab({ s }: { s: AppearanceSettings }) {
     setFontState,
     showQuickActions,
     setShowQuickActions,
+    tabsMaxMounted,
+    setTabsMaxMounted,
   } = s;
   return (
     <>
@@ -83,6 +86,17 @@ export function AppearanceTab({ s }: { s: AppearanceSettings }) {
             </span>
           </span>
         </label>
+      </section>
+      <section>
+        <h3 className="text-sm font-medium mb-2">Tabs kept open</h3>
+        <p className="text-[11px] text-muted mb-2">
+          How many tabs keep their drafts, scroll and panes in memory. Older
+          tabs reload from their link when you go back to them; pinned tabs
+          always stay open.
+        </p>
+        <div className="w-24">
+          <NumberInput value={tabsMaxMounted} min={1} max={30} onCommit={setTabsMaxMounted} />
+        </div>
       </section>
     </>
   );

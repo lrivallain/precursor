@@ -11,6 +11,7 @@ import { TopicsHeader, TopicsHomeSurface, TopicsMain } from "../TopicsSectionPar
 import { WorkflowsHeader, WorkflowsMain } from "../WorkflowsSectionParts";
 import { WorkspacesHeader, WorkspacesMain } from "../WorkspacesSectionParts";
 import { SearchHighlightProvider } from "../../lib/searchHighlight";
+import { TabSheetButton } from "../tabs/TabSheet";
 import type { NavStyle } from "../../lib/useSidebarNavStyle";
 import type { Workspace } from "./useWorkspace";
 import type { WorkspaceActions } from "./workspaceActions";
@@ -40,6 +41,7 @@ export function WorkspacePane({ w, actions, navStyle }: Props & { navStyle: NavS
           </button>
         )}
         <WorkspaceHeaderTitle w={w} actions={actions} />
+        {w.narrow && <TabSheetButton />}
       </header>
 
       {!atHome && sidebarMode === "agents" && <AgentRunErrorBanner controller={w.agents} />}

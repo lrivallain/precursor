@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { useIsActiveTab } from "./tabContext";
 
 export interface DocumentTitleDeps {
   /** What is on screen — see `pageTitle` in lib/pageTitle.ts. */
@@ -7,6 +8,8 @@ export interface DocumentTitleDeps {
   chatsUnread: number;
   agentsUnread: number;
   agentsWaiting: number;
+  /** Tabs waiting on the user (an approval, a blocked agent), counted with several tabs. */
+  tabsWaiting?: number;
 }
 
 // A type alias, not an interface: the section switchers take it as a
@@ -25,19 +28,22 @@ export type UnreadByMode = {
 // title the page has while it is current, so retitling ahead of a pushState in
 // the same commit would label the entry being left with the new page's name.
 export function useDocumentTitle(deps: DocumentTitleDeps): UnreadByMode {
-  const { page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting } = deps;
+  const { page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting, tabsWaiting = 0 } = deps;
 
   const unreadByMode = useMemo(
     () => ({ topics: topicsUnread, chats: chatsUnread, agents: agentsUnread }),
     [topicsUnread, chatsUnread, agentsUnread],
   );
   // The unread count shows regardless of the notification permission/setting.
+  // Only the tab on screen titles the window.
+  const tabActive = useIsActiveTab();
   useEffect(() => {
+    if (!tabActive) return;
     const n = topicsUnread + chatsUnread + agentsUnread;
-    const bell = agentsWaiting > 0 ? "🔔 " : "";
+    const bell = tabsWaiting > 0 ? `🔔${tabsWaiting} ` : agentsWaiting > 0 ? "🔔 " : "";
     const count = n > 0 ? `(${n}) ` : "";
     document.title = `${bell}${count}${page}`;
-  }, [page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting]);
+  }, [page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting, tabsWaiting, tabActive]);
 
   return unreadByMode;
 }

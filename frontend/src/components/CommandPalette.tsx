@@ -51,7 +51,7 @@ import {
  * sectionColor) and is undefined for the Home target, which has its own
  * neutral accent.
  */
-interface PaletteItem {
+export interface PaletteItem {
   id: string;
   label: string;
   hint: string;
@@ -73,10 +73,7 @@ interface Props {
   onOpenShortcuts?: () => void;
   /** Open a specific content hit (topic/chat/agent/live session). */
   onOpenResult: (result: SearchResult, query: string) => void;
-  /**
-   * Live agent sessions, so the palette can float agents that need the human
-   * (urgency-first) as quick-jump rows above the section switcher (idea 6).
-   */
+  /** Live agent sessions: those needing the human float to the top, urgency-first. */
   agents?: AgentSession[];
   /** Jump straight to a specific agent session. */
   onOpenAgent?: (id: number) => void;
@@ -85,6 +82,8 @@ interface Props {
   onNewStepPlan?: () => void;
   /** Plugin-contributed sections, listed after core's own. */
   pluginSections?: SectionPlugin[];
+  /** "Go to tab" rows for the window's other tabs, after the urgent agents. */
+  tabItems: PaletteItem[];
   /**
    * Seed the input with the ongoing search term (from `?q=`) so reopening the
    * palette after picking a hit continues the same search instead of starting
@@ -179,7 +178,6 @@ function highlight(text: string, query: string, cls: string): ReactNode {
   return out;
 }
 
-
 /**
  * Keyboard-first launcher **and** content search. Opened with ⌘K / Ctrl+K, or
  * with a bare `/` when focus isn't in a text field.
@@ -203,6 +201,7 @@ export function CommandPalette({
   liveEnabled = true,
   onNewStepPlan,
   pluginSections = [],
+  tabItems,
   initialQuery = "",
 }: Props) {
   const [query, setQuery] = useState(initialQuery);
@@ -250,7 +249,7 @@ export function CommandPalette({
         }))
       : [];
     const all: PaletteItem[] = [
-      ...attention,
+      ...attention, ...tabItems,
       {
         id: "home",
         label: "Home",
@@ -391,7 +390,7 @@ export function CommandPalette({
         : []),
     ];
     return all;
-  }, [liveEnabled, pluginSections, onNewStepPlan, onNavigate, onGoHome, onClose, onOpenShortcuts, agents, onOpenAgent]);
+  }, [liveEnabled, pluginSections, onNewStepPlan, onNavigate, onGoHome, onClose, onOpenShortcuts, agents, onOpenAgent, tabItems]);
 
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase();

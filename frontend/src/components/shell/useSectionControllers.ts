@@ -3,6 +3,7 @@ import { pageTitle } from "../../lib/pageTitle";
 import { useAgentsController } from "../../lib/useAgentsController";
 import { useChatsController } from "../../lib/useChatsController";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
+import { useTabsWaiting } from "../tabs/useTabStatuses";
 import { useLiveSessionsController, useLiveSessionsLateEffects } from "../../lib/useLiveSessionsController";
 import { usePluginSections } from "../../lib/usePluginSections";
 import { useRemindersController } from "../../lib/useRemindersController";
@@ -107,28 +108,31 @@ export function useSectionControllers(frame: WorkspaceFrame, isViewing: IsViewin
   });
 
   // After every hook that navigates from an effect (see useDocumentTitle).
+  const page = pageTitle({
+    atHome,
+    mode: sidebarMode,
+    topics,
+    chats,
+    live,
+    agents,
+    workflows,
+    steps,
+    workspaces: ws,
+    pluginItem: plugins.pageTitle,
+  });
+  const tabsWaiting = useTabsWaiting();
   const unreadByMode = useDocumentTitle({
-    page: pageTitle({
-      atHome,
-      mode: sidebarMode,
-      topics,
-      chats,
-      live,
-      agents,
-      workflows,
-      steps,
-      workspaces: ws,
-      pluginItem: plugins.pageTitle,
-    }),
+    page,
     topicsUnread: topics.topicsUnread,
     chatsUnread: chats.chatsUnread,
     agentsUnread: agents.agentsUnread,
     agentsWaiting: agents.agentsWaiting,
+    tabsWaiting,
   });
 
   const ctls = { live, ws, agents, steps, workflows, chats, topics, highlight, plugins, reminders };
-  selfRef.current = { ...frame, ...ctls, unreadByMode, liveEnabled, agentsEnabled } as Workspace;
-  return { ...ctls, unreadByMode, liveEnabled, agentsEnabled };
+  selfRef.current = { ...frame, ...ctls, unreadByMode, liveEnabled, agentsEnabled, pageTitle: page } as Workspace;
+  return { ...ctls, unreadByMode, liveEnabled, agentsEnabled, pageTitle: page };
 }
 
 export type SectionControllers = ReturnType<typeof useSectionControllers>;

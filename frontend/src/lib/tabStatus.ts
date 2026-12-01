@@ -1,0 +1,78 @@
+import { useSyncExternalStore } from "react";
+import { agentListStore } from "./agentListStore";
+import { chatListStore } from "./chatListStore";
+import { streamStore, convKey } from "./streamStore";
+import { topicTreeStore } from "./topicStores";
+import { findNode } from "./topicTree";
+import type { TabTarget } from "./tabs";
+import type { AgentSession, Chat, TopicNode } from "./types";
+
+/** What a tab's dot says, most urgent first. */
+export type TabStatus = "waiting" | "streaming" | "done" | "unread" | null;
+
+export interface TabStatusSources {
+  isStreaming: (key: string) => boolean;
+  approvals: (key: string) => number;
+  tree: TopicNode[];
+  chats: Chat[];
+  agents: AgentSession[];
+}
+
+function conversationStatus(s: TabStatusSources, key: string, waiting: number, unread: number): TabStatus {
+  if (waiting > 0 || s.approvals(key) > 0) return "waiting";
+  if (s.isStreaming(key)) return "streaming";
+  return unread > 0 ? "unread" : null;
+}
+
+function agentStatus(agent: AgentSession | undefined): TabStatus {
+  if (!agent) return null;
+  if (agent.status === "needs_approval" || agent.status === "blocked") return "waiting";
+  if (agent.status === "running" || agent.status === "pending") return "streaming";
+  if (agent.unread_count > 0) return agent.status === "idle" ? "unread" : "done";
+  return null;
+}
+
+/** The status of what a tab shows, from the shared stores. */
+export function tabStatus(target: TabTarget | null, s: TabStatusSources): TabStatus {
+  if (!target) return null;
+  switch (target.kind) {
+    case "topic": {
+      const node = findNode(s.tree, target.id);
+      const key = convKey("topic", target.id);
+      return conversationStatus(s, key, node?.pending_approvals ?? 0, node?.unread_count ?? 0);
+    }
+    case "chat": {
+      const chat = s.chats.find((c) => c.id === target.id);
+      return conversationStatus(s, convKey("chat", target.id), 0, chat?.unread_count ?? 0);
+    }
+    case "agent":
+      return agentStatus(s.agents.find((a) => a.id === target.id));
+  }
+}
+
+function liveSources(): TabStatusSources {
+  return {
+    isStreaming: (key) => streamStore.isStreaming(key),
+    approvals: (key) => streamStore.approvals(key).length,
+    tree: topicTreeStore.list() ?? [],
+    chats: chatListStore.list() ?? [],
+    agents: agentListStore.list() ?? [],
+  };
+}
+
+const STORES = [streamStore, topicTreeStore, chatListStore, agentListStore];
+
+function subscribeAll(listener: () => void): () => void {
+  const offs = STORES.map((store) => store.subscribe(listener));
+  return () => offs.forEach((off) => off());
+}
+
+function snapshotAll(): string {
+  return STORES.map((store) => store.getSnapshot()).join(".");
+}
+
+/** Re-render on any change of the stores the dots read; returns the reader. */
+export function useTabStatusSources(): TabStatusSources {
+  useSyncExternalStore(subscribeAll, snapshotAll);
+  return liveSources();
+}

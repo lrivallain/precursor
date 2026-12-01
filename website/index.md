@@ -97,6 +97,12 @@ features:
       Run topics, agents or workflows on a cadence, or resurface a thread at a set time.
     link: /features/scheduler
     linkText: About the scheduler
+  - icon: 🗂️
+    title: Tabs
+    details: >-
+      A topic, a chat and an agent side by side in one window, each tab kept as you left it, with a dot when it needs you.
+    link: /features/tabs
+    linkText: About tabs
   - icon: 📋
     title: Kanban board
     details: >-

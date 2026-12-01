@@ -178,8 +178,9 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
           })();
         }
       } else if (event.type === "message.changed") {
-        // The user is viewing it: remount the panel so it re-fetches from scratch.
-        if (event.chat_id != null && isViewing("chat", event.chat_id)) {
+        // Shown in this workspace, on screen or in a hidden tab: remount the
+        // panel so it re-fetches from scratch.
+        if (event.chat_id != null && activeChatRef.current?.id === event.chat_id) {
           setActiveChatReloadKey((k) => k + 1);
         }
       } else if (event.type === "stream.started") {

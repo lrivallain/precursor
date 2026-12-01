@@ -14,6 +14,8 @@ import { TopicStartHero } from "./StartHero";
 import { TopicSettingsPanel } from "./TopicSettingsPanel";
 import { api } from "../lib/api";
 import { startSideChat } from "../lib/sideChats";
+import { useIsActiveTab } from "../lib/tabContext";
+import { windowFocused } from "../lib/windowFocus";
 import { StartStepPlanButton } from "./steps/StartStepPlanButton";
 import { toggleTopicSummary } from "../lib/summaryOpen";
 import { topicAncestors } from "../lib/topicTree";
@@ -148,6 +150,7 @@ export function TopicsMain({
   onRemindersChanged: () => void;
   onSetRole: (roleName: string | null) => Promise<void>;
 }) {
+  const tabActive = useIsActiveTab();
   const {
     tree,
     activeTopic,
@@ -170,10 +173,10 @@ export function TopicsMain({
         // Also re-fetch the active topic itself — some commands
         // (e.g. /gh-create) mutate topic fields like the linked
         // issue number, and the chat header needs to reflect that.
-        try {
-          await api.topics.markRead(activeTopic.id);
-        } catch {
-          // non-fatal
+        // Only while the user looks at it: a reply that finishes in a
+        // hidden tab, or an unfocused window, stays unread.
+        if (tabActive && windowFocused()) {
+          await api.topics.markRead(activeTopic.id).catch(() => {});
         }
         try {
           setActiveTopic(await api.topics.get(activeTopic.id));

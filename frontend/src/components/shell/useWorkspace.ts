@@ -9,6 +9,7 @@ import { useStreamVersion } from "../../lib/streamStore";
 import { useDrawerEscape } from "../../lib/useGlobalShortcuts";
 import { useIsNarrow } from "../../lib/useMediaQuery";
 import { useMobileNav } from "../../lib/useMobileNav";
+import { useIsActiveTab } from "../../lib/tabContext";
 import { useRouteSource } from "../../lib/useRoute";
 import type { ViewedConversation } from "../../lib/workspaceRegistry";
 import { useShell } from "./shellContext";
@@ -27,10 +28,13 @@ export function useWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+  // A conversation in a hidden tab is not being viewed (it stays unread).
+  const tabActiveRef = useRef(true);
+  tabActiveRef.current = useIsActiveTab();
   const isViewing = useCallback(
     (kind: "topic" | "chat" | "agent", id: number): boolean => {
       const v = currentlyViewed();
-      return v != null && v.kind === kind && v.id === id;
+      return tabActiveRef.current && v != null && v.kind === kind && v.id === id;
     },
     [currentlyViewed],
   );

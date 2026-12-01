@@ -2239,6 +2239,7 @@ export interface SettingsPayload {
   issue_context_ttl_minutes?: number | null;
   show_chat_stats?: boolean | null;
   show_quick_actions?: boolean | null;
+  tabs_max_mounted?: number | null;
   notifications_enabled?: boolean | null;
   completion_sound_enabled?: boolean | null;
   max_tool_rounds?: number | null;
@@ -2324,6 +2325,7 @@ export interface SettingsRead {
   issue_context_ttl_minutes: number;
   show_chat_stats: boolean;
   show_quick_actions: boolean;
+  tabs_max_mounted: number;
   notifications_enabled: boolean;
   completion_sound_enabled: boolean;
   max_tool_rounds: number;

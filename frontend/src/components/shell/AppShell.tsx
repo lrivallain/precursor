@@ -6,6 +6,10 @@ import { DetachedDraftHost } from "../DetachedDraftHost";
 import { SettingsPanel } from "../SettingsPanel";
 import { ShortcutsHelp } from "../ShortcutsHelp";
 import { TooltipProvider } from "../Tooltip";
+import { TabBar } from "../tabs/TabBar";
+import { tabPaletteItems } from "../tabs/tabPaletteItems";
+import { useTabShortcuts } from "../tabs/useTabShortcuts";
+import { useTabs, useTabsWindowSync } from "../tabs/useTabs";
 import { agentListStore } from "../../lib/agentListStore";
 import { useAppNotifications } from "../../lib/appNotifications";
 import { useStoreVersion } from "../../lib/externalStore";
@@ -16,8 +20,10 @@ import { usePluginDescriptors } from "../../lib/pluginStore";
 import { rolesStore } from "../../lib/rolesStore";
 import { useSettings } from "../../lib/settingsStore";
 import { skillsStore } from "../../lib/skillsStore";
+import { getTabsStore } from "../../lib/tabsStore";
 import { useGlobalShortcuts } from "../../lib/useGlobalShortcuts";
 import { useReadSync } from "../../lib/useReadSync";
+import { RouteSourceProvider } from "../../lib/useRoute";
 import { useWorkspaceEvents } from "../../lib/useWorkspaceEvents";
 import { workspaceRegistry, type ArchiveHandlers } from "../../lib/workspaceRegistry";
 import { ShellContext, type ShellServices } from "./shellContext";
@@ -80,6 +86,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   useReadSync();
   useWorkspaceEvents();
   useAppNotifications();
+  useTabsWindowSync(settings?.tabs_max_mounted);
+  useTabShortcuts();
 
   const services = useMemo<ShellServices>(
     () => ({
@@ -94,7 +102,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <ShellContext.Provider value={services}>
-      <div className="flex h-full w-full bg-bg text-text">
+      {/* App-wide UI acts on the route of the active tab. */}
+      <RouteSourceProvider source={getTabsStore().activeSource}>
+      <div className="flex h-full w-full flex-col bg-bg text-text">
         <TooltipProvider />
         <DetachedDraftHost />
         {paletteOpen && (
@@ -106,7 +116,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
         )}
         {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
-        {children}
+        {/* Above everything: each tab has its own sidebar too. */}
+        <TabBar />
+        <div className="flex min-h-0 w-full flex-1">{children}</div>
         {settingsOpen && (
           <SettingsPanel
             initialCategory={settingsCategory}
@@ -119,6 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         {archiveOpen && <ArchivePanel onClose={() => setArchiveOpen(false)} {...archiveHandlers} />}
       </div>
+      </RouteSourceProvider>
     </ShellContext.Provider>
   );
 }
@@ -137,6 +150,7 @@ function ShellPalette({
   pluginSections: SectionPlugin[];
 }) {
   useStoreVersion(agentListStore);
+  const tabs = useTabs();
   return (
     <CommandPalette
       onClose={onClose}
@@ -155,6 +169,7 @@ function ShellPalette({
       }}
       liveEnabled={liveEnabled}
       pluginSections={pluginSections}
+      tabItems={tabPaletteItems(tabs, onClose)}
       initialQuery={paletteActions.initialQuery()}
     />
   );

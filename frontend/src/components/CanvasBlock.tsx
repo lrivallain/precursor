@@ -26,6 +26,7 @@ import { DrawioEditor } from "./DrawioEditor";
 import { MermaidBlock } from "./MermaidBlock";
 import { SvgBlock } from "./SvgBlock";
 import { CANVAS_COLOR } from "./WorkspaceIcon";
+import { useIsActiveTab } from "../lib/tabContext";
 
 const KIND_LABEL: Record<CanvasKind, string> = {
   html: "Interactive",
@@ -54,14 +55,17 @@ export function CanvasBlock({ canvas }: { canvas: CanvasRef }) {
   const [showSource, setShowSource] = useState(false);
   const reload = useCallback(() => setVersion(Date.now()), []);
 
+  // A hidden tab stays mounted: its keys belong to the tab on screen.
+  const tabActive = useIsActiveTab();
   useEffect(() => {
+    if (!tabActive) return;
     if (!expanded) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setExpanded(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [expanded]);
+  }, [expanded, tabActive]);
 
   const frame = expanded
     ? "fixed inset-4 z-50 flex flex-col shadow-2xl"
