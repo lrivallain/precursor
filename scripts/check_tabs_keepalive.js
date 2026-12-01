@@ -36,6 +36,7 @@ async function run() {
       tab("agent", "/agents"),
       tab("home", "/"),
       tab("file2", "/ws/definitions/workflows/weekly-digest.workflow.yaml"),
+      tab("topic", "/topics/platform/hosting-options-review"),
     ],
     activeId: "chat",
     closed: [],
@@ -50,7 +51,7 @@ async function run() {
   });
   const count = (path) => fetches.get(path) ?? 0;
   // Tabs by their place in the bar: titles change once a tab has been shown.
-  const ORDER = { chat: 0, workflows: 1, file: 2, agents: 3, home: 4, file2: 5 };
+  const ORDER = { chat: 0, workflows: 1, file: 2, agents: 3, home: 4, file2: 5, topic: 6 };
   const show = async (name) => {
     await page.getByRole("tab").nth(ORDER[name]).click();
     await sleep(700);
@@ -128,7 +129,39 @@ async function run() {
     count("/api/topics/tree") === before.tree && count("/api/collections") === before.collections,
     `tree ${before.tree}→${count("/api/topics/tree")}, collections ${before.collections}→${count("/api/collections")}`,
   );
+  await checkHiddenTopic(page, show);
   await browser.close();
+}
+
+// A topic in a hidden tab: a reply that finishes there stays unread, and a
+// message deleted elsewhere leaves its transcript.
+async function checkHiddenTopic(page, show) {
+  const TOPIC = 7; // hosting-options-review in the seeded demo
+  const api = async (method, url) => (await page.request.fetch(`${BASE}${url}`, { method })).json().catch(() => null);
+  const unread = async () => {
+    const walk = (nodes) => nodes.flatMap((n) => [n, ...walk(n.children ?? [])]);
+    return walk(await api("GET", "/api/topics/tree")).find((n) => n.id === TOPIC)?.unread_count ?? 0;
+  };
+  await show("topic");
+  const box = page.locator("textarea[data-composer]").filter({ visible: true }).first();
+  await box.fill("A question answered while I look elsewhere");
+  await box.press("Enter");
+  await sleep(300);
+  await show("home");
+  await sleep(6000);
+  check("a reply that finishes in a hidden tab stays unread", (await unread()) > 0, `unread ${await unread()}`);
+
+  // Hidden tabs keep their DOM: count the mock replies in the topic tab's own box.
+  const replies = () =>
+    page.evaluate(() => (document.querySelector('div[data-tab-id="topic"]:not([role=tab])')?.textContent ?? "").split("I received:").length - 1);
+  const before = await replies();
+  const listed = await api("GET", `/api/topics/${TOPIC}/messages?limit=50`);
+  const messages = Array.isArray(listed) ? listed : (listed?.items ?? listed?.messages ?? []);
+  const last = messages.filter((m) => m.role === "assistant").at(-1);
+  await api("DELETE", `/api/topics/${TOPIC}/messages/${last?.id}`);
+  await sleep(2500);
+  const after = await replies();
+  check("a message deleted elsewhere leaves a hidden tab's transcript", before > 0 && after === before - 1, `${before}→${after}`);
 }
 
 run().catch((e) => {

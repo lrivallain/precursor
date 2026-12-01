@@ -134,7 +134,8 @@ function TabButton({ tab, active, status, onSelect, onClose, onMenu, drag, dragg
       onContextMenu={onMenu}
       data-tab-id={tab.id}
       onKeyDown={(e) => {
-        if (e.key !== "Enter" && e.key !== " ") return;
+        // Keys on the nested Close button are its own.
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
         e.preventDefault();
         onSelect();
       }}
