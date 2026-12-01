@@ -27,6 +27,9 @@ describe("chordOf", () => {
     expect(chordOf(key({ metaKey: true, key: "z", code: "KeyW" }), appMac)).toBe("mod+KeyZ");
     expect(chordOf(key({ metaKey: true, key: "w", code: "KeyZ" }), appMac)).toBe("mod+KeyW");
     expect(chordOf(key({ metaKey: true, shiftKey: true, key: "T", code: "KeyT" }), appMac)).toBe("mod+shift+KeyT");
+    // Russian: Ctrl+T types "е" on KeyT, ⌘W "ц" on KeyW.
+    expect(chordOf(key({ ctrlKey: true, key: "е", code: "KeyT" }), appPc)).toBe("mod+KeyT");
+    expect(chordOf(key({ metaKey: true, key: "ц", code: "KeyW" }), appMac)).toBe("mod+KeyW");
     // AZERTY ⌘1 types "&".
     expect(chordOf(key({ metaKey: true, key: "&", code: "Digit1" }), appMac)).toBe("mod+Digit1");
   });

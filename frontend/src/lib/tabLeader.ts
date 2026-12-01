@@ -52,14 +52,27 @@ export function leaderAction(k: LeaderKey): LeaderAction | null {
   // ⌘ or Ctrl alone is a browser or app chord; Ctrl+Alt is AltGr, which some layouts need for [ and ].
   if (k.metaKey || (k.ctrlKey && !k.altKey)) return null;
   if (/^[1-9]$/.test(k.key)) return { kind: "goto", n: Number(k.key) };
-  const letter = LETTERS[k.key.toLowerCase()];
+  const letter = LETTERS[leaderChar(k)];
   if (letter) return letter;
   const digit = /^Digit([1-9])$/.exec(k.code)?.[1];
   return digit ? { kind: "goto", n: Number(digit) } : null;
 }
 
+const CODE_CHARS: Record<string, string> = { BracketLeft: "[", BracketRight: "]" };
+
+/**
+ * The character a key stands for: the one typed when it is ASCII (AZERTY,
+ * QWERTZ, a French Mac's ⌥⇧5 for `[`), else the Latin one under it, so `t n`
+ * works on a Cyrillic or Greek layout too.
+ */
+export function leaderChar(k: Pick<LeaderKey, "key" | "code">): string {
+  if (/^[\x21-\x7e]$/.test(k.key)) return k.key.toLowerCase();
+  const letter = /^Key([A-Z])$/.exec(k.code)?.[1];
+  return letter ? letter.toLowerCase() : (CODE_CHARS[k.code] ?? k.key);
+}
+
 function isLeader(k: LeaderKey): boolean {
-  return k.key === "t" && !k.metaKey && !k.ctrlKey && !k.altKey && !k.shiftKey;
+  return leaderChar(k) === "t" && !k.metaKey && !k.ctrlKey && !k.altKey && !k.shiftKey;
 }
 
 /**

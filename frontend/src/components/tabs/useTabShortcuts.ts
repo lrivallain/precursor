@@ -22,11 +22,12 @@ export interface ShortcutContext {
   mac: boolean;
 }
 
-// A letter by the character typed (on AZERTY, ⌘Z sits on KeyW and must stay
-// undo), a digit by its key (AZERTY types digits with Shift).
+// A Latin letter by the character typed (on AZERTY, ⌘Z sits on KeyW and must
+// stay undo); any other letter by its key (Ctrl+T on a Russian layout types
+// "е" on KeyT); a digit by its key (AZERTY types digits with Shift).
 function keyName(e: KeyboardEvent): string {
   if (/^[a-z]$/i.test(e.key)) return `Key${e.key.toUpperCase()}`;
-  return /^Digit[0-9]$/.test(e.code) ? e.code : e.key;
+  return /^(Key[A-Z]|Digit[0-9])$/.test(e.code) ? e.code : e.key;
 }
 
 /** The chord as `<mod|ctrl>+[shift+]<KeyX|DigitN|key>`, or null when it can't be a tab shortcut. */

@@ -43,6 +43,16 @@ describe("leaderAction", () => {
     expect(leaderAction(k("]", { altKey: true, shiftKey: true, code: "Minus" }))).toEqual({ kind: "cycle", delta: 1 });
   });
 
+  it("reads the Latin key under a non-Latin character", () => {
+    // Russian: t types "е" on KeyT, n types "т" on KeyN, [ types "х" on BracketLeft.
+    expect(leaderStep(null, k("е", { code: "KeyT" }), 0)).toEqual({ type: "arm" });
+    expect(leaderAction(k("т", { code: "KeyN" }))).toEqual({ kind: "new" });
+    expect(leaderAction(k("х", { code: "BracketLeft" }))).toEqual({ kind: "cycle", delta: -1 });
+    // AZERTY: the character typed wins over the key under it (w is on KeyZ).
+    expect(leaderAction(k("w", { code: "KeyZ" }))).toEqual({ kind: "close" });
+    expect(leaderAction(k("z", { code: "KeyW" }))).toBeNull();
+  });
+
   it("reads digits from code when the layout types them with Shift", () => {
     expect(leaderAction(k("&", { code: "Digit1" }))).toEqual({ kind: "goto", n: 1 });
     expect(leaderAction(k("%", { code: "Digit5", shiftKey: true }))).toEqual({ kind: "goto", n: 5 });
