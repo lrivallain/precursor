@@ -10,13 +10,43 @@ export interface DragReorderProps {
   onDragLeave: (e: DragEvent) => void;
   onDrop: (e: DragEvent) => void;
   onDragEnd: () => void;
+  /** Marks an item, so the container's trailing drop leaves drags over items to them. */
+  "data-drag-item": "";
 }
 
-/** The container's own drop handlers: a drop on its empty space lands after its last item. */
+/**
+ * The container's own drop handlers: a drop anywhere in it but on an item
+ * (its empty space, a button after the items) lands after its last item.
+ */
 export interface DragTrailingProps {
   onDragOver: (e: DragEvent) => void;
+  onDragLeave: (e: DragEvent) => void;
   onDrop: (e: DragEvent) => void;
 }
+
+/** Where a drop would land in a row: before or after one of its items. */
+export interface DropMark<K extends string> {
+  id: K;
+  side: DropSide;
+}
+
+/**
+ * The row's mark, only for the drag that set it: once that drag ends (or a
+ * new one starts) a mark left over from it no longer shows.
+ */
+export function currentMark<K extends string>(
+  hover: (DropMark<K> & { drag: K }) | null,
+  dragId: K | null,
+): DropMark<K> | null {
+  return hover && dragId !== null && hover.drag === dragId ? { id: hover.id, side: hover.side } : null;
+}
+
+/** The side a drop on item `id` takes: the mark's when it is on that item, else before it. */
+export function dropSideOn<K extends string>(mark: DropMark<K> | null, id: K): DropSide {
+  return mark?.id === id ? mark.side : "before";
+}
+
+const onItem = (e: DragEvent): boolean => !!(e.target as Element | null)?.closest?.("[data-drag-item]");
 
 /**
  * The item being dragged, shared by every row of one group (each pane's tab
@@ -48,12 +78,21 @@ export function useDragReorder<K extends string>(
   const [own] = useState(() => new DragGroup<K>());
   const drag = group ?? own;
   const dragId = useSyncExternalStore(drag.subscribe, drag.get);
-  const [over, setOver] = useState<{ id: K; side: DropSide } | null>(null);
+  const [hover, setHover] = useState<(DropMark<K> & { drag: K }) | null>(null);
+  const over = currentMark(hover, dragId);
+  const mark = (id: K, side: DropSide) => {
+    if (dragId !== null && (over?.id !== id || over.side !== side)) setHover({ id, side, drag: dragId });
+  };
+  const unmark = (e: DragEvent, id: K) => {
+    // Moving onto the item's own label or dot is not leaving it.
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setHover((h) => (h?.id === id ? null : h));
+  };
   // The drop clears the drag too: an item moved to another row unmounts here
   // and never gets its dragend.
   const end = () => {
     drag.set(null);
-    setOver(null);
+    setHover(null);
   };
   const accept = (e: DragEvent): boolean => {
     if (dragId === null) return false;
@@ -70,29 +109,26 @@ export function useDragReorder<K extends string>(
       if (dragId === id || !accept(e)) return;
       const rect = e.currentTarget.getBoundingClientRect();
       const before = axis === "x" ? e.clientX < rect.left + rect.width / 2 : e.clientY < rect.top + rect.height / 2;
-      const side: DropSide = before ? "before" : "after";
-      setOver((o) => (o?.id === id && o.side === side ? o : { id, side }));
+      mark(id, before ? "before" : "after");
     },
-    // Moving onto the item's own label or dot is not leaving it.
-    onDragLeave: (e) => {
-      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-      setOver((o) => (o?.id === id ? null : o));
-    },
+    onDragLeave: (e) => unmark(e, id),
     onDrop: (e) => {
       e.preventDefault();
-      if (dragId !== null && dragId !== id) onMove(dragId, id, over?.side ?? "before");
+      if (dragId !== null && dragId !== id) onMove(dragId, id, dropSideOn(over, id));
       end();
     },
     onDragEnd: end,
+    "data-drag-item": "",
   });
-  // Only the container's own empty space: the items handle the drags over them.
+  // Anywhere in the container but on an item: the items handle the drags over them.
   const trailing = (lastId: K): DragTrailingProps => ({
     onDragOver: (e) => {
-      if (e.target !== e.currentTarget || !accept(e)) return;
-      setOver((o) => (o?.id === lastId && o.side === "after" ? o : { id: lastId, side: "after" }));
+      if (onItem(e) || !accept(e)) return;
+      mark(lastId, "after");
     },
+    onDragLeave: (e) => unmark(e, lastId),
     onDrop: (e) => {
-      if (e.target !== e.currentTarget) return;
+      if (onItem(e)) return;
       e.preventDefault();
       if (dragId !== null && dragId !== lastId) onMove(dragId, lastId, "after");
       end();
