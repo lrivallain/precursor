@@ -4,8 +4,10 @@
 // following the focused pane, an unfocused
 // pane keeping its own route, reload, closing a pane, and phones showing one
 // pane, and moving a tab between panes without remounting it (draft, scroll,
-// Monaco edit), a sibling copy refetching an edit while it keeps its draft
-// and pending undo, and one composer draft shared by both copies (#548). Run it like check_tabs_keepalive.js:
+// Monaco edit), by the keys, the menus and by drag and drop (onto an edge,
+// onto another pane's bar, the last tab out of a pane), a sibling copy
+// refetching an edit while it keeps its draft and pending undo, and one
+// composer draft shared by both copies (#548). Run it like check_tabs_keepalive.js:
 //
 //   ./scripts/demo_server.sh &
 //   NODE_PATH=.demo/node_modules node scripts/check_tabs_split.js
@@ -78,6 +80,108 @@ async function leader(page, key) {
   await page.keyboard.press("t");
   await page.keyboard.press(key);
   await sleep(300);
+}
+
+// Drag a tab (HTML5 drag and drop) to where `target` is, found once the drag
+// has started (the edge zones only show during a drag), on its left edge,
+// middle or right edge (`at`).
+async function drag(page, source, target, at = "middle") {
+  const s = await source.boundingBox();
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(s.x + s.width / 2 + 12, s.y + s.height / 2 + 12, { steps: 4 });
+  await target.waitFor({ timeout: 2000 });
+  const t = await target.boundingBox();
+  const x = { start: t.x + 4, middle: t.x + t.width / 2, end: t.x + t.width - 4 }[at];
+  await page.mouse.move(x, t.y + t.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await sleep(500);
+}
+
+const tabIds = (page) =>
+  page.evaluate(() => JSON.parse(sessionStorage.getItem("precursor.tabs")).panes.map((p) => p.tabs.map((t) => t.id)));
+const tabEl = (page, id) => page.locator(`[role=tab][data-tab-id="${id}"]`);
+
+// Drop marks across bars, with synthetic drag events (Playwright's mouse
+// drag fires no dragover until the drop): a bar's trailing mark clears when
+// the drag moves on to the other bar, and none is left for the next drag.
+async function checkMarks(page) {
+  const fire = (sel, type, related) =>
+    page.evaluate(([sel, type, related]) => {
+      window.__probeDt ??= new DataTransfer();
+      const el = document.querySelector(sel);
+      const r = el.getBoundingClientRect();
+      const init = { bubbles: true, cancelable: true, dataTransfer: window.__probeDt, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+      el.dispatchEvent(new DragEvent(type, { ...init, relatedTarget: related ? document.querySelector(related) : null }));
+    }, [sel, type, related]);
+  const marks = () => page.locator("[role=tab] span.bg-accent").count();
+  const [barA, barB] = ['[data-pane-bar]:nth-of-type(1) [role=tablist]', '[data-pane-bar]:nth-of-type(2) [role=tablist]'];
+  await fire(`${barA} [role=tab]`, "dragstart");
+  await fire(barA, "dragover");
+  await sleep(100);
+  const onA = await marks();
+  await fire(barA, "dragleave", `${barB} [role=tab]`);
+  await fire(`${barB} [role=tab]`, "dragover");
+  await sleep(100);
+  const onB = await marks();
+  await fire(`${barA} [role=tab]`, "dragend");
+  await fire(`${barA} [role=tab]`, "dragstart");
+  await sleep(100);
+  const next = await marks();
+  await fire(`${barA} [role=tab]`, "dragend");
+  check("one drop mark at a time across bars, none left for the next drag", onA === 1 && onB === 1 && next === 0, `${onA},${onB},${next}`);
+}
+
+// Drag and drop (#547): onto the right edge (a new pane), onto another pane's
+// bar (at the drop spot), and the last tab out of a pane (it closes). The
+// moved tab keeps its node, draft, scroll and Monaco edit.
+async function checkDrag(page) {
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto(`${BASE}/chats/regex-for-semver-tags`, { waitUntil: "networkidle" });
+  const topicUrl = "/topics/platform/billing-db-migration";
+  const fileUrl = "/ws/definitions/workflows/weekly-digest.workflow.yaml";
+  await openInBackground(page, topicUrl);
+  await openInBackground(page, fileUrl);
+  // Background tabs open right of the active one: find them by URL.
+  const byUrl = await page.evaluate(() =>
+    Object.fromEntries(JSON.parse(sessionStorage.getItem("precursor.tabs")).panes[0].tabs.map((t) => [t.history[0], t.id])),
+  );
+  const [chatTab, topicTab, fileTab] = ["/chats/regex-for-semver-tags", topicUrl, fileUrl].map((u) => byUrl[u]);
+  await tabEl(page, topicTab).click();
+  await sleep(1200);
+  await (await paneWorkspace(page, 0)).locator("textarea[data-composer]").fill("draft across a drag");
+  const scrolled = await probe(page, topicTab);
+  await drag(page, tabEl(page, topicTab), page.locator('[data-pane-drop="right"]'));
+  let l = await layout(page);
+  check("a tab dropped on the right edge opens in a new pane, focused", l.urls.length === 2 && l.urls[1] === topicUrl && l.focused === 1, JSON.stringify(l));
+  const kept = await probed(page, topicTab);
+  check("the dragged tab did not remount", kept.tag === "kept");
+  check("its draft is kept", (await (await paneWorkspace(page, 1)).locator("textarea[data-composer]").inputValue()) === "draft across a drag");
+  check("its scroll is kept", scrolled != null && kept.scroll === scrolled, `${scrolled} -> ${kept.scroll}`);
+  check("no edge zone shows once the drag is over", (await page.locator("[data-pane-drop]").count()) === 0);
+  await checkMarks(page);
+
+  await tabEl(page, fileTab).click();
+  const monaco = (await paneWorkspace(page, 0)).locator(".monaco-editor");
+  await monaco.waitFor();
+  await monaco.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("#dragged");
+  await probe(page, fileTab);
+  await drag(page, tabEl(page, fileTab), tabEl(page, topicTab), "end");
+  l = await layout(page);
+  const ids = await tabIds(page);
+  check("a tab dropped on another pane's bar lands at the mark, focused", JSON.stringify(ids[1]) === JSON.stringify([topicTab, fileTab]) && l.focused === 1, JSON.stringify(ids));
+  const editor = await (await paneWorkspace(page, 1)).locator(".monaco-editor .view-lines").textContent();
+  check("the dragged editor keeps its unsaved edit and its node", editor.includes("dragged") && (await probed(page, fileTab)).tag === "kept");
+
+  await drag(page, tabEl(page, chatTab), tabEl(page, topicTab), "start");
+  l = await layout(page);
+  check("dragging a pane's last tab out closes the pane", l.urls.length === 1 && l.counts[0] === 3, JSON.stringify(l));
+  check("the drop lands before the hovered tab", JSON.stringify((await tabIds(page))[0]) === JSON.stringify([chatTab, topicTab, fileTab]));
+  // Within one bar, a drag still reorders.
+  await drag(page, tabEl(page, chatTab), tabEl(page, fileTab), "end");
+  check("a drag within one bar reorders", JSON.stringify((await tabIds(page))[0]) === JSON.stringify([topicTab, fileTab, chatTab]));
 }
 
 // One chat in two panes: an edit on the left reaches the right copy, which
@@ -251,6 +355,7 @@ async function run() {
   const after3 = await layout(page);
   check("t s does nothing when the focused pane is too narrow", after3.urls.length === 3, JSON.stringify(after3));
 
+  await checkDrag(page);
   await checkSiblingRefetch(page);
   await checkSharedDraft(page);
 

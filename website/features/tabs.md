@@ -64,7 +64,9 @@ any pane.
 | Open something to the side | **Open to the side** in a sidebar item's or a tab's right-click menu, or **⌥-click** (Alt-click) the item or a link. It opens in the pane right of the focused one, or in a new pane. |
 | Split the tab on screen | **t s**, or **Open tab to the side** in ⌘K. |
 | Move between panes | Click in a pane, or **t ←** / **t →**. |
-| Move a tab to another pane | **Move to left pane**, **Move to right pane** or **Move to new pane on the right** in the tab's right-click menu or in ⌘K, or **t ⇧←** / **t ⇧→**. The tab moves as it is, draft, scroll and open editors included, and the focus follows it. A pane left without tabs closes. |
+| Move a tab to another pane | **Move to left pane**, **Move to right pane** or **Move to new pane on the right** in the tab's right-click menu or in ⌘K, **t ⇧←** / **t ⇧→**, or drag it (below). The tab moves as it is, draft, scroll and open editors included, and the focus follows it. A pane left without tabs closes. |
+| Drag a tab to another pane | Drag it onto that pane's tab bar: a mark shows where it lands. Within one bar, dragging reorders the tabs. |
+| Drag a tab into a new pane | Drag it onto the left or right edge of the main area: the edge lights up with the place the new pane takes. An edge shows only when the pane there is wide enough to halve. |
 | Resize panes | Drag the line between them. |
 | Close a pane | Close its last tab; its neighbour takes the space. **Reopen closed tab** brings the tab back in its pane. |
 

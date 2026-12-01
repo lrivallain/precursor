@@ -7,6 +7,7 @@ import { useIsNarrow } from "../../lib/useMediaQuery";
 import { RouteSourceProvider } from "../../lib/useRoute";
 import { ResizeHandle } from "../ResizeHandle";
 import { TabWorkspace } from "../shell/TabWorkspace";
+import { PaneDropZones } from "./PaneDropZones";
 import { TabBar } from "./TabBar";
 import { useTabs } from "./useTabs";
 
@@ -90,6 +91,7 @@ export function TabHost() {
           </div>
         );
       })}
+      {!narrow && <PaneDropZones style={{ gridColumn: "1 / -1", gridRow: row }} />}
       {/* Drawn over the workspaces (pointer events pass through): the line
           between panes and its resize handle, the full height. */}
       {split &&

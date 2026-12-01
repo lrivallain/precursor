@@ -29,6 +29,7 @@ import {
   initialPanes,
   mountedPaneIds,
   moveToPane,
+  newPaneSite,
   openIn,
   openToSide,
   paneOf,
@@ -258,7 +259,8 @@ export class TabsStore extends VersionedStore {
    */
   moveToPane(tabId: string, to: MoveTarget, index?: number): void {
     const from = paneOf(this.st, tabId);
-    if ((to === "new-left" || to === "new-right") && (!from || !this.canSplit(from.id))) return;
+    const site = from && newPaneSite(this.st, from, to);
+    if (site && !this.canSplit(site.beside)) return;
     this.commit(moveToPane(this.st, tabId, to, this.env.newId(), this.env.now(), index));
   }
 

@@ -168,8 +168,25 @@ export function closeTabIn(st: PanesState, tabId: string, now: number, remember 
   return st.focusedId === pane.id ? focusPane(next, heir.id, now) : next;
 }
 
-/** Where a tab moves: an open pane, or a new pane beside the tab's own. */
-export type MoveTarget = string | "new-left" | "new-right";
+/**
+ * Where a tab moves: an open pane, a new pane beside the tab's own
+ * ("new-left" / "new-right"), or a new pane at the left or right edge of the
+ * row ("edge-left" / "edge-right", a tab dropped on the main area's edge).
+ */
+export type MoveTarget = string | "new-left" | "new-right" | "edge-left" | "edge-right";
+
+/**
+ * The pane a new pane opens beside, and on which side, for a "new-*" or
+ * "edge-*" move of a tab out of `from`; null for a move to an open pane, or
+ * for a move that would leave things as they are (a pane's only tab beside itself).
+ */
+export function newPaneSite(st: PanesState, from: Pane, to: MoveTarget): { beside: string; right: boolean } | null {
+  const edge = to === "edge-left" || to === "edge-right";
+  if (!edge && to !== "new-left" && to !== "new-right") return null;
+  const right = to === "new-right" || to === "edge-right";
+  const beside = edge ? st.panes[right ? st.panes.length - 1 : 0].id : from.id;
+  return beside === from.id && from.tabs.length === 1 ? null : { beside, right };
+}
 
 // Take a tab out of its pane; the tab beside it comes up if it was on screen.
 // A pane left empty closes, its width going to its neighbour.
@@ -189,7 +206,7 @@ function detach(st: PanesState, pane: Pane, tabId: string): PanesState {
 /**
  * Move a tab, as it is (id, history, pinned), to another pane at `index`
  * (default: after that pane's tab on screen), or to a new pane left or right
- * of its own (`newPaneId`). It comes up there, focused. A pane left empty
+ * of its own or at an edge of the row (`newPaneId`). It comes up there, focused. A pane left empty
  * closes. The destination may already show the same target: copies are allowed.
  */
 export function moveToPane(
@@ -204,13 +221,14 @@ export function moveToPane(
   const tab = from?.tabs.find((t) => t.id === tabId);
   if (!from || !tab) return st;
   if (to === from.id) return index == null ? st : updatePane(st, from.id, (p) => moveTab(p, tabId, index));
-  const isNew = to === "new-left" || to === "new-right";
-  if (isNew ? from.tabs.length === 1 : !st.panes.some((p) => p.id === to)) return st;
+  const site = newPaneSite(st, from, to);
+  if (!site && !st.panes.some((p) => p.id === to)) return st;
   let next = detach(st, from, tabId);
-  if (isNew) {
-    const half = from.size / 2;
-    const panes = next.panes.map((p) => (p.id === from.id ? { ...p, size: half } : p));
-    panes.splice(panes.findIndex((p) => p.id === from.id) + (to === "new-right" ? 1 : 0), 0, newPane(newPaneId, tab, half));
+  if (site) {
+    // Halves the pane it opens beside (after `from` gave up its width, if it closed).
+    const half = next.panes.find((p) => p.id === site.beside)!.size / 2;
+    const panes = next.panes.map((p) => (p.id === site.beside ? { ...p, size: half } : p));
+    panes.splice(panes.findIndex((p) => p.id === site.beside) + (site.right ? 1 : 0), 0, newPane(newPaneId, tab, half));
     next = { ...next, panes };
     return focusPane(next, newPaneId, now);
   }
