@@ -5,8 +5,9 @@
 // pane keeping its own route, reload, closing a pane, and phones showing one
 // pane, and moving a tab between panes without remounting it (draft, scroll,
 // Monaco edit), by the keys, the menus and by drag and drop (onto an edge,
-// onto another pane's bar, the last tab out of a pane), and a sibling copy
-// refetching an edit while it keeps its draft and pending undo. Run it like check_tabs_keepalive.js:
+// onto another pane's bar, the last tab out of a pane), a sibling copy
+// refetching an edit while it keeps its draft and pending undo, and one
+// composer draft shared by both copies (#548). Run it like check_tabs_keepalive.js:
 //
 //   ./scripts/demo_server.sh &
 //   NODE_PATH=.demo/node_modules node scripts/check_tabs_split.js
@@ -227,6 +228,76 @@ async function checkSiblingRefetch(page) {
   check("the demo reply is restored", (await right.getByText("(edited in the left pane)").count()) === 0);
 }
 
+// A 1x1 PNG, attached through the composer's file input.
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+// One chat in two panes shares its composer: typed text and an attachment
+// show in both, and sending from the right clears both.
+async function checkSharedDraft(page) {
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto(`${BASE}/chats/release-notes-wording`, { waitUntil: "networkidle" });
+  await leader(page, "s");
+  await sleep(800);
+  const [left, right] = [await paneWorkspace(page, 0), await paneWorkspace(page, 1)];
+  const box = (ws) => ws.locator("textarea[data-composer]");
+  await box(left).click();
+  await page.keyboard.type("shared draft");
+  await sleep(200);
+  check("typing on the left shows on the right", (await box(right).inputValue()) === "shared draft");
+  // Type in the middle: a caret thrown to the end by the shared value would
+  // put the next keys after "draft".
+  await box(left).evaluate((el) => el.setSelectionRange(6, 6));
+  await page.keyboard.type(" big");
+  await sleep(200);
+  const caret = await box(left).evaluate((el) => ({ focused: el === document.activeElement, at: el.selectionStart, value: el.value }));
+  check("the left copy keeps its caret mid-text", caret.focused && caret.at === 10 && caret.value === "shared big draft", JSON.stringify(caret));
+  check("and the right copy follows", (await box(right).inputValue()) === "shared big draft");
+  await left.locator("input[type=file]").setInputFiles({ name: "shared.png", mimeType: "image/png", buffer: PNG });
+  const chip = (ws) => ws.getByRole("button", { name: /^Remove shared\.png/ });
+  await chip(right).waitFor({ timeout: 5000 }).catch(() => {});
+  check("an attachment added on the left shows on the right", (await chip(right).count()) === 1);
+  await box(right).press("Enter");
+  await sleep(1500);
+  check("sending from the right clears both drafts", (await box(left).inputValue()) === "" && (await box(right).inputValue()) === "");
+  check("and both attachment lists", (await chip(left).count()) === 0 && (await chip(right).count()) === 0);
+  await checkSharedRewind(page, left, right, box);
+}
+
+// The prompts "shared big draft" in the demo chat, read from the server (the
+// mock reply echoes the prompt, so the panes' text can't tell them apart).
+async function sentPrompts(page) {
+  const chats = await (await page.request.get(`${BASE}/api/chats?limit=200`)).json();
+  const chat = (Array.isArray(chats) ? chats : chats.items).find((c) => c.slug === "release-notes-wording");
+  const res = await (await page.request.get(`${BASE}/api/chats/${chat.id}/messages?limit=50`)).json();
+  return (Array.isArray(res) ? res : res.items ?? res.messages).filter((m) => m.role === "user" && m.content === "shared big draft").length;
+}
+
+// Edit & resend confirmed on the left, sent from the right: the right's send
+// flushes the same pending cut first, so the undo bar goes in both panes and
+// the old turn is replaced rather than kept under the new prompt.
+async function checkSharedRewind(page, left, right, box) {
+  const prompt = (ws) => ws.getByText("shared big draft", { exact: true });
+  await sleep(1500);
+  const before = await sentPrompts(page);
+  await prompt(left).last().hover();
+  await left.getByRole("button", { name: "Edit and resend" }).last().click();
+  await left.getByRole("button", { name: "Edit & resend", exact: true }).click();
+  await sleep(300);
+  check("Edit & resend on the left fills the right's draft", (await box(right).inputValue()) === "shared big draft");
+  const undoBars = async () => (await left.getByRole("button", { name: /^Undo rewind/ }).count()) + (await right.getByRole("button", { name: /^Undo rewind/ }).count());
+  check("both panes show the pending rewind", (await undoBars()) === 2);
+  await box(right).press("Enter");
+  await sleep(2500);
+  check("sending from the right commits the rewind in both panes", (await undoBars()) === 0);
+  const after = await sentPrompts(page);
+  check("the old turn is replaced by the resent prompt", before >= 1 && after === before, `${before} -> ${after}`);
+  const shown = [await prompt(left).count(), await prompt(right).count()];
+  check("both panes show the resent turn", shown[0] > 0 && shown[0] === shown[1], JSON.stringify(shown));
+}
+
 async function run() {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -327,6 +398,7 @@ async function run() {
 
   await checkDrag(page);
   await checkSiblingRefetch(page);
+  await checkSharedDraft(page);
 
   // Phones: the focused pane only.
   await page.setViewportSize({ width: 600, height: 900 });

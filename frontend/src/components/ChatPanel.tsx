@@ -135,7 +135,7 @@ export function ChatPanel({ topic, onTopicUpdated, onArchived, onNavigateTopic, 
     if (!agentsEnabled) set.add("agent");
     return set;
   }, [issueAssociationsEnabled, agentsEnabled]);
-  const composer = useComposerInput({ surface: "topic", exclude: excludedCommands });
+  const composer = useComposerInput({ surface: "topic", exclude: excludedCommands, draftKey: convKey("topic", topic.id) });
   const conv = useConversation({
     kind: "topic",
     id: topic.id,

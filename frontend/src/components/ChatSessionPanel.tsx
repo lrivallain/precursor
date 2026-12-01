@@ -24,6 +24,7 @@ import { RoleSelector } from "./RoleSelector";
 import { SideChatSeedCard } from "./SideChatSeedCard";
 import { discussionPermalink } from "../lib/routes";
 import { eventBus } from "../lib/events";
+import { convKey } from "../lib/streamStore";
 
 interface TopicNoteState {
   loading: boolean;
@@ -70,7 +71,7 @@ export function ChatSessionPanel({
     () => new Set(linked ? [] : ["send-to-topic"]),
     [linked],
   );
-  const composer = useComposerInput({ surface: "chat", exclude: excludedCommands });
+  const composer = useComposerInput({ surface: "chat", exclude: excludedCommands, draftKey: convKey("chat", chat.id) });
   const [topicNote, setTopicNote] = useState<TopicNoteState | null>(null);
   const conv = useConversation({
     kind: "chat",

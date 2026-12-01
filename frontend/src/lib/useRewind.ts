@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { TIMING } from "./constants";
+import { rewindStore, useRewindState, type PendingRewind } from "./rewindStore";
 import { rewindCut, type RewindMode } from "./timeline";
 import type { Message, TurnIndexItem } from "./types";
 
@@ -12,18 +13,13 @@ export interface RewindPreview {
   droppedTurns: number;
 }
 
-export interface PendingRewind {
-  fromId: number;
-  /** Newest row the user saw when confirming; later rows survive the cut. */
-  throughId: number;
-  droppedTurns: number;
-  mode: RewindMode;
-  /** Epoch ms at which the rewind commits, so a countdown tracks the real timer. */
-  expiresAt: number;
-}
+export type { PendingRewind };
 
 export interface UseRewindOptions {
-  /** Identity of the owning conversation; a change commits a queued rewind. */
+  /**
+   * The owning conversation (`kind:id`): its copies share the pending rewind.
+   * Leaving it in the last copy commits a queued rewind.
+   */
   resetKey: string;
   rewind: (fromMessageId: number, throughMessageId: number) => Promise<unknown>;
   setPersisted: Dispatch<SetStateAction<Message[]>>;
@@ -111,10 +107,12 @@ export function inCut(id: number, cut: { fromId: number; throughId: number } | n
  * Return a conversation to an earlier turn. A rewind goes preview → confirm →
  * undo grace → commit, like a message delete: confirmed rows are hidden at once
  * and only deleted server-side once the grace window passes, or as soon as the
- * user sends a new prompt (which must land after the cut, not inside it).
+ * user sends a new prompt (which must land after the cut, not inside it). The
+ * preview is this copy's; the confirmed cut belongs to the conversation
+ * (`rewindStore`), so every copy hides it and a send from any copy flushes it.
  */
 export function useRewind({
-  resetKey,
+  resetKey: key,
   rewind,
   setPersisted,
   persistedRef,
@@ -125,31 +123,29 @@ export function useRewind({
   onError,
 }: UseRewindOptions): RewindController {
   const [preview, setPreview] = useState<RewindPreview | null>(null);
-  const [pending, setPending] = useState<PendingRewind | null>(null);
-  const pendingRef = useRef<{ cut: PendingRewind; timer: number } | null>(null);
-  const inflightRef = useRef<Promise<boolean> | null>(null);
-  // The draft an "edit" replaced, and the prompt it put there, for undo.
-  const editRef = useRef<{ before: string; prefill: string } | null>(null);
+  const { phase, pending, hidden, committed } = useRewindState(key);
   const rewindRef = useRef(rewind);
   rewindRef.current = rewind;
+  // The commit may run after this copy unmounts: read its callbacks late.
+  const effectsRef = useRef({ onSettled, onError });
+  effectsRef.current = { onSettled, onError };
 
-  // Commit a queued rewind when leaving the conversation so the next visit
-  // matches what the user saw; drop any unconfirmed preview.
   useEffect(() => {
+    const release = rewindStore.retain(key);
     return () => {
-      const queued = pendingRef.current;
-      pendingRef.current = null;
-      editRef.current = null;
       setPreview(null);
-      setPending(null);
-      if (queued) {
-        window.clearTimeout(queued.timer);
-        void Promise.resolve(rewindRef.current(queued.cut.fromId, queued.cut.throughId)).catch(
-          () => {},
-        );
-      }
+      release();
     };
-  }, [resetKey]);
+  }, [key]);
+
+  // A cut committed from any copy leaves every copy's loaded rows, before the
+  // un-hidden rows can paint (the sibling refetch comes later).
+  const appliedSeq = useRef(committed?.seq ?? 0);
+  useLayoutEffect(() => {
+    if (!committed || committed.seq === appliedSeq.current) return;
+    appliedSeq.current = committed.seq;
+    setPersisted((prev) => prev.filter((m) => !inCut(m.id, committed)));
+  }, [committed, setPersisted]);
 
   // A reply that starts mid-preview (e.g. a scheduled run) changes the tail
   // the preview was computed on.
@@ -157,46 +153,37 @@ export function useRewind({
     if (streaming) setPreview(null);
   }, [streaming]);
 
-  function commit(): Promise<boolean> {
-    const queued = pendingRef.current;
-    if (!queued) return inflightRef.current ?? Promise.resolve(true);
-    window.clearTimeout(queued.timer);
-    pendingRef.current = null;
-    editRef.current = null;
-    const run = (async () => {
+  function apply(cut: PendingRewind): () => Promise<boolean> {
+    return async () => {
+      const fx = effectsRef.current;
       try {
         // Rows stay hidden until the server has dropped them, so nothing that
         // refetches on the transcript change can read the pre-rewind state.
-        await rewindRef.current(queued.cut.fromId, queued.cut.throughId);
-        setPersisted((prev) => prev.filter((m) => !inCut(m.id, queued.cut)));
-        onSettled();
+        await rewindRef.current(cut.fromId, cut.throughId);
+        fx.onSettled();
         return true;
       } catch (err) {
         // Nothing was deleted: un-hiding the rows restores the transcript.
-        onError(`Rewind failed: ${(err as Error).message}`);
+        fx.onError(`Rewind failed: ${(err as Error).message}`);
         return false;
-      } finally {
-        inflightRef.current = null;
-        setPending(null);
       }
-    })();
-    inflightRef.current = run;
-    return run;
+    };
   }
 
   function start(turns: readonly TurnIndexItem[], index: number, mode: RewindMode): void {
-    if (streaming || pendingRef.current) return;
+    if (streaming || rewindStore.state(key).phase !== "idle") return;
     const cut = rewindCut(turns, index, mode);
     if (!cut) return;
     setPreview({ index, mode, ...cut });
   }
 
   function confirm(): void {
-    if (!preview || streaming) return;
+    if (!preview || streaming || rewindStore.state(key).phase !== "idle") return;
     setPreview(null);
+    let edit = null;
     if (preview.mode === "edit") {
       const prompt = persistedRef.current.find((m) => m.id === preview.fromId)?.content ?? "";
-      editRef.current = { before: draft, prefill: prompt };
+      edit = { before: draft, prefill: prompt };
       setDraft(prompt);
     }
     const throughId = persistedRef.current.reduce((max, m) => Math.max(max, m.id), 0);
@@ -207,27 +194,14 @@ export function useRewind({
       mode: preview.mode,
       expiresAt: Date.now() + TIMING.UNDO_REWIND_MS,
     };
-    const timer = window.setTimeout(() => void commit(), TIMING.UNDO_REWIND_MS);
-    pendingRef.current = { cut, timer };
-    setPending(cut);
+    rewindStore.queue(key, cut, apply(cut), TIMING.UNDO_REWIND_MS, edit);
   }
 
   function undo(): void {
-    const queued = pendingRef.current;
-    if (!queued) return;
-    window.clearTimeout(queued.timer);
-    pendingRef.current = null;
-    setPending(null);
     // Only put the old draft back if the user hasn't started editing the prompt.
-    const edit = editRef.current;
-    editRef.current = null;
+    const edit = rewindStore.undo(key);
     if (edit && draft === edit.prefill) setDraft(edit.before);
   }
-
-  const hidden = useMemo(
-    () => (pending ? { fromId: pending.fromId, throughId: pending.throughId } : null),
-    [pending],
-  );
 
   return {
     preview,
@@ -237,6 +211,7 @@ export function useRewind({
     cancel: () => setPreview(null),
     confirm,
     undo,
-    flush: commit,
+    flush: () => rewindStore.commit(key),
+    busy: phase === "committing",
   };
 }

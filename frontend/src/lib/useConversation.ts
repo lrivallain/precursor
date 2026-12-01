@@ -37,6 +37,7 @@ import {
   type NotesDraftController,
   type UseNotesDraftOptions,
 } from "./useNotesDraft";
+import { composerDraftStore } from "./composerDraftStore";
 import { usePendingAttachments } from "./usePendingAttachments";
 import { useReminders, type RemindersController } from "./useReminders";
 import { inCut, useRewind, type RewindController } from "./useRewind";
@@ -186,13 +187,12 @@ export function useConversation({
   const { persisted, setPersisted, loadingOlder } = win;
   const {
     pendingAttachments,
-    setPendingAttachments,
     uploadingCount,
     attachmentError,
     uploadFiles,
     removeAttachment,
   } = usePendingAttachments({
-    resetKey: id,
+    draftKey: convKey(kind, id),
     upload: (file) => containerApi.uploadAttachment(file),
   });
   const { pendingDeletes, hiddenIds, requestDeleteMessage, undoDelete } = useMessageDeletion({
@@ -487,28 +487,29 @@ export function useConversation({
       steerDraft();
       return;
     }
-    const { draft, setDraft, speech, parseCommand } = composer;
+    const { draft, speech, parseCommand } = composer;
     const content = draft.trim();
     const hasAttachments = pendingAttachments.length > 0;
     if (!content && !hasAttachments) return;
     // The new prompt must land after a pending rewind's cut; if the cut didn't
-    // happen, keep the draft rather than send it onto the old history.
-    if (!(await rewind.flush())) return;
+    // happen, keep the draft rather than send it onto the old history. If the
+    // conversation was closed (and maybe reopened) meanwhile, this draft is gone.
+    if (!(await composerDraftStore.sameDraftAfter(streamKey, rewind.flush))) return;
     pinToBottom();
     if (speech.listening) speech.stop();
 
     const cmd = content ? parseCommand(content) : null;
+    // Clear through the store, not this pane's setter: if this pane closed
+    // during the flush while another copy stays, its lease has ended.
     if (cmd && handledCommands.has(cmd.name)) {
-      setDraft("");
+      composerDraftStore.takeSent(streamKey, { attachments: false });
       echoCommand(content);
       if (!(await runSharedCommand(cmd.name, cmd.argument))) {
         await onCommand(cmd.name, cmd.argument);
       }
       return;
     }
-    setDraft("");
-    const atts = pendingAttachments;
-    setPendingAttachments([]);
+    const atts = composerDraftStore.takeSent(streamKey, { attachments: true });
     // The transcript keeps what was typed; the LLM receives the skill-expanded
     // prompt for this turn only.
     const resolved = resolveSkillPrompt(content, parseCommand);

@@ -78,8 +78,13 @@ shortcuts. The other panes stay live: replies
 stream, lists refresh and a conversation you can see is marked read. The same
 topic or chat can be open in two panes, each with its own scroll and panes;
 its status dot and the window's count of tabs waiting on you count it once.
-Until a later release, each copy of a conversation keeps its own unsent
-draft.
+Both copies share one composer: what you type in one shows in the other as
+you type (the caret stays where you are), and so do attachments, uploads in
+progress included. Sending from either copy clears the draft in both, and
+removing an attachment in one removes it from both. A rewind or an
+**Edit & resend** confirmed in one copy applies to both, with one undo, and
+sending from either copy commits it first. Unsent attachments are
+deleted only once no copy of the conversation is left open.
 
 How many panes fit depends on the window's width: a pane splits only into two
 panes of at least 360 pixels. When the focused pane is too narrow and has no
