@@ -1,5 +1,5 @@
 import type { SidebarMode } from "../components/Sidebar";
-import type { AgentSession, Chat, Collection, MeetingSession, Topic, TopicNode } from "./types";
+import type { AgentSession, Chat, Collection, MeetingSession, SearchResult, Topic, TopicNode } from "./types";
 import type { Loc } from "./routeSource";
 import { topicSlugPath } from "./topicTree";
 
@@ -291,4 +291,21 @@ export function workspaceUrl(
 export function pluginSectionUrl(mode: string, segments: string[]): string {
   const tail = segments.filter(Boolean).map(encodeURIComponent).join("/");
   return tail ? `/${mode}/${tail}` : `/${mode}`;
+}
+
+const RESULT_ROOT: Record<SearchResult["section"], string> = {
+  topics: "/topics/",
+  chats: "/chats/",
+  live: "/live/",
+  agents: "/agents/",
+};
+
+/**
+ * A content-search hit as a URL carrying its highlight in `?q=` (opened in a
+ * new tab), or null when the hit has no navigation handle.
+ */
+export function searchResultUrl(result: SearchResult, query: string): string | null {
+  if (!result.ref) return null;
+  const q = query.trim();
+  return RESULT_ROOT[result.section] + encodeURIComponent(result.ref) + (q ? `?q=${encodeURIComponent(q)}` : "");
 }

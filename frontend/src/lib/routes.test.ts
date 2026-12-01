@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isHomePath, parseAppRoute, parseWsRoute, searchTermFromUrl } from "./routes";
+import { isHomePath, parseAppRoute, parseWsRoute, searchResultUrl, searchTermFromUrl } from "./routes";
 import { resolveLoc } from "./routeSource";
 
 const at = (url: string) => resolveLoc(url);
@@ -60,5 +60,19 @@ describe("searchTermFromUrl and isHomePath", () => {
     expect(isHomePath(at("/"))).toBe(true);
     expect(isHomePath(at("/?q=x#y"))).toBe(true);
     expect(isHomePath(at("/topics"))).toBe(false);
+  });
+});
+
+describe("searchResultUrl", () => {
+  const hit = { section: "topics", field: "message", is_title: false, entity_id: 7, ref: "q3 plan", title: "", snippet: "", role: null, updated_at: null } as const;
+
+  it("opens the hit by its handle, with the highlight in ?q=", () => {
+    expect(searchResultUrl(hit, " roadmap ")).toBe("/topics/q3%20plan?q=roadmap");
+    expect(searchResultUrl({ ...hit, section: "agents", ref: "abc" }, "")).toBe("/agents/abc");
+    expect(parseAppRoute(at(searchResultUrl({ ...hit, section: "chats", ref: "c" }, "x")!)).chatSlug).toBe("c");
+  });
+
+  it("is null without a handle", () => {
+    expect(searchResultUrl({ ...hit, ref: null }, "x")).toBeNull();
   });
 });

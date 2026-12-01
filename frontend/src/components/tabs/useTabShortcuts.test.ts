@@ -25,10 +25,9 @@ describe("chordOf", () => {
     expect(chordOf(key({ ctrlKey: true, code: "KeyT", tag: "TEXTAREA" }), appMac)).toBeNull();
   });
 
-  it("takes the ⌥ twins on a Mac only, outside text fields", () => {
-    expect(chordOf(key({ altKey: true, code: "Digit2" }), browserMac)).toBe("alt+Digit2");
-    expect(chordOf(key({ altKey: true, code: "Digit2", tag: "TEXTAREA" }), browserMac)).toBeNull();
-    expect(chordOf(key({ altKey: true, code: "Digit2" }), browserPc)).toBeNull();
+  it("leaves ⌥ chords alone, in a browser and in the app", () => {
+    expect(chordOf(key({ altKey: true, code: "Digit2" }), browserMac)).toBeNull();
+    expect(chordOf(key({ altKey: true, code: "KeyT" }), appMac)).toBeNull();
     expect(chordOf(key({ code: "KeyT" }), browserMac)).toBeNull();
   });
 });
