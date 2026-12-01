@@ -274,5 +274,5 @@ export function useLiveSessionsLateEffects(
       if (fromRoute) setActiveSessionId((id) => id ?? fromRoute.id);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sidebarMode]);
+  }, [route, sidebarMode]);
 }

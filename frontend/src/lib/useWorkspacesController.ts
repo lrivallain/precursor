@@ -134,7 +134,7 @@ export function useWorkspacesController(
       })();
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaces]);
+  }, [route, workspaces]);
 
   // Adopt the workspace route from the current URL: App's mount + back/forward
   // sync, and entering the section once App has navigated to `/ws`.

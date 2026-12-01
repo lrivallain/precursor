@@ -297,7 +297,7 @@ export default function App() {
     };
     syncFromUrl();
     return route.onPop(syncFromUrl);
-  }, []);
+  }, [route]);
 
   // ---- Live meeting sessions -------------------------------------------
   // Called after the mount `syncFromUrl` above, like the controllers below, so
