@@ -37,6 +37,7 @@ import {
   type NotesDraftController,
   type UseNotesDraftOptions,
 } from "./useNotesDraft";
+import { composerDraftStore } from "./composerDraftStore";
 import { usePendingAttachments } from "./usePendingAttachments";
 import { useReminders, type RemindersController } from "./useReminders";
 import { inCut, useRewind, type RewindController } from "./useRewind";
@@ -492,8 +493,9 @@ export function useConversation({
     const hasAttachments = pendingAttachments.length > 0;
     if (!content && !hasAttachments) return;
     // The new prompt must land after a pending rewind's cut; if the cut didn't
-    // happen, keep the draft rather than send it onto the old history.
-    if (!(await rewind.flush())) return;
+    // happen, keep the draft rather than send it onto the old history. If the
+    // conversation was closed (and maybe reopened) meanwhile, this draft is gone.
+    if (!(await composerDraftStore.sameDraftAfter(streamKey, rewind.flush))) return;
     pinToBottom();
     if (speech.listening) speech.stop();
 

@@ -81,7 +81,9 @@ its status dot and the window's count of tabs waiting on you count it once.
 Both copies share one composer: what you type in one shows in the other as
 you type (the caret stays where you are), and so do attachments, uploads in
 progress included. Sending from either copy clears the draft in both, and
-removing an attachment in one removes it from both. Unsent attachments are
+removing an attachment in one removes it from both. A rewind or an
+**Edit & resend** confirmed in one copy applies to both, with one undo, and
+sending from either copy commits it first. Unsent attachments are
 deleted only once no copy of the conversation is left open.
 
 How many panes fit depends on the window's width: a pane splits only into two

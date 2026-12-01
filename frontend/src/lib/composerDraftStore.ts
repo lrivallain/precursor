@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type SetStateAction } from "react";
+import { useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { VersionedStore } from "./externalStore";
 import type { Attachment } from "./types";
 
@@ -60,6 +60,18 @@ export class ComposerDraftStore extends VersionedStore {
 
   copies(key: string): number {
     return this.entries.get(key)?.copies ?? 0;
+  }
+
+  /**
+   * Run `wait` (e.g. flushing a pending rewind before a send), then tell
+   * whether it succeeded and `key` still holds the same draft. When the last
+   * copy closed meanwhile, the draft the caller read was discarded with it: a
+   * reopened conversation's fresh draft must not be cleared or sent for it.
+   */
+  async sameDraftAfter(key: string, wait: () => Promise<boolean>): Promise<boolean> {
+    const generation = this.entries.get(key)?.generation;
+    const ok = await wait();
+    return ok && generation != null && this.entries.get(key)?.generation === generation;
   }
 
   /**
@@ -169,4 +181,24 @@ export const composerDraftStore = new ComposerDraftStore();
 export function useComposerDraft(key: string | null, store = composerDraftStore): ComposerDraft {
   const read = () => (key == null ? EMPTY_DRAFT : store.draft(key));
   return useSyncExternalStore(store.subscribe, read, read);
+}
+
+/** Held by one mounted copy for one conversation; ended when it unmounts or switches. */
+export interface DraftLease {
+  live: boolean;
+}
+
+/**
+ * The text setter one copy hands out for `key`. It does nothing once the copy's
+ * lease ends, so a late callback it started (a "Refine with AI" reply, a
+ * dictation chunk) can't overwrite the draft another copy still shows.
+ */
+export function leasedTextSetter(
+  store: ComposerDraftStore,
+  key: string,
+  lease: DraftLease,
+): Dispatch<SetStateAction<string>> {
+  return (action) => {
+    if (lease.live) store.setText(key, action);
+  };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ComposerDraftStore, EMPTY_DRAFT } from "./composerDraftStore";
+import { ComposerDraftStore, EMPTY_DRAFT, leasedTextSetter } from "./composerDraftStore";
 import type { Attachment } from "./types";
 
 const att = (id: number) => ({ id, filename: `f${id}.png` }) as unknown as Attachment;
@@ -120,4 +120,42 @@ describe("ComposerDraftStore", () => {
     newUpload();
     expect(store.draft("chat:1").uploading).toBe(0);
   });
+
+  it("aborts a send whose draft was closed and reopened during the flush", async () => {
+    const store = new ComposerDraftStore();
+    const release = store.retain("chat:1");
+    store.setText("chat:1", "old prompt");
+    let finish!: (ok: boolean) => void;
+    const sending = store.sameDraftAfter("chat:1", () => new Promise<boolean>((r) => (finish = r)));
+    release(); // the last copy closes mid-flush
+    store.retain("chat:1"); // the conversation opens again
+    store.setText("chat:1", "new draft");
+    store.addAttachment("chat:1", att(21));
+    finish(true);
+    expect(await sending).toBe(false);
+    // The resumed send leaves the fresh draft alone.
+    expect(store.draft("chat:1").text).toBe("new draft");
+    expect(store.draft("chat:1").attachments.map((a) => a.id)).toEqual([21]);
+  });
+
+  it("lets a send go on when the draft stayed open and the flush worked", async () => {
+    const store = new ComposerDraftStore();
+    store.retain("chat:1");
+    expect(await store.sameDraftAfter("chat:1", () => Promise.resolve(true))).toBe(true);
+    expect(await store.sameDraftAfter("chat:1", () => Promise.resolve(false))).toBe(false);
+  });
+
+  it("ignores a closed copy's late write while another copy shows the draft", () => {
+    const store = new ComposerDraftStore();
+    store.retain("chat:1");
+    store.retain("chat:1");
+    const leftLease = { live: true };
+    const left = leasedTextSetter(store, "chat:1", leftLease);
+    const right = leasedTextSetter(store, "chat:1", { live: true });
+    right("kept by the right pane");
+    leftLease.live = false; // the left pane closes with a refine in flight
+    left("refined text from the closed pane");
+    expect(store.draft("chat:1").text).toBe("kept by the right pane");
+  });
 });
+

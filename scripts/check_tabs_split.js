@@ -254,6 +254,39 @@ async function checkSharedDraft(page) {
   await sleep(1500);
   check("sending from the right clears both drafts", (await box(left).inputValue()) === "" && (await box(right).inputValue()) === "");
   check("and both attachment lists", (await chip(left).count()) === 0 && (await chip(right).count()) === 0);
+  await checkSharedRewind(page, left, right, box);
+}
+
+// The prompts "shared big draft" in the demo chat, read from the server (the
+// mock reply echoes the prompt, so the panes' text can't tell them apart).
+async function sentPrompts(page) {
+  const chats = await (await page.request.get(`${BASE}/api/chats?limit=200`)).json();
+  const chat = (Array.isArray(chats) ? chats : chats.items).find((c) => c.slug === "release-notes-wording");
+  const res = await (await page.request.get(`${BASE}/api/chats/${chat.id}/messages?limit=50`)).json();
+  return (Array.isArray(res) ? res : res.items ?? res.messages).filter((m) => m.role === "user" && m.content === "shared big draft").length;
+}
+
+// Edit & resend confirmed on the left, sent from the right: the right's send
+// flushes the same pending cut first, so the undo bar goes in both panes and
+// the old turn is replaced rather than kept under the new prompt.
+async function checkSharedRewind(page, left, right, box) {
+  const prompt = (ws) => ws.getByText("shared big draft", { exact: true });
+  await sleep(1500);
+  const before = await sentPrompts(page);
+  await prompt(left).last().hover();
+  await left.getByRole("button", { name: "Edit and resend" }).last().click();
+  await left.getByRole("button", { name: "Edit & resend", exact: true }).click();
+  await sleep(300);
+  check("Edit & resend on the left fills the right's draft", (await box(right).inputValue()) === "shared big draft");
+  const undoBars = async () => (await left.getByRole("button", { name: /^Undo rewind/ }).count()) + (await right.getByRole("button", { name: /^Undo rewind/ }).count());
+  check("both panes show the pending rewind", (await undoBars()) === 2);
+  await box(right).press("Enter");
+  await sleep(2500);
+  check("sending from the right commits the rewind in both panes", (await undoBars()) === 0);
+  const after = await sentPrompts(page);
+  check("the old turn is replaced by the resent prompt", before >= 1 && after === before, `${before} -> ${after}`);
+  const shown = [await prompt(left).count(), await prompt(right).count()];
+  check("both panes show the resent turn", shown[0] > 0 && shown[0] === shown[1], JSON.stringify(shown));
 }
 
 async function run() {
