@@ -98,8 +98,9 @@ export interface OpenOptions {
 }
 
 /**
- * Open `url` in a new tab right after the active one, or activate the tab
- * already showing it. Returns the next state and the id of the tab shown.
+ * Open `url` in a new tab right after the active one, or bring up the tab
+ * already showing its target, moved to the URL asked for (another run of a
+ * workflow, a `#message=` link). Returns the next state and the tab's id.
  */
 export function openTab(
   state: TabsState,
@@ -110,7 +111,8 @@ export function openTab(
 ): { state: TabsState; id: string } {
   const existing = opts.allowDuplicate ? undefined : findByTarget(state, url);
   if (existing) {
-    return { state: opts.background ? state : activate(state, existing.id, now), id: existing.id };
+    const moved = tabUrl(existing) === url ? state : updateTab(state, existing.id, (t) => navigate(t, url, false));
+    return { state: opts.background ? moved : activate(moved, existing.id, now), id: existing.id };
   }
   // A background tab is the oldest of the mounted ones until first shown.
   const tab = newTab(id, url, opts.background ? 0 : now);
@@ -130,8 +132,10 @@ export function closeTab(state: TabsState, id: string, now: number, remember = t
   const tab = state.tabs[index];
   const closed = remember ? [...state.closed, tab].slice(-MAX_CLOSED) : state.closed;
   if (state.tabs.length === 1) {
-    // A fresh history: Back must not bring the closed tab's pages back.
-    return { ...state, tabs: [newTab(tab.id, HOME_URL, now)], closed };
+    // A new tab with a fresh history: Back must not bring the closed tab's
+    // pages back, and "Reopen closed tab" must not find its id still open.
+    const home = newTab(`${tab.id}~${now}`, HOME_URL, now);
+    return { ...state, tabs: [home], activeId: home.id, closed };
   }
   const tabs = state.tabs.filter((t) => t.id !== id);
   let next: TabsState = { ...state, tabs, closed };

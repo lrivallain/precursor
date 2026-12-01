@@ -123,6 +123,29 @@ describe("TabsStore", () => {
     expect(store.state().closed).toHaveLength(0);
   });
 
+  it("hands a merged permalink's message link to the surviving tab, which re-syncs", async () => {
+    const win = fakeWindow("/topics/work/plan");
+    const store = new TabsStore(win.env);
+    const first = store.active().id;
+    const pops: string[] = [];
+    store.source(first).onPop(() => pops.push(store.source(first).location().hash));
+    const link = store.open("/t/uuid-1#message=9");
+    store.source(link).navigate("/topics/work/plan#message=9", { replace: true });
+    await Promise.resolve();
+    expect(win.url()).toBe("/topics/work/plan#message=9");
+    expect(pops).toEqual(["#message=9"]);
+  });
+
+  it("re-syncs an open tab that a link moves to another URL", () => {
+    const store = new TabsStore(fakeWindow("/workflows/4/run/1").env);
+    const tab = store.active().id;
+    const pops: string[] = [];
+    store.source(tab).onPop(() => pops.push(store.source(tab).location().pathname));
+    store.open("/iq");
+    expect(store.open("/workflows/4/run/2")).toBe(tab);
+    expect(pops).toEqual(["/workflows/4/run/2"]);
+  });
+
   it("restores its tabs on reload and leaves a snapshot for the next window", () => {
     const win = fakeWindow("/");
     const store = new TabsStore(win.env);

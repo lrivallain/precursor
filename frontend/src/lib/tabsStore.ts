@@ -137,8 +137,14 @@ export class TabsStore extends VersionedStore {
 
   /** Open `url` in a new tab, or activate the tab already showing it. */
   open(url: string, opts: OpenOptions = {}): string {
+    const before = this.tab(findByTarget(this.st, url)?.id ?? "");
     const { state, id } = openTab(this.st, url, this.env.newId(), this.env.now(), opts);
     this.commit(state);
+    // An open tab moved to the URL asked for re-syncs from it (a hidden one
+    // when it is shown, see useWorkspace).
+    if (before && before.id === id && tabUrl(before) !== tabUrl(this.tab(id)!)) {
+      this.sources.get(id)?.listeners.emit(true);
+    }
     return id;
   }
 
@@ -153,10 +159,8 @@ export class TabsStore extends VersionedStore {
   }
 
   close(id: string = this.st.activeId): void {
-    const wasLast = this.st.tabs.length === 1;
     this.commit(closeTab(this.st, id, this.env.now()));
-    if (wasLast) this.sources.get(id)?.listeners.emit(true);
-    else this.sources.delete(id);
+    this.sources.delete(id);
   }
 
   reopenClosed(): void {
@@ -282,10 +286,15 @@ export class TabsStore extends VersionedStore {
   private merge(id: string, into: string): void {
     if (!this.tab(id) || !this.tab(into)) return;
     const wasActive = this.st.activeId === id;
+    // The surviving tab takes the resolved URL, with its query and hash.
+    const url = tabUrl(this.tab(id)!);
     let next = closeTab(this.st, id, this.env.now(), false);
+    const moved = tabUrl(this.tab(into)!) !== url;
+    if (moved) next = updateTab(next, into, (t) => navigate(t, url, false));
     if (wasActive) next = activate(next, into, this.env.now());
     this.sources.delete(id);
     this.commit(next);
+    if (moved) this.sources.get(into)?.listeners.emit(true);
   }
 
   private commit(next: TabsState, syncUrl = true): void {

@@ -1,4 +1,5 @@
-import { activateTabShowing } from "./useWorkspaceEvents";
+import { existingTabsStore } from "./tabsStore";
+import { activateTabShowing, dispatchToTab } from "./useWorkspaceEvents";
 import { workspaceRegistry } from "./workspaceRegistry";
 import type { SidebarMode } from "../components/Sidebar";
 import type { TabTarget } from "./tabs";
@@ -16,8 +17,14 @@ export const paletteActions = {
   navigate: (mode: SidebarMode): void => void workspaceRegistry.dispatch((ws) => ws.changeMode(mode)),
   goHome: (): void => void workspaceRegistry.dispatch((ws) => ws.goHome()),
   openResult: (result: SearchResult, query: string): void => {
+    // A hit open in another tab: bring that tab up, then highlight the search there.
     const kind = RESULT_KINDS[result.section];
-    if (kind && activateTabShowing({ kind, id: result.entity_id })) return;
+    const tab = kind ? existingTabsStore()?.findTarget({ kind, id: result.entity_id }) : undefined;
+    if (tab) {
+      existingTabsStore()!.activate(tab.id);
+      dispatchToTab(tab.id, (ws) => void ws.openSearchResult(result, query));
+      return;
+    }
     void workspaceRegistry.dispatch((ws) => ws.openSearchResult(result, query));
   },
   openAgent: (id: number): void => {

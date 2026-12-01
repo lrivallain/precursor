@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Pin, PinOff, Plus, RotateCcw, X, XCircle } from "lucide-react";
 import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import { sectionColor } from "../../lib/sections";
@@ -30,6 +30,7 @@ export function TabBar() {
     <div
       role="tablist"
       aria-label="Tabs"
+      onKeyDown={(e) => onTablistKey(e, list.map((t) => t.id), activeId, (id) => tabs.activate(id))}
       className="hidden md:flex items-end gap-0.5 px-2 pt-1 h-9 shrink-0 border-b border-border bg-surface/40 overflow-x-auto"
     >
       {list.map((tab) => (
@@ -84,6 +85,23 @@ export function tabMenuItems(tab: Tab): ContextMenuItem[] {
   ];
 }
 
+const TABLIST_KEYS: Record<string, (at: number, n: number) => number> = {
+  ArrowRight: (at, n) => (at + 1) % n,
+  ArrowLeft: (at, n) => (at - 1 + n) % n,
+  Home: () => 0,
+  End: (_, n) => n - 1,
+};
+
+// Roving focus: ←/→ (wrapping), Home and End move to a tab and show it.
+function onTablistKey(e: KeyboardEvent, ids: string[], activeId: string, activate: (id: string) => void): void {
+  const move = TABLIST_KEYS[e.key];
+  if (!move || (e.target as HTMLElement).getAttribute("role") !== "tab") return;
+  e.preventDefault();
+  const id = ids[move(ids.indexOf(activeId), ids.length)];
+  activate(id);
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[role="tab"][data-tab-id="${id}"]`)?.focus());
+}
+
 interface TabButtonProps {
   tab: Tab;
   active: boolean;
@@ -112,8 +130,11 @@ function TabButton({ tab, active, status, onSelect, onClose, onMenu, drag, dragg
         if (e.button === 1) onClose();
       }}
       onContextMenu={onMenu}
+      data-tab-id={tab.id}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") onSelect();
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        onSelect();
       }}
       data-tooltip={dot ? `${title}\n${dot.label}` : title}
       className={`group relative flex items-center gap-1.5 h-8 min-w-0 max-w-[13rem] shrink-0 rounded-t-md border border-b-0 px-2 text-xs cursor-pointer select-none ${

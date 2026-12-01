@@ -4,7 +4,7 @@ import { OPEN_STEP_PLAN_EVENT, type OpenStepPlanDetail } from "./stepPlans";
 import { existingTabsStore } from "./tabsStore";
 import type { TabTarget } from "./tabs";
 import { subscribeOpenWorkspaceFile } from "./workspaceLink";
-import { workspaceRegistry } from "./workspaceRegistry";
+import { workspaceRegistry, type WorkspaceHandle } from "./workspaceRegistry";
 
 export const OPEN_AGENT_EVENT = "precursor:open-agent";
 export const MESSAGE_JUMP_EVENT = "precursor:message-jump";
@@ -23,6 +23,22 @@ export function activateTabShowing(target: TabTarget): boolean {
   const tab = tabs?.findTarget(target);
   if (tab && tabs) tabs.activate(tab.id);
   return tab != null;
+}
+
+/**
+ * Run `fn` on the workspace of tab `tabId` once it is the active one: a tab
+ * just activated registers when its effects run, after this call returns.
+ */
+export function dispatchToTab(tabId: string, fn: (ws: WorkspaceHandle) => void): void {
+  if (workspaceRegistry.activeId() === tabId) {
+    workspaceRegistry.dispatch(fn);
+    return;
+  }
+  const off = workspaceRegistry.subscribe(() => {
+    if (workspaceRegistry.activeId() !== tabId) return;
+    off();
+    workspaceRegistry.dispatch(fn);
+  });
 }
 
 /** Listen for the app-level window events; returns the cleanup. */

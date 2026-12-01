@@ -53,6 +53,13 @@ describe("openTab", () => {
     expect(next.activeId).toBe("t1");
   });
 
+  it("moves the tab already showing the target to the URL asked for", () => {
+    const { state: next, id } = openTab(state("/", "/workflows/4/run/1"), "/workflows/4/run/2", "n", 10);
+    expect(id).toBe("t1");
+    expect(tabUrl(next.tabs[1])).toBe("/workflows/4/run/2");
+    expect(next.tabs[1].history).toEqual(["/workflows/4/run/1", "/workflows/4/run/2"]);
+  });
+
   it("leaves the active tab alone in the background", () => {
     const { state: next } = openTab(state("/"), "/iq", "n", 10, { background: true });
     expect(next.activeId).toBe("t0");
@@ -72,10 +79,14 @@ describe("close and reopen", () => {
     expect(closeTab({ ...s, activeId: "t2" }, "t2", 5).activeId).toBe("t1");
   });
 
-  it("sends the last tab home, with a fresh history, instead of closing it", () => {
+  it("replaces the last tab with a new home tab, which Reopen undoes", () => {
     const next = closeTab(state("/iq"), "t0", 5);
     expect(next.tabs).toHaveLength(1);
     expect(next.tabs[0].history).toEqual(["/"]);
+    expect(next.tabs[0].id).not.toBe("t0");
+    const back = reopenClosed(next, 6);
+    expect(back.activeId).toBe("t0");
+    expect(tabUrl(back.tabs.find((t) => t.id === "t0")!)).toBe("/iq");
   });
 
   it("reopens the last closed tab where it was", () => {

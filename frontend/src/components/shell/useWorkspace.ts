@@ -10,6 +10,7 @@ import { useKeepAliveEffect } from "../../lib/useKeepAliveEffect";
 import { useDrawerEscape } from "../../lib/useGlobalShortcuts";
 import { useIsNarrow } from "../../lib/useMediaQuery";
 import { useMobileNav } from "../../lib/useMobileNav";
+import { locHref } from "../../lib/routeSource";
 import { useRouteSource } from "../../lib/useRoute";
 import type { ViewedConversation } from "../../lib/workspaceRegistry";
 import { useShell } from "./shellContext";
@@ -145,12 +146,15 @@ function useUrlSync(frame: WorkspaceFrame, ctlRef: RefObject<SectionControllers 
     c.chats.reloadChatList();
   }, []);
 
-  // The initial sync runs once; a tab shown again only re-attaches Back/Forward,
-  // so an open editor or composer survives the switch.
-  const synced = useRef(false);
+  // The initial sync runs once. A tab shown again re-syncs only if its route
+  // moved while it was hidden (a link opened into it); otherwise it just
+  // re-attaches Back/Forward, so an open editor or composer survives.
+  const seenHref = useRef<string | null>(null);
   useEffect(() => {
     const c = ctlRef.current!;
+    const href = () => locHref(route.location());
     const syncFromUrl = (): void => {
+      seenHref.current = href();
       c.agents.setAgentComposerOpen(false);
       c.workflows.setWorkflowEditor(null);
       closeMobileNav();
@@ -171,9 +175,16 @@ function useUrlSync(frame: WorkspaceFrame, ctlRef: RefObject<SectionControllers 
       c.ws.closeRoute();
       syncSection(c, r);
     };
-    if (!synced.current) syncFromUrl();
-    synced.current = true;
-    return route.onPop(syncFromUrl);
+    if (seenHref.current !== href()) syncFromUrl();
+    const offPop = route.onPop(syncFromUrl);
+    // The workspace's own writes, seen while it is on screen.
+    const offChange = route.subscribe(() => {
+      seenHref.current = href();
+    });
+    return () => {
+      offPop();
+      offChange();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);
 }
