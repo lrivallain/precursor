@@ -25,10 +25,12 @@ export interface StartCapture extends CaptureSettings {
 /** Something the running capture tells the view of its session. */
 export type CaptureEvent =
   | { type: "segment"; sessionId: number; segment: MeetingSegment }
+  /** An unsaved phrase (negative `localId`) was resent and saved as `segment`. */
+  | { type: "resolved"; sessionId: number; localId: number; segment: MeetingSegment }
   | { type: "reconnect"; sessionId: number };
 
 export const SAVE_FAILED =
-  "A phrase couldn't be saved to the transcript. Recording continues; check the connection.";
+  "Some phrases couldn't be saved to the transcript. Resend them once the connection is back.";
 
 export const BUSY_ELSEWHERE =
   "Another live recording is already running. Stop it before starting a new one.";
@@ -63,6 +65,14 @@ export class LiveCaptureStore extends VersionedStore {
 
   private session: CaptureSession | null = null;
   private run = 0;
+  // Highest recording run handed out per session, so a view reloaded before any
+  // phrase of the current run was saved can't hand the same run out again.
+  private readonly runs = new Map<number, number>();
+  // Phrases whose write failed, per session, under negative local ids. Not
+  // retried automatically: appending is not idempotent, and a write whose
+  // response was lost may have landed.
+  private readonly unsaved = new Map<number, MeetingSegment[]>();
+  private localIds = 0;
   // Bumped on every start/stop: callbacks of a superseded session are ignored.
   private generation = 0;
   private readonly listeners = new Set<(event: CaptureEvent) => void>();
@@ -83,7 +93,43 @@ export class LiveCaptureStore extends VersionedStore {
 
   /** The error to show in the view of `sessionId`, if any. */
   errorFor(sessionId: number): string | null {
-    return this.errorSessionId === sessionId ? this.error : null;
+    if (this.errorSessionId === sessionId && this.error) return this.error;
+    return this.unsavedFor(sessionId).length > 0 ? SAVE_FAILED : null;
+  }
+
+  /** Phrases of `sessionId` whose write failed (negative ids), oldest first. */
+  unsavedFor(sessionId: number): MeetingSegment[] {
+    return this.unsaved.get(sessionId) ?? [];
+  }
+
+  /** Highest recording run used for `sessionId` in this browser tab. */
+  lastRun(sessionId: number): number {
+    return this.runs.get(sessionId) ?? 0;
+  }
+
+  /** Try once more to save the unsaved phrases of `sessionId`. */
+  async resend(sessionId: number): Promise<void> {
+    for (const local of [...this.unsavedFor(sessionId)]) {
+      const { text, speaker_label, offset_ms } = local;
+      let segment: MeetingSegment;
+      try {
+        segment = await this.persist(sessionId, { text, speaker_label, offset_ms: offset_ms ?? 0 });
+      } catch {
+        continue;
+      }
+      this.setUnsaved(sessionId, this.unsavedFor(sessionId).filter((s) => s.id !== local.id));
+      this.emit({ type: "resolved", sessionId, localId: local.id, segment });
+    }
+  }
+
+  /**
+   * Align with a fresh list of open (unarchived) sessions: another window may
+   * have archived, deleted or ended the one being recorded.
+   */
+  reconcile(sessions: { id: number; status: string }[]): void {
+    if (this.sessionId === null) return;
+    const id = this.sessionId;
+    if (!sessions.some((s) => s.id === id && s.status !== "ended")) this.stop();
   }
 
   /** Whether a view of `sessionId` is on screen (the indicator then stays out). */
@@ -122,7 +168,8 @@ export class LiveCaptureStore extends VersionedStore {
     this.sessionId = sessionId;
     this.title = title;
     this.starting = true;
-    this.run = lastRun + 1;
+    this.run = Math.max(lastRun, this.lastRun(sessionId)) + 1;
+    this.runs.set(sessionId, this.run);
     this.setError(null, null);
     const live = () => generation === this.generation;
     this.session = this.createSession(settings, {
@@ -137,6 +184,7 @@ export class LiveCaptureStore extends VersionedStore {
       onReconnect: () => {
         if (!live()) return;
         this.run += 1;
+        this.runs.set(sessionId, this.run);
         this.emit({ type: "reconnect", sessionId });
       },
       onLost: (message) => {
@@ -209,30 +257,39 @@ export class LiveCaptureStore extends VersionedStore {
   ): Promise<void> {
     const speaker_label = phrase.speakerLabel ? `${this.run}:${phrase.speakerLabel}` : null;
     const body = { text: phrase.text, speaker_label, offset_ms: phrase.offsetMs };
-    let segment = await this.persistWithRetry(sessionId, body);
-    if (segment) {
-      if (this.errorFor(sessionId) === SAVE_FAILED) this.setError(null, null);
-    } else {
-      // No view may be mounted to show the phrase: say so in the banner too.
-      this.setError(sessionId, SAVE_FAILED);
-      segment = { id: -Date.now(), session_id: sessionId, ...body, created_at: new Date().toISOString() };
+    let segment: MeetingSegment;
+    try {
+      segment = await this.persist(sessionId, body);
+    } catch {
+      // Kept here, not only in a view that may be unmounted: the view shows it
+      // again when reopened, the banner reports it, and the user resends it.
+      segment = { id: --this.localIds, session_id: sessionId, ...body, created_at: new Date().toISOString() };
+      this.setUnsaved(sessionId, [...this.unsavedFor(sessionId), segment]);
     }
     this.emit({ type: "segment", sessionId, segment });
   }
 
-  private async persistWithRetry(
-    sessionId: number,
-    body: Parameters<PersistSegment>[1],
-  ): Promise<MeetingSegment | null> {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        return await this.persist(sessionId, body);
-      } catch {
-        /* retried once below, then reported */
-      }
-    }
-    return null;
+  private setUnsaved(sessionId: number, segments: MeetingSegment[]): void {
+    if (segments.length > 0) this.unsaved.set(sessionId, segments);
+    else this.unsaved.delete(sessionId);
+    this.notify();
   }
+}
+
+/**
+ * The transcript to show once a fetch returns: the fetched rows, then phrases
+ * saved since the fetch's snapshot (already in `current`, absent from `rows`),
+ * then the phrases still unsaved. Stale local copies in `current` are dropped:
+ * `unsaved` is the truth for those.
+ */
+export function mergeTranscript(
+  rows: MeetingSegment[],
+  current: MeetingSegment[],
+  unsaved: MeetingSegment[],
+): MeetingSegment[] {
+  const ids = new Set(rows.map((s) => s.id));
+  const newer = current.filter((s) => s.id > 0 && !ids.has(s.id));
+  return [...rows, ...newer, ...unsaved];
 }
 
 function onBeforeUnload(e: BeforeUnloadEvent): void {

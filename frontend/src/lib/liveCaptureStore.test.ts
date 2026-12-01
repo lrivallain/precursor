@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BUSY_ELSEWHERE, LiveCaptureStore, SAVE_FAILED, type CaptureEvent } from "./liveCaptureStore";
+import { BUSY_ELSEWHERE, LiveCaptureStore, SAVE_FAILED, mergeTranscript, type CaptureEvent } from "./liveCaptureStore";
 import type { CaptureCallbacks, CaptureSession, CaptureSettings } from "./liveCaptureSession";
 import type { MeetingSegment } from "./types";
 
@@ -112,33 +112,71 @@ describe("LiveCaptureStore", () => {
     expect(seg.type === "segment" && seg.segment.speaker_label).toBe("2:Guest-2");
   });
 
-  it("retries a failed write once", async () => {
+});
+
+describe("LiveCaptureStore: transcript writes and session changes", () => {
+  it("keeps a phrase it could not save, without retrying, until it is resent", async () => {
     const { store, sessions, persist, events } = setup();
-    persist.mockRejectedValueOnce(new Error("blip"));
+    persist.mockRejectedValueOnce(new Error("offline"));
     store.start({ sessionId: 3, lastRun: 0 });
-    sessions[0].callbacks.onFinal({ text: "saved", speakerLabel: null, offsetMs: 0 });
+    sessions[0].callbacks.onFinal({ text: "kept", speakerLabel: null, offsetMs: 7 });
     await flush();
-    expect(persist).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(store.errorFor(3)).toBe(SAVE_FAILED);
+    expect(store.isCapturing(3)).toBe(true);
+    const [local] = store.unsavedFor(3);
+    expect(local.text).toBe("kept");
+    expect(local.id).toBeLessThan(0);
+    expect(events[0]).toEqual({ type: "segment", sessionId: 3, segment: local });
+
+    // Still kept after the capture stops (the view shows it when reopened).
+    store.stop();
+    expect(store.unsavedFor(3)).toHaveLength(1);
+
+    await store.resend(3);
+    expect(persist).toHaveBeenLastCalledWith(3, { text: "kept", speaker_label: null, offset_ms: 7 });
+    expect(store.unsavedFor(3)).toHaveLength(0);
     expect(store.errorFor(3)).toBeNull();
-    const seg = events[0];
-    expect(seg.type === "segment" && seg.segment.id).toBeGreaterThan(0);
+    const resolved = events[1];
+    expect(resolved.type === "resolved" && resolved.localId).toBe(local.id);
   });
 
-  it("reports a phrase it could not save, keeps it and keeps recording", async () => {
-    const { store, sessions, persist, events } = setup();
-    persist.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+  it("keeps a phrase whose resend fails too", async () => {
+    const { store, sessions, persist } = setup();
+    persist.mockRejectedValue(new Error("offline"));
     store.start({ sessionId: 3, lastRun: 0 });
     sessions[0].callbacks.onFinal({ text: "kept", speakerLabel: null, offsetMs: 0 });
     await flush();
-    expect(store.errorFor(3)).toBe(SAVE_FAILED);
-    expect(store.isCapturing(3)).toBe(true);
-    const seg = events[0];
-    expect(seg.type === "segment" && seg.segment.text).toBe("kept");
-    expect(seg.type === "segment" && seg.segment.id).toBeLessThan(0);
-    // The next successful write clears the warning.
-    sessions[0].callbacks.onFinal({ text: "back", speakerLabel: null, offsetMs: 1 });
+    await store.resend(3);
+    expect(store.unsavedFor(3)).toHaveLength(1);
+  });
+
+  it("never hands out a run twice for a session, whatever the view says", async () => {
+    const { store, sessions, persist } = setup();
+    store.start({ sessionId: 1, lastRun: 2 });
+    sessions[0].callbacks.onReconnect();
+    store.stop();
+    expect(store.lastRun(1)).toBe(4);
+    // A view reloaded before any phrase of run 4 was saved only knows run 2.
+    store.start({ sessionId: 1, lastRun: 2 });
+    sessions[1].callbacks.onFinal({ text: "x", speakerLabel: "Guest-1", offsetMs: 0 });
     await flush();
-    expect(store.errorFor(3)).toBeNull();
+    expect(persist).toHaveBeenLastCalledWith(1, { text: "x", speaker_label: "5:Guest-1", offset_ms: 0 });
+    // Other sessions keep their own numbering.
+    store.stop();
+    expect(store.lastRun(2)).toBe(0);
+  });
+
+  it("stops when another window archives, deletes or ends the session", () => {
+    const { store } = setup();
+    store.start({ sessionId: 1, lastRun: 0 });
+    store.reconcile([{ id: 1, status: "active" }, { id: 2, status: "ended" }]);
+    expect(store.isCapturing(1)).toBe(true);
+    store.reconcile([{ id: 1, status: "ended" }]);
+    expect(store.sessionId).toBeNull();
+    store.start({ sessionId: 2, lastRun: 0 });
+    store.reconcile([{ id: 1, status: "active" }]);
+    expect(store.sessionId).toBeNull();
   });
 
   it("stops when its session is archived, deleted or ended, even while starting", () => {
@@ -181,5 +219,25 @@ describe("LiveCaptureStore", () => {
     sessions[0].callbacks.onLost("Lost connection");
     expect(store.sessionId).toBeNull();
     expect(store.errorFor(5)).toBe("Lost connection");
+  });
+});
+
+describe("mergeTranscript", () => {
+  const seg = (id: number, text = `p${id}`) =>
+    ({ id, session_id: 1, text, speaker_label: null, offset_ms: 0, created_at: "now" }) as MeetingSegment;
+
+  it("keeps phrases saved after the fetch's snapshot", () => {
+    const merged = mergeTranscript([seg(1), seg(2)], [seg(3)], []);
+    expect(merged.map((s) => s.id)).toEqual([1, 2, 3]);
+  });
+
+  it("does not duplicate phrases already in the fetch", () => {
+    const merged = mergeTranscript([seg(1), seg(2)], [seg(2), seg(3)], []);
+    expect(merged.map((s) => s.id)).toEqual([1, 2, 3]);
+  });
+
+  it("shows the unsaved phrases and drops stale local copies", () => {
+    const merged = mergeTranscript([seg(1)], [seg(-1), seg(-2)], [seg(-2)]);
+    expect(merged.map((s) => s.id)).toEqual([1, -2]);
   });
 });

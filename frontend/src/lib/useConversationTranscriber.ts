@@ -30,6 +30,8 @@ interface Options {
    * the first connect: Azure re-numbers speakers on each new session.
    */
   onReconnect?: () => void;
+  /** An unsaved phrase (negative `localId`) was resent and saved. */
+  onResolved?: (localId: number, segment: MeetingSegment) => void;
 }
 
 interface Result {
@@ -41,6 +43,10 @@ interface Result {
   /** The current interim (in-progress) phrase of this session's recording. */
   interim: string;
   error: string | null;
+  /** Phrases of this session whose write failed. */
+  unsaved: number;
+  /** Try once more to save them. */
+  resend: () => void;
   start: () => void;
   stop: () => void;
 }
@@ -106,19 +112,23 @@ export function useConversationTranscriber({
   lastRun,
   onSegment,
   onReconnect,
+  onResolved,
 }: Options): Result {
   const capture = useLiveCapture();
   const mine = capture.isCapturing(sessionId);
 
   const onSegmentRef = useRef(onSegment);
   const onReconnectRef = useRef(onReconnect);
+  const onResolvedRef = useRef(onResolved);
   onSegmentRef.current = onSegment;
   onReconnectRef.current = onReconnect;
+  onResolvedRef.current = onResolved;
   useEffect(
     () =>
       liveCaptureStore.onEvent((event) => {
         if (event.sessionId !== sessionId) return;
         if (event.type === "segment") onSegmentRef.current(event.segment);
+        else if (event.type === "resolved") onResolvedRef.current?.(event.localId, event.segment);
         else onReconnectRef.current?.();
       }),
     [sessionId],
@@ -143,6 +153,8 @@ export function useConversationTranscriber({
     starting: mine && capture.starting,
     interim: mine ? capture.interim : "",
     error: capture.errorFor(sessionId),
+    unsaved: capture.unsavedFor(sessionId).length,
+    resend: () => void liveCaptureStore.resend(sessionId),
     start,
     stop,
   };

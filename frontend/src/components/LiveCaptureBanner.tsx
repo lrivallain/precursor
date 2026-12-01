@@ -11,6 +11,7 @@ export function LiveCaptureBanner() {
   if (sessionId === null || capture.isViewed(sessionId)) return null;
   const name = capture.title || "a live session";
   const error = capture.errorFor(sessionId);
+  const unsaved = capture.unsavedFor(sessionId).length;
   return (
     <div
       role="status"
@@ -22,6 +23,16 @@ export function LiveCaptureBanner() {
         <span className="text-muted"> · {name}</span>
         {error && <span className="text-red-500"> · {error}</span>}
       </span>
+      {unsaved > 0 && (
+        <button
+          type="button"
+          onClick={() => void capture.resend(sessionId)}
+          data-tooltip="Try saving the phrases that failed again"
+          className="px-2 py-1 rounded border border-border text-xs"
+        >
+          Resend {unsaved}
+        </button>
+      )}
       <button
         type="button"
         onClick={() => capture.stop()}

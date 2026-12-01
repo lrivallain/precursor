@@ -25,6 +25,7 @@ import type {
 import { api } from "../lib/api";
 import { useSettings } from "../lib/settingsStore";
 import { useSummaryTemplates } from "../lib/useSummaryTemplates";
+import { liveCaptureStore, mergeTranscript } from "../lib/liveCaptureStore";
 import {
   listAudioInputDevices,
   useConversationTranscriber,
@@ -50,7 +51,7 @@ import { Markdown } from "./Markdown";
 import { HighlightedText } from "../lib/searchHighlight";
 import { shiftIndex, shiftMarkers } from "../lib/transcriptSelection";
 import { useTranscriptSelection } from "./useTranscriptSelection";
-import { RecordingBoundary, SegmentTextEditor } from "./LiveTranscriptParts";
+import { CaptureErrorBar, RecordingBoundary, SegmentTextEditor } from "./LiveTranscriptParts";
 import { SelectGutter, TranscriptSelectToggle, TranscriptSelectionBar } from "./TranscriptSelectionBar";
 
 // Persisted audio-capture preferences (input device + mic mix-in). Kept in
@@ -393,8 +394,7 @@ export function LiveView({
   // it as a comment on this issue.
   const topicIssueNumber = linkedTopic?.github_issue_number ?? null;
 
-  // The capture store already saved the phrase (it keeps recording while this
-  // view is away); a reload may have fetched it too, hence the id check.
+  // Saved by the capture store; a reload may have fetched it too (id check).
   const handleSegment = useCallback(
     (saved: MeetingSegment) => {
       pushSuggestion(saved.text, saved.speaker_label);
@@ -403,18 +403,21 @@ export function LiveView({
     [pushSuggestion],
   );
 
+  // A phrase whose write had failed was resent and saved.
+  const handleResolved = useCallback((localId: number, saved: MeetingSegment) => {
+    setSegments((prev) => prev.map((s) => (s.id === localId ? saved : s)));
+  }, []);
+
   // A transparent reconnect (Azure ~20-min 1006 drop, recovered without a hard
   // cut) re-numbers speakers, so start a fresh voice-attribution run and mark
   // the boundary as a reconnect.
   const handleReconnect = useCallback(() => {
-    runRef.current += 1;
     if (segCountRef.current > 0) {
       setRecordingBoundaries((b) => [...b, { index: segCountRef.current, kind: "reconnect" }]);
     }
   }, []);
 
-  // The recording itself lives in liveCaptureStore: it outlives this view, and
-  // the store guards a page unload while it runs.
+  // The recording lives in liveCaptureStore and outlives this view.
   const transcriber = useConversationTranscriber({
     sessionId: session.id,
     title: session.title,
@@ -425,16 +428,15 @@ export function LiveView({
     lastRun: () => runRef.current,
     onSegment: handleSegment,
     onReconnect: handleReconnect,
+    onResolved: handleResolved,
   });
   const recording = transcriber.listening;
   const starting = transcriber.starting;
   const interim = transcriber.interim;
 
-  // When a new recording run starts, bump the run ordinal so its diarization
-  // labels are namespaced to this run; draw a boundary separator on a resume.
+  // Draw a boundary separator when a recording resumes on this transcript.
   useEffect(() => {
     if (recording && !prevListeningRef.current) {
-      runRef.current += 1;
       if (segCountRef.current > 0) {
         setRecordingBoundaries((b) => [...b, { index: segCountRef.current, kind: "resume" }]);
       }
@@ -486,10 +488,12 @@ export function LiveView({
     void api.meetings.listSegments(session.id)
       .then((rows) => {
         if (!cancelled) {
-          setSegments(rows);
+          // Keep phrases saved after the fetch's snapshot, and unsaved ones.
+          setSegments((prev) =>
+            mergeTranscript(rows, prev, liveCaptureStore.unsavedFor(session.id)),
+          );
           lastAnalyzedRef.current = rows.length;
-          // Continue run numbering above any run already present in the
-          // stored transcript so a restart never reuses a prior run's labels.
+          // Highest stored run; the capture store also tracks runs it handed out.
           runRef.current = rows.reduce((m, r) => Math.max(m, labelRun(r.speaker_label)), 0);
         }
       })
@@ -1591,11 +1595,7 @@ export function LiveView({
         </div>
       </div>
 
-      {transcriber.error && (
-        <div className="border-b border-border bg-red-500/10 px-4 py-1.5 text-[12px] text-red-500">
-          {transcriber.error}
-        </div>
-      )}
+      <CaptureErrorBar error={transcriber.error} unsaved={transcriber.unsaved} onResend={transcriber.resend} />
       {!sttReady && (
         <div className="border-b border-border bg-amber-500/10 px-4 py-1.5 text-[12px] text-amber-700 dark:text-amber-300">
           Azure Speech isn&apos;t configured — set a Speech key + endpoint in

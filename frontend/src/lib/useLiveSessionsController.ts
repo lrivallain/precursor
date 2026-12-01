@@ -119,7 +119,10 @@ export function useLiveSessionsController(
         // A meeting session was created, renamed, ended, or deleted (possibly in
         // another tab). Refresh the list if we've loaded it so the Live section
         // stays current.
-        if (meetingSessionsRef.current !== null) void loadMeetingSessions();
+        // A running capture also needs it: its session may be gone or ended.
+        if (meetingSessionsRef.current !== null || liveCaptureStore.sessionId !== null) {
+          void loadMeetingSessions();
+        }
       }
     });
     return () => {
@@ -133,6 +136,7 @@ export function useLiveSessionsController(
   async function loadMeetingSessions(): Promise<MeetingSession[]> {
     const list = await api.meetings.listSessions();
     setMeetingSessions(list);
+    liveCaptureStore.reconcile(list);
     return list;
   }
 
