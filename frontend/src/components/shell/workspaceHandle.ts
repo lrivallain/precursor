@@ -1,0 +1,69 @@
+import { useEffect, useId, useRef } from "react";
+import type { Emitter } from "../../lib/externalStore";
+import { workspaceRegistry, type ArchiveHandlers, type WorkspaceHandle } from "../../lib/workspaceRegistry";
+import type { Workspace } from "./useWorkspace";
+import type { WorkspaceActions } from "./workspaceActions";
+
+/**
+ * Register this workspace with `workspaceRegistry`, so the app shell can reach
+ * it while it is the active one. Rebuilt every render; the registry reads the
+ * latest through a ref, so a call always sees the current state.
+ */
+export function useWorkspaceHandle(w: Workspace, actions: WorkspaceActions, jumps: Emitter): void {
+  const handle: WorkspaceHandle = {
+    currentlyViewed: w.currentlyViewed,
+    streamComplete: (kind, id) =>
+      kind === "chat" ? w.chats.handleStreamComplete(id) : w.topics.handleStreamComplete(id),
+    changeMode: actions.changeMode,
+    goHome: actions.goHome,
+    openSearchResult: actions.openSearchResult,
+    newFromShortcut: actions.newFromShortcut,
+    askIQ: (question) => void actions.askIQ(question),
+    openAgent: (id) => void w.agents.openAgent(id),
+    newStepPlan: () => void actions.changeMode("steps").then(() => w.steps.startNew()),
+    paletteQuery: () => (w.atHome ? "" : w.highlight.searchHighlight.trim()),
+    collectionsChanged: () => void w.topics.refreshCollections(),
+    archive: archiveHandlers(w),
+    openTopic: w.topics.openFromEvent,
+    openChat: w.chats.openFromEvent,
+    openAgentEvent: w.agents.openFromEvent,
+    messageJump: jumps.emit,
+  };
+  const ref = useRef(handle);
+  ref.current = handle;
+  const id = useId();
+  useEffect(() => workspaceRegistry.register(id, ref), [id]);
+}
+
+// Restores refresh the shared lists; a deletion also drops the selection when
+// it was the deleted item.
+function archiveHandlers(w: Workspace): ArchiveHandlers {
+  const { topics, chats, agents, workflows, steps, live } = w;
+  return {
+    onTopicRestored: () => void topics.refreshTree(),
+    onTopicDeleted: (id) => {
+      if (topics.activeTopic?.id === id) topics.setActiveTopic(null);
+      void topics.refreshTree();
+    },
+    onChatRestored: () => chats.reloadChatList(),
+    onChatDeleted: (id) => {
+      if (chats.activeChat?.id === id) chats.setActiveChat(null);
+      chats.reloadChatList();
+    },
+    onAgentRestored: () => void agents.loadAgents(),
+    onAgentDeleted: (id) => {
+      if (agents.activeAgentId === id) agents.setActiveAgentId(null);
+      void agents.loadAgents();
+    },
+    onWorkflowsChanged: () => workflows.refreshWorkflows(),
+    onStepPlansChanged: (deletedId) => {
+      if (deletedId != null && steps.activePlanId === deletedId) void steps.openPlan(null);
+      steps.reload();
+    },
+    onSessionRestored: () => void live.loadMeetingSessions(),
+    onSessionDeleted: (id) => {
+      if (live.activeSessionId === id) live.setActiveSessionId(null);
+      void live.loadMeetingSessions();
+    },
+  };
+}

@@ -12,7 +12,7 @@ import { useRouteSource } from "./useRoute";
 import type { Workspace } from "./types";
 import { subscribeOpenWorkspaceFile, workspaceFileUrl } from "./workspaceLink";
 
-// Shell state the workspaces section reads or drives. App's once-registered
+// Shell state the workspaces section reads or drives. The workspace's once-registered
 // `syncFromUrl` and the other sections' once-registered listeners keep the
 // first render's `closeRoute` / `syncFromRoute`, so those only touch state
 // setters.
@@ -39,8 +39,8 @@ export interface WorkspacesController {
     filePath: string | null,
     discussion?: WsDiscussionRef | null,
   ) => void;
-  // Stable: once-registered listeners (App's `syncFromUrl`, the agents
-  // controller's `precursor:open-agent`) hold the first render's copy.
+  // Stable: once-registered listeners (the workspace's `syncFromUrl`) hold the
+  // first render's copy.
   closeRoute: () => void;
   syncFromRoute: () => void;
   startNew: () => void;

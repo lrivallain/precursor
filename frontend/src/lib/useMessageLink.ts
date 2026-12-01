@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { MessageJumpContext } from "./messageJump";
 import { parseAppRoute } from "./routes";
 import { useRoute } from "./useRoute";
 
@@ -37,11 +38,8 @@ export function useMessageJump({
 }): string | null {
   const [error, setError] = useState<{ target: string; key: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const jump = () => setAttempt((value) => value + 1);
-    window.addEventListener("precursor:message-jump", jump);
-    return () => window.removeEventListener("precursor:message-jump", jump);
-  }, []);
+  const jumps = useContext(MessageJumpContext);
+  useEffect(() => jumps.subscribe(() => setAttempt((value) => value + 1)), [jumps]);
   const callbacks = useRef({ prepare, unpin });
   callbacks.current = { prepare, unpin };
   useEffect(() => {

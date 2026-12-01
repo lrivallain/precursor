@@ -29,9 +29,13 @@ precursor/backend/
     mcp/             MCP client (client.py) and built-in servers
       precursor_tools/   tools of the built-in "precursor" server, one module per group
 frontend/src/
+  App.tsx            AppShell around the workspaces (one today, on the browser history)
   lib/               API client, stores, hooks, pure helpers
     generated/       apiTypes.ts, generated from the backend (never edit)
   components/        React components; a feature with several files gets a folder
+    shell/           AppShell (app-wide: settings and archive panels, command palette, global
+                     shortcuts, read sync, app-level window events) and TabWorkspace (one view:
+                     section, selection, controllers, sidebar, main pane, document title)
     settings/        the settings panel's tabs, their state hooks and cards
     agent/           the agent cockpit (AgentView): timeline, panes, insights rail, start form
 tests/               pytest suite (backend); frontend unit tests sit next to the code (*.test.ts)
@@ -96,6 +100,10 @@ Conventions that keep this reusable:
 | A dropdown | `Select` | `components/Select.tsx` |
 | An async action with a busy flag and an inline error | `useBusyAction()` | `lib/useBusyAction.ts` |
 | A "Copied!" style feedback that clears itself | `useFlash(ms)` | `lib/useFlash.ts` |
+| Something app-wide (once per window): a modal, a global shortcut, a window listener, a single store callback | `AppShell`; a workspace opens its panels through `useShell()` (`openPalette`, `openSettings`, `openArchive`) | `components/shell/AppShell.tsx`, `components/shell/shellContext.ts` |
+| Per-view state (section, selection, a section controller, sidebar or main pane) | `TabWorkspace`: state in `useWorkspace`, controllers in `useSectionControllers`, navigation in `workspaceActions.ts` | `components/shell/` |
+| Act on the view the user is looking at from app-wide code (palette, shortcuts, read sync, notifications, an app-level window event) | `workspaceRegistry.dispatch((ws) => ...)` on the active workspace's `WorkspaceHandle`; a no-op when none is active. Add the action to `WorkspaceHandle` and `useWorkspaceHandle` rather than a `window` listener in a controller | `lib/workspaceRegistry.ts`, `components/shell/workspaceHandle.ts` |
+| Fire an app-level open event from any component | `openTopic`, `openChat` (`sideChats.ts`), `precursor:open-agent`, `precursor:message-jump`; `useWorkspaceEvents` routes them to the active workspace; a discussion retries its jump through `MessageJumpContext` | `lib/useWorkspaceEvents.ts`, `lib/messageJump.ts` |
 | Agent timeline rows, exchanges and folds | `buildRows`, `buildCockpitTimeline` | `lib/agentWorkflow.ts`, `lib/agentCockpitTimeline.ts` |
 | Live speech capture that outlives its view (one at a time), its state and stop action | `liveCaptureStore` / `useLiveCapture()`; the Live view's handle is `useConversationTranscriber` | `lib/liveCaptureStore.ts`, `lib/liveCaptureSession.ts` |
 | The M365 agenda (WorkIQ) and its Past / Current & upcoming list; hide M365 surfaces when WorkIQ is off | `useAgenda()`, `MeetingAgendaList`, `useM365Enabled()` | `lib/useAgenda.ts`, `components/MeetingAgendaList.tsx`, `lib/settingsStore.ts` |
@@ -109,6 +117,11 @@ Conventions that keep this reusable:
 - A list more than one view reads lives in a store, not in a controller's
   `useState`. The bus drops this window's own events, so a change made here
   updates the store directly (`load()` or `patch()`) for every reader to see.
+- Several workspaces may be mounted at once (tabs, #533), each in its own
+  `RouteSourceProvider`. Anything that must exist once per window lives in
+  `AppShell`; a workspace reaches it through `useShell()`, and the shell
+  reaches the active workspace through `workspaceRegistry`, never a raw
+  `window` listener in a controller.
 - A component holds layout; state and effects that are more than a few lines
   go in a `use*` hook in `lib/` (or next to the component when only it uses
   them).

@@ -35,7 +35,7 @@ export interface AgentRunError {
 }
 
 // Shell state the agents section reads or drives. The once-registered listeners
-// below (`precursor:open-agent`, the event bus) keep the first render's deps, so
+// below (the event bus) keep the first render's deps, so
 // every function passed here must be stable or read current values via refs.
 export interface AgentsControllerDeps {
   sidebarMode: SidebarMode;
@@ -93,6 +93,8 @@ export interface AgentsController {
   syncFromRoute: (r: AppRoute) => void;
   enterOverview: () => void;
   startNew: () => void;
+  /** `precursor:open-agent`, routed here by the app shell when this view is active. */
+  openFromEvent: (detail: { id: number | null; topicId?: number }) => void;
 }
 
 export function useAgentsController(deps: AgentsControllerDeps): AgentsController {
@@ -253,23 +255,18 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
     }
   }, [agents]);
 
-  useEffect(() => {
-    function onOpenAgent(e: Event): void {
-      const detail = (e as CustomEvent<{ id: number | null; topicId?: number }>).detail;
-      const id = detail?.id ?? null;
-      // A null id opens the new-agent form; carry the topic so it's preselected.
-      setAgentDraftTopicId(id == null ? (detail?.topicId ?? null) : null);
-      pendingAgentRef.current = null;
-      setActiveAgentId(id);
-      setAgentComposerOpen(id == null);
-      setAtHome(false);
-      closeMobileNav();
-      closeWsRoute();
-      setSidebarMode("agents");
-    }
-    window.addEventListener("precursor:open-agent", onOpenAgent);
-    return () => window.removeEventListener("precursor:open-agent", onOpenAgent);
-  }, []);
+  function openFromEvent(detail: { id: number | null; topicId?: number }): void {
+    const id = detail.id ?? null;
+    // A null id opens the new-agent form; carry the topic so it's preselected.
+    setAgentDraftTopicId(id == null ? (detail.topicId ?? null) : null);
+    pendingAgentRef.current = null;
+    setActiveAgentId(id);
+    setAgentComposerOpen(id == null);
+    setAtHome(false);
+    closeMobileNav();
+    closeWsRoute();
+    setSidebarMode("agents");
+  }
 
   // Every load of the shared roster, whichever view asked for it, notifies on
   // background completions and approval requests. After a bus-triggered one,
@@ -509,5 +506,6 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
     syncFromRoute,
     enterOverview,
     startNew,
+    openFromEvent,
   };
 }

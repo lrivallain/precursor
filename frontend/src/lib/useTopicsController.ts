@@ -14,7 +14,7 @@ import { openNotes } from "./notesOpen";
 import { topicsModeUrl, topicUrl, type AppRoute } from "./routes";
 import { useRouteSource } from "./useRoute";
 import { useConfirm } from "../components/ConfirmDialog";
-import { archiveTopic, OPEN_TOPIC_EVENT, type OpenTopicDetail } from "./sideChats";
+import { archiveTopic } from "./sideChats";
 import { convKey, streamStore } from "./streamStore";
 import { collectionListStore, topicTreeStore } from "./topicStores";
 import { findTitle, totalUnread } from "./topicTree";
@@ -73,6 +73,8 @@ export interface TopicsController {
   togglePin: () => Promise<void>;
   openPromotedTopic: (topic: Topic) => Promise<void>;
   handleStreamComplete: (topicId: number) => Promise<void>;
+  /** `OPEN_TOPIC_EVENT`, routed here by the app shell when this view is active. */
+  openFromEvent: (topicId: number) => void;
   setRoleForActive: (roleName: string | null) => Promise<void>;
   sectionUrl: () => string;
   modeUrl: () => string;
@@ -452,25 +454,19 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
   }
 
   // A side chat's back-link: leave for Topics and open its parent.
-  useEffect(() => {
-    function onOpenTopic(e: Event): void {
-      const id = (e as CustomEvent<OpenTopicDetail>).detail?.topicId;
-      if (id == null) return;
-      void (async () => {
-        try {
-          const topic = await api.topics.get(id);
-          setAtHome(false);
-          setSidebarMode("topics");
-          closeMobileNav();
-          await selectTopic(topic);
-        } catch {
-          // deleted since the link was drawn; stay put
-        }
-      })();
-    }
-    window.addEventListener(OPEN_TOPIC_EVENT, onOpenTopic);
-    return () => window.removeEventListener(OPEN_TOPIC_EVENT, onOpenTopic);
-  }, []);
+  function openFromEvent(id: number): void {
+    void (async () => {
+      try {
+        const topic = await api.topics.get(id);
+        setAtHome(false);
+        setSidebarMode("topics");
+        closeMobileNav();
+        await selectTopic(topic);
+      } catch {
+        // deleted since the link was drawn; stay put
+      }
+    })();
+  }
 
   async function handleSelect(id: number): Promise<void> {
     closeMobileNav();
@@ -637,6 +633,7 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
     togglePin,
     openPromotedTopic,
     handleStreamComplete,
+    openFromEvent,
     setRoleForActive,
     sectionUrl,
     modeUrl,

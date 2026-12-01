@@ -1,6 +1,5 @@
 {
   "file-size": {
-    "frontend/src/App.tsx": 1025,
     "frontend/src/components/AgentDashboard.tsx": 834,
     "frontend/src/components/ChatPanel.tsx": 899,
     "frontend/src/components/CommandPalette.tsx": 830,
@@ -91,9 +90,6 @@
     "tests/test_step_plans.py::PLR0915": 2
   },
   "oxlint": {
-    "frontend/src/App.tsx::eslint(complexity)": 2,
-    "frontend/src/App.tsx::eslint(max-lines-per-function)": 1,
-    "frontend/src/App.tsx::react-hooks(exhaustive-deps)": 2,
     "frontend/src/components/AboutModal.tsx::eslint(complexity)": 1,
     "frontend/src/components/AgentDashboard.tsx::eslint(complexity)": 2,
     "frontend/src/components/AgentDashboard.tsx::eslint(max-lines-per-function)": 2,
@@ -257,10 +253,10 @@
     "frontend/src/lib/useAgentRuntime.ts::eslint(complexity)": 1,
     "frontend/src/lib/useAgentsController.ts::eslint(complexity)": 1,
     "frontend/src/lib/useAgentsController.ts::eslint(max-lines-per-function)": 1,
-    "frontend/src/lib/useAgentsController.ts::react-hooks(exhaustive-deps)": 2,
+    "frontend/src/lib/useAgentsController.ts::react-hooks(exhaustive-deps)": 1,
     "frontend/src/lib/useAzureSpeech.ts::eslint(max-lines-per-function)": 1,
     "frontend/src/lib/useChatsController.ts::eslint(max-lines-per-function)": 1,
-    "frontend/src/lib/useChatsController.ts::react-hooks(exhaustive-deps)": 2,
+    "frontend/src/lib/useChatsController.ts::react-hooks(exhaustive-deps)": 1,
     "frontend/src/lib/useConversation.ts::eslint(max-lines-per-function)": 1,
     "frontend/src/lib/useGlobalShortcuts.ts::eslint(complexity)": 1,
     "frontend/src/lib/useGlobalShortcuts.ts::react-hooks(exhaustive-deps)": 2,
@@ -269,7 +265,6 @@
     "frontend/src/lib/useNotesDraft.ts::eslint(max-lines-per-function)": 1,
     "frontend/src/lib/useNotesDraft.ts::react-hooks(exhaustive-deps)": 1,
     "frontend/src/lib/usePluginSections.ts::react-hooks(exhaustive-deps)": 2,
-    "frontend/src/lib/useReadSync.ts::react-hooks(exhaustive-deps)": 2,
     "frontend/src/lib/useRemindersController.ts::react-hooks(exhaustive-deps)": 1,
     "frontend/src/lib/useSearchHighlightController.ts::eslint(complexity)": 1,
     "frontend/src/lib/useSearchHighlightController.ts::react-hooks(exhaustive-deps)": 1,
@@ -278,7 +273,7 @@
     "frontend/src/lib/useTopicSummaryDraft.ts::react-hooks(exhaustive-deps)": 2,
     "frontend/src/lib/useTopicsController.ts::eslint(complexity)": 1,
     "frontend/src/lib/useTopicsController.ts::eslint(max-lines-per-function)": 1,
-    "frontend/src/lib/useTopicsController.ts::react-hooks(exhaustive-deps)": 2,
+    "frontend/src/lib/useTopicsController.ts::react-hooks(exhaustive-deps)": 1,
     "frontend/src/lib/useWindowedMessages.ts::eslint(complexity)": 1,
     "frontend/src/lib/useWorkflowsController.ts::react-hooks(exhaustive-deps)": 1,
     "frontend/src/lib/workflows.ts::eslint(complexity)": 2
