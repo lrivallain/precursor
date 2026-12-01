@@ -6,6 +6,7 @@ import { DetachedDraftHost } from "../DetachedDraftHost";
 import { SettingsPanel } from "../SettingsPanel";
 import { ShortcutsHelp } from "../ShortcutsHelp";
 import { TooltipProvider } from "../Tooltip";
+import { TabBar } from "../tabs/TabBar";
 import { tabPaletteItems } from "../tabs/tabPaletteItems";
 import { useTabShortcuts } from "../tabs/useTabShortcuts";
 import { useTabs, useTabsWindowSync } from "../tabs/useTabs";
@@ -103,7 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <ShellContext.Provider value={services}>
       {/* App-wide UI acts on the route of the active tab. */}
       <RouteSourceProvider source={getTabsStore().activeSource}>
-      <div className="flex h-full w-full bg-bg text-text">
+      <div className="flex h-full w-full flex-col bg-bg text-text">
         <TooltipProvider />
         <DetachedDraftHost />
         {paletteOpen && (
@@ -115,7 +116,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
         )}
         {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
-        {children}
+        {/* Above everything: each tab has its own sidebar too. */}
+        <TabBar />
+        <div className="flex min-h-0 w-full flex-1">{children}</div>
         {settingsOpen && (
           <SettingsPanel
             initialCategory={settingsCategory}

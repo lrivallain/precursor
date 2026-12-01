@@ -53,6 +53,7 @@ import { shiftIndex, shiftMarkers } from "../lib/transcriptSelection";
 import { useTranscriptSelection } from "./useTranscriptSelection";
 import { CaptureErrorBar, RecordingBoundary, SegmentTextEditor } from "./LiveTranscriptParts";
 import { SelectGutter, TranscriptSelectToggle, TranscriptSelectionBar } from "./TranscriptSelectionBar";
+import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 // Persisted audio-capture preferences (input device + mic mix-in). Kept in
 // localStorage so a user's choice carries across sessions and app restarts.
@@ -469,7 +470,7 @@ export function LiveView({
   }, [session.id]);
 
   // Load the existing transcript + insights when opening a session.
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     let cancelled = false;
     setSegments([]);
     setInsights([]);
@@ -506,7 +507,6 @@ export function LiveView({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.id]);
 
   // List input devices once STT is configured, without touching the mic: a
@@ -542,7 +542,7 @@ export function LiveView({
   }, [captureMic]);
 
   // Auto-scroll the transcript as phrases arrive.
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     const el = transcriptRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [segments, interim]);
@@ -1486,7 +1486,7 @@ export function LiveView({
   // created session would otherwise open on whatever tab was last active (e.g.
   // Summary from a prior session). A new session has no recorded content yet —
   // land it on the first tab so the user starts at the top, not mid-panel.
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     const isFresh =
       !session.summary &&
       !session.started_at &&

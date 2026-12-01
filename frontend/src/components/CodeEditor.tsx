@@ -12,6 +12,7 @@ import {
 } from "../lib/monaco";
 import { isDefinitionFile } from "./DefinitionFileIssues";
 import type { LineChange } from "../lib/diffGutter";
+import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 /** A finding to underline, e.g. from the definitions check. 1-based, end exclusive. */
 export interface EditorMarker {
@@ -63,6 +64,9 @@ export interface CodeEditorProps {
  * Monaco editing one workspace file. Its model lives as long as the component,
  * so keep it mounted (hidden) to preserve undo history across a preview.
  */
+// Editors open on each model (by URI), so closing one tab keeps another's.
+const modelUsers = new Map<string, number>();
+
 export function CodeEditor({
   modelKey,
   path,
@@ -88,7 +92,7 @@ export function CodeEditor({
   // What the editor reported and the parent may not have rendered yet.
   const emitted = useRef<string[]>([]);
 
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     let disposed = false;
     let dispose = () => {};
     // A definition file waits for its schema: configuring it later would
@@ -114,6 +118,8 @@ export function CodeEditor({
     const model =
       monaco.editor.getModel(uri) ??
       monaco.editor.createModel(latestValue.current, languageFor(path), uri);
+    const key = uri.toString();
+    modelUsers.set(key, (modelUsers.get(key) ?? 0) + 1);
     const instance = monaco.editor.create(element, {
       model,
       ...EDITOR_FONT,
@@ -151,7 +157,13 @@ export function CodeEditor({
       changes.dispose();
       cursor.dispose();
       instance.dispose();
-      model.dispose();
+      // Two tabs may show the same file: the model goes with its last editor.
+      const users = (modelUsers.get(key) ?? 1) - 1;
+      if (users > 0) modelUsers.set(key, users);
+      else {
+        modelUsers.delete(key);
+        model.dispose();
+      }
       editorRef.current = null;
       setEditor(null);
     };

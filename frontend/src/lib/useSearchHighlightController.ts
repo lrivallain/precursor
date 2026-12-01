@@ -169,7 +169,8 @@ export function useSearchHighlightController(
     if (!searchHighlight.trim() || atHome || /^#(?:message|event)=/.test(route.location().hash)) return;
     let tries = 0;
     const id = window.setInterval(() => {
-      const el = document.querySelector(".search-hl");
+      // The first match on screen: hidden tabs keep theirs in the document.
+      const el = [...document.querySelectorAll(".search-hl")].find((hit) => hit.getClientRects().length > 0);
       if (el) {
         el.scrollIntoView({ block: "center", behavior: "smooth" });
         window.clearInterval(id);

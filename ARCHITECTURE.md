@@ -109,6 +109,7 @@ Conventions that keep this reusable:
 | A desktop notification (a reply, an approval, a fired reminder, a workflow outcome) | `useAppNotifications` (called once by `AppShell`): a bus subscription and the list stores' `onLoaded` hooks, reading the setting when it fires; never from a controller, which every mounted view runs | `lib/appNotifications.ts`, `lib/notifications.ts` |
 | Agent timeline rows, exchanges and folds | `buildRows`, `buildCockpitTimeline` | `lib/agentWorkflow.ts`, `lib/agentCockpitTimeline.ts` |
 | The window's tabs: open, activate, close, reopen; each tab's route source; status dots; mounted tabs | `getTabsStore()` (`open`, `activate`, `source(id)`, `activeSource`, `findTarget`, `report`) over the pure helpers in `lib/tabs.ts` (dedupe by `targetKey`, LRU `mountedIds`); `useTabs()`, `tabStatus` | `lib/tabsStore.ts`, `lib/tabs.ts`, `lib/tabStatus.ts`, `components/tabs/` |
+| An effect that loads into, resets or tears down user state (drafts, attachments, editors, pending undos, scroll) in a view that may sit in a hidden tab | `useKeepAliveEffect(effect, deps)`: a tab switch neither cleans it up nor runs it again; keep `useEffect` for subscriptions, which should pause while hidden. `scripts/check_tabs_keepalive.js` checks the round trip on the demo | `lib/useKeepAliveEffect.ts` |
 | Live speech capture that outlives its view (one at a time), its state and stop action | `liveCaptureStore` / `useLiveCapture()`; the Live view's handle is `useConversationTranscriber` | `lib/liveCaptureStore.ts`, `lib/liveCaptureSession.ts` |
 | The M365 agenda (WorkIQ) and its Past / Current & upcoming list; hide M365 surfaces when WorkIQ is off | `useAgenda()`, `MeetingAgendaList`, `useM365Enabled()` | `lib/useAgenda.ts`, `components/MeetingAgendaList.tsx`, `lib/settingsStore.ts` |
 | Show a conversation canvas, or render a workspace file's preview | `CanvasBlock` (```canvas fence), `parseCanvasRef`, `WorkspaceFilePreview`, `workspaceFileTypes` | `components/CanvasBlock.tsx`, `lib/canvas.ts`, `components/WorkspaceFilePreview.tsx` |
@@ -123,7 +124,11 @@ Conventions that keep this reusable:
   updates the store directly (`load()` or `patch()`) for every reader to see.
 - Several workspaces may be mounted at once (tabs, #538), each in its own
   `RouteSourceProvider` on its tab's source (`tabsStore.source(id)`) and
-  inside `<Activity>`: a hidden tab keeps its state, its effects are paused. Anything that must exist once per window (a modal,
+  inside `<Activity>`: a hidden tab keeps its state, its effects are paused,
+  and they run again when it is shown, as for a fresh mount. An effect whose
+  setup resets state or whose cleanup destroys it uses `useKeepAliveEffect`.
+  A lookup by id or selector in the document must stay inside its own tab
+  (hidden tabs keep their DOM). Anything that must exist once per window (a modal,
   a window listener, a notification) lives in `AppShell`; a workspace reaches it through `useShell()`, and the shell
   reaches the active workspace through `workspaceRegistry`, never a raw
   `window` listener in a controller.

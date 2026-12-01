@@ -6,6 +6,7 @@ import {
   unsupportedAttachmentMessage,
 } from "./attachments";
 import type { Attachment } from "./types";
+import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 export interface UsePendingAttachmentsOptions {
   /** Identity of the owning conversation; a change flushes orphaned uploads. */
@@ -45,7 +46,7 @@ export function usePendingAttachments({
 
   // On conversation change / unmount, drop unsent attachments and delete them
   // server-side so they don't linger as orphan rows.
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     return () => {
       const orphans = pendingAttachmentsRef.current;
       pendingAttachmentsRef.current = [];

@@ -46,7 +46,7 @@ class SettingsPayload(BaseModel):
     # When true, the floating quick-actions launcher is shown on every screen.
     show_quick_actions: bool | None = None
     # How many in-app tabs keep their view mounted (older ones are discarded).
-    tabs_max_mounted: int | None = None
+    tabs_max_mounted: int | None = Field(default=None, ge=1, le=30)
     # When true, the SPA shows a browser notification on turn completion while
     # the window is unfocused (requires the user to grant browser permission).
     notifications_enabled: bool | None = None

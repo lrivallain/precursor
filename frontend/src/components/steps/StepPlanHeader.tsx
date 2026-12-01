@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Archive, ArrowRight, Check, ClipboardCheck, FileCheck2, Lightbulb, Link2, Link2Off, RotateCcw, Trash2, X } from "lucide-react";
 import { api, apiErrorMessage } from "../../lib/api";
@@ -12,7 +12,8 @@ import { ScoreChip } from "./AssessmentPanel";
 import { AutomationBar } from "./AutomationBar";
 import { LinkTopicDialog } from "./LinkTopicDialog";
 import { dropPlanDrafts } from "../../lib/stepDrafts";
-import { STEPS_HEADER_SLOT } from "./StepsSectionParts";
+import { TabIdContext } from "../../lib/useKeepAliveEffect";
+import { stepsHeaderSlotId } from "./StepsSectionParts";
 import {
   BTN_PRIMARY,
   ErrorBanner,
@@ -83,7 +84,8 @@ export function StepPlanHeader({
   const [linking, setLinking] = useState(false);
   const { done, total } = planProgress(plan);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => setSlot(document.getElementById(STEPS_HEADER_SLOT)), []);
+  const tabId = useContext(TabIdContext);
+  useLayoutEffect(() => setSlot(document.getElementById(stepsHeaderSlotId(tabId))), [tabId]);
   const next = planNext(plan);
   const running = plan.auto_state === "running";
   const archived = plan.archived_at != null;

@@ -33,12 +33,16 @@ export interface TabsEnv {
   historyPos(): number | null;
   writeUrl(url: string, pos: number, replace: boolean): void;
   session: Pick<Storage, "getItem" | "setItem">;
-  local: Pick<Storage, "getItem" | "setItem">;
+  local: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  /** This load is a reload (or Back/Forward into the app) of the same window. */
+  reloaded(): boolean;
   now(): number;
   newId(): string;
 }
 
 const KEY = "precursor.tabs";
+const PREVIOUS_KEY = "precursor.tabs.previous";
+const WINDOW_KEY = "precursor.tabs.window";
 export const DEFAULT_MAX_MOUNTED = 6;
 
 type TabListeners = ReturnType<typeof createListeners>;
@@ -58,8 +62,14 @@ export class TabsStore extends VersionedStore {
   /** The browser history entry the window is on, as numbered by the app. */
   private pos: number;
 
+  /** This window's id, kept across its reloads (sessionStorage). */
+  private readonly windowId: string;
+
   constructor(private readonly env: TabsEnv) {
     super();
+    this.windowId = env.session.getItem(WINDOW_KEY) ?? env.newId();
+    env.session.setItem(WINDOW_KEY, this.windowId);
+    if (env.reloaded()) restoreSnapshotAfterReload(env, this.windowId);
     const session = parseState(env.session.getItem(KEY));
     const snapshot = parseState(env.local.getItem(KEY));
     this.st = initialState(session, snapshot, env.url(), env.newId(), env.now());
@@ -154,7 +164,9 @@ export class TabsStore extends VersionedStore {
   }
 
   closeOthers(id: string): void {
-    this.commit(closeOthers(this.st, id, this.env.now()));
+    const next = closeOthers(this.st, id, this.env.now());
+    for (const tab of this.st.tabs) if (!next.tabs.includes(tab)) this.sources.delete(tab.id);
+    this.commit(next);
   }
 
   setPinned(id: string, pinned: boolean): void {
@@ -192,8 +204,22 @@ export class TabsStore extends VersionedStore {
 
   // --- The browser ---
 
-  /** Back/Forward: move the active tab's own history by as many entries. */
+  /**
+   * Back/Forward: move the active tab's own history by as many entries. An
+   * entry the app didn't write (`pos` null) on the active tab's page is a
+   * fragment navigation (a hash typed in the address bar, an in-page anchor),
+   * not Back: the browser added an entry, so the tab records it as one (Back
+   * then returns to the page without the hash, in the same tab).
+   */
   onPopState(pos: number | null): void {
+    if (pos == null && this.isFragmentOf(this.env.url(), tabUrl(this.active()))) {
+      this.pos += 1;
+      const tab = this.active();
+      this.env.writeUrl(this.env.url(), this.pos, true);
+      this.commit(updateTab(this.st, tab.id, (t) => navigate(t, this.env.url(), false)), false);
+      this.sources.get(tab.id)?.listeners.emit(true);
+      return;
+    }
     const delta = pos == null ? -1 : pos - this.pos;
     this.pos = pos ?? Math.max(0, this.pos - 1);
     const tab = this.active();
@@ -213,9 +239,21 @@ export class TabsStore extends VersionedStore {
     this.sources.get(tab.id)?.listeners.emit(false);
   }
 
-  /** Leave this window's tabs for the next window opened on `/`. */
+  /**
+   * Leave this window's tabs for the next window opened on `/`. Written on
+   * every `pagehide`, so a reload writes it too: the reloaded window undoes
+   * its own write on load (`restoreSnapshotAfterReload`), so the snapshot is
+   * the last window actually closed.
+   */
   snapshot(): void {
-    this.env.local.setItem(KEY, JSON.stringify({ ...this.st, closed: [] }));
+    const previous = this.env.local.getItem(KEY);
+    if (previous && snapshotWindow(previous) !== this.windowId) this.env.local.setItem(PREVIOUS_KEY, previous);
+    this.env.local.setItem(KEY, JSON.stringify({ ...this.st, closed: [], windowId: this.windowId }));
+  }
+
+  private isFragmentOf(url: string, current: string): boolean {
+    const page = (u: string) => u.split("#", 1)[0];
+    return page(url) === page(current);
   }
 
   // --- Internals ---
@@ -270,6 +308,24 @@ export class TabsStore extends VersionedStore {
   }
 }
 
+function snapshotWindow(raw: string): string | null {
+  try {
+    return (JSON.parse(raw) as { windowId?: string }).windowId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// A reload's `pagehide` overwrote the snapshot with this window's own tabs: put
+// back the one it replaced (the last window that really closed).
+function restoreSnapshotAfterReload(env: TabsEnv, windowId: string): void {
+  const current = env.local.getItem(KEY);
+  if (!current || snapshotWindow(current) !== windowId) return;
+  const previous = env.local.getItem(PREVIOUS_KEY);
+  if (previous) env.local.setItem(KEY, previous);
+  else env.local.removeItem(KEY);
+}
+
 function sameTarget(a: TabTarget | null, b: TabTarget | null): boolean {
   return a === b || (a != null && b != null && a.kind === b.kind && a.id === b.id);
 }
@@ -289,6 +345,10 @@ function browserEnv(): TabsEnv {
     },
     session: window.sessionStorage,
     local: window.localStorage,
+    reloaded: () => {
+      const nav = performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+      return nav?.type === "reload" || nav?.type === "back_forward";
+    },
     now: () => Date.now(),
     newId: () => `${Date.now().toString(36)}-${(counter++).toString(36)}`,
   };

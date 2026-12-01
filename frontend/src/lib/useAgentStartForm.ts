@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { useDictation } from "./useDictation";
 import { useResizableHeight } from "./useResizableHeight";
 import type { AgentApprovalPolicy } from "./types";
+import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 export interface AgentStartForm {
   task: string;
@@ -47,7 +48,7 @@ export function useAgentStartForm(agentId: number | null, draftTopicId: number |
 
   // Preselect the originating topic when opened via "/agent" from a topic
   // (only while no session is selected).
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     if (agentId == null && draftTopicId != null) setTopicId(draftTopicId);
   }, [agentId, draftTopicId]);
 

@@ -8,6 +8,7 @@ import {
 } from "./timeline";
 import { inCut } from "./useRewind";
 import type { Message, TurnIndexItem } from "./types";
+import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 export interface UseTurnTimelineOptions {
   /** Identity of the conversation; a change refetches the index. */
@@ -75,7 +76,7 @@ export function useTurnTimeline({
     return 0;
   }, [messages]);
   const persistedCount = useMemo(() => messages.filter((m) => m.id > 0).length, [messages]);
-  useEffect(() => setAllTurns([]), [resetKey]);
+  useKeepAliveEffect(() => setAllTurns([]), [resetKey]);
   useEffect(() => {
     if (streaming) return;
     let cancelled = false;

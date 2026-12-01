@@ -6,6 +6,7 @@ import { api } from "./api";
 import { subscribeAgentChanged } from "./events";
 import { useRouteSource } from "./useRoute";
 import type { AgentArtifact } from "./types";
+import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 /**
  * The agent's published artifacts: the Result tab's versions and the insights
@@ -141,13 +142,13 @@ export function useAgentResults(opts: AgentResultsOptions): AgentResults {
     linked: opts.linked,
   });
 
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     setPaneChoice(null);
     setVersionPick(null);
     setViewing(null);
   }, [agentId]);
   // Another run is another set of versions.
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     setVersionPick(null);
   }, [agentId, runFilter]);
   // A new turn hands the pane back to the follow rule — its live steps, then

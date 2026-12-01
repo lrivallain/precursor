@@ -25,7 +25,7 @@ type.
 
 ## Tabs
 
-| Installed app | In a browser | Action |
+| Installed app | In a browser, on a Mac | Action |
 | --- | --- | --- |
 | **⌘T** | **⌥T** | New tab on the home launcher |
 | **⌘W** | **⌥W** | Close the tab |
@@ -34,9 +34,9 @@ type.
 | **⌃Tab** / **⌃⇧Tab** | **⌥]** / **⌥[** | Next / previous tab |
 | **⌘-click**, middle click | same | Open a link in a background tab |
 
-The ⌘ keys reach Precursor only when it is installed as an app; in a browser
-they stay the browser's. The ⌥ keys work outside text fields. See
-[Tabs](/features/tabs).
+The ⌘ keys (Ctrl on Windows and Linux) reach Precursor only when it is
+installed as an app; in a browser they stay the browser's. The ⌥ keys work on
+a Mac, outside text fields. See [Tabs](/features/tabs).
 
 ## Composer
 

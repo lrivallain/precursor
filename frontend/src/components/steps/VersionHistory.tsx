@@ -3,6 +3,7 @@ import { Loader2, Send } from "lucide-react";
 import { apiErrorMessage } from "../../lib/api";
 import { Markdown } from "../Markdown";
 import { BTN_SMALL, ErrorBanner } from "./StepUi";
+import { useKeepAliveEffect } from "../../lib/useKeepAliveEffect";
 
 /** One saved text of a step's artifact or of a plan's final output. */
 export interface VersionRow {
@@ -36,7 +37,7 @@ export function VersionHistory({
   const box = useRef<HTMLElement>(null);
 
   // It opens below the content, possibly out of view: bring it into view.
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     box.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, []);
 

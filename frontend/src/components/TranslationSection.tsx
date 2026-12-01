@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { Check, Languages, Loader2, RefreshCw } from "lucide-react";
 import { Select } from "./Select";
+import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 // Target languages for live translation of the transcript.
 const LANGS: { value: string; label: string }[] = [
@@ -52,7 +53,7 @@ export function TranslationSection({
   const pending = shown.length - translatedCount;
 
   // Auto-scroll to the bottom as lines/translations arrive (and on mount).
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [shown.length, translatedCount]);

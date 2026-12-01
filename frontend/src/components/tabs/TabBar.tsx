@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { Pin, PinOff, Plus, RotateCcw, X, XCircle } from "lucide-react";
 import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import { sectionColor } from "../../lib/sections";
@@ -7,6 +7,7 @@ import type { Tab } from "../../lib/tabs";
 import type { TabStatus } from "../../lib/tabStatus";
 import { STATUS_DOT, tabMode, tabTitle } from "./tabLabel";
 import { useTabs } from "./useTabs";
+import { useTabDrag, type DropSide, type TabDragProps } from "./useTabDrag";
 import { useTabStatuses } from "./useTabStatuses";
 
 /**
@@ -17,16 +18,13 @@ export function TabBar() {
   const tabs = useTabs();
   const statuses = useTabStatuses();
   const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
+  const drag = useTabDrag((id, target, side) => {
+    const rest = tabs.tabs().filter((t) => t.id !== id);
+    tabs.move(id, rest.findIndex((t) => t.id === target) + (side === "after" ? 1 : 0));
+  });
   const list = tabs.tabs();
   if (list.length < 2) return null;
   const activeId = tabs.active().id;
-
-  const onDrop = (e: DragEvent, index: number) => {
-    e.preventDefault();
-    if (dragId) tabs.move(dragId, index);
-    setDragId(null);
-  };
 
   return (
     <div
@@ -34,7 +32,7 @@ export function TabBar() {
       aria-label="Tabs"
       className="hidden md:flex items-end gap-0.5 px-2 pt-1 h-9 shrink-0 border-b border-border bg-surface/40 overflow-x-auto"
     >
-      {list.map((tab, index) => (
+      {list.map((tab) => (
         <TabButton
           key={tab.id}
           tab={tab}
@@ -46,8 +44,9 @@ export function TabBar() {
             e.preventDefault();
             setMenu({ x: e.clientX, y: e.clientY, tab });
           }}
-          onDragStart={() => setDragId(tab.id)}
-          onDrop={(e) => onDrop(e, index)}
+          drag={drag.props(tab.id)}
+          dragging={drag.dragId === tab.id}
+          dropSide={drag.dropSide(tab.id)}
         />
       ))}
       <button
@@ -92,11 +91,12 @@ interface TabButtonProps {
   onSelect: () => void;
   onClose: () => void;
   onMenu: (e: MouseEvent) => void;
-  onDragStart: () => void;
-  onDrop: (e: DragEvent) => void;
+  drag: TabDragProps;
+  dragging: boolean;
+  dropSide: DropSide | null;
 }
 
-function TabButton({ tab, active, status, onSelect, onClose, onMenu, onDragStart, onDrop }: TabButtonProps) {
+function TabButton({ tab, active, status, onSelect, onClose, onMenu, drag, dragging, dropSide }: TabButtonProps) {
   const mode = tabMode(tab);
   const title = tabTitle(tab);
   const dot = status ? STATUS_DOT[status] : null;
@@ -106,9 +106,7 @@ function TabButton({ tab, active, status, onSelect, onClose, onMenu, onDragStart
       aria-selected={active}
       tabIndex={active ? 0 : -1}
       draggable
-      onDragStart={onDragStart}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={onDrop}
+      {...drag}
       onClick={onSelect}
       onAuxClick={(e) => {
         if (e.button === 1) onClose();
@@ -118,10 +116,17 @@ function TabButton({ tab, active, status, onSelect, onClose, onMenu, onDragStart
         if (e.key === "Enter" || e.key === " ") onSelect();
       }}
       data-tooltip={dot ? `${title}\n${dot.label}` : title}
-      className={`group flex items-center gap-1.5 h-8 min-w-0 max-w-[13rem] shrink-0 rounded-t-md border border-b-0 px-2 text-xs cursor-pointer select-none ${
+      className={`group relative flex items-center gap-1.5 h-8 min-w-0 max-w-[13rem] shrink-0 rounded-t-md border border-b-0 px-2 text-xs cursor-pointer select-none ${
         active ? "bg-bg border-border text-text" : "border-transparent text-muted hover:bg-surface hover:text-text"
-      }`}
+      } ${dragging ? "opacity-40" : ""}`}
     >
+      {/* Where the dragged tab lands, as in the sidebar's section reorder. */}
+      {dropSide && (
+        <span
+          aria-hidden
+          className={`pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-accent ${dropSide === "before" ? "-left-0.5" : "-right-0.5"}`}
+        />
+      )}
       {tab.pinned && <Pin size={11} className="shrink-0" aria-hidden />}
       <span aria-hidden className={`shrink-0 ${mode ? sectionColor(mode).accentText : "text-muted"}`}>
         <span className="block h-2 w-2 rounded-sm bg-current" />

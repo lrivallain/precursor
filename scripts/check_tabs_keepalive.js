@@ -1,0 +1,118 @@
+// Smoke check of the keep-alive tabs (#538) against the seeded demo: state
+// kept across a hide/show round trip inside <Activity>, no refetch of the
+// shared lists on a tab switch. Run it like capture_screenshots.js:
+//
+//   ./scripts/demo_server.sh &
+//   NODE_PATH=.demo/node_modules node scripts/check_tabs_keepalive.js
+//
+// Exits non-zero on the first failed check.
+
+const { chromium } = require("playwright");
+const { BASE, prepareDemoPage } = require("./demo_browser");
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function tab(id, url) {
+  return { id, history: [url], cursor: 0, pinned: false, lastActiveAt: 0, title: null, target: null };
+}
+
+function check(label, ok, detail = "") {
+  console.log(`${ok ? "  ✓" : "  ✗"} ${label}${detail ? ` (${detail})` : ""}`);
+  if (!ok) process.exitCode = 1;
+}
+
+async function run() {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await prepareDemoPage(page);
+  const state = {
+    tabs: [
+      tab("chat", "/chats/regex-for-semver-tags"),
+      tab("wf", "/workflows"),
+      tab("file", "/ws/definitions/workflows/weekly-digest.workflow.yaml"),
+      tab("agent", "/agents"),
+      tab("home", "/"),
+    ],
+    activeId: "chat",
+    closed: [],
+  };
+  await page.addInitScript((value) => {
+    if (!sessionStorage.getItem("precursor.tabs")) sessionStorage.setItem("precursor.tabs", value);
+  }, JSON.stringify(state));
+  const fetches = new Map();
+  page.on("request", (req) => {
+    const path = new URL(req.url()).pathname;
+    fetches.set(path, (fetches.get(path) ?? 0) + 1);
+  });
+  const count = (path) => fetches.get(path) ?? 0;
+  // Tabs by their place in the bar: titles change once a tab has been shown.
+  const ORDER = { chat: 0, workflows: 1, file: 2, agents: 3, home: 4 };
+  const show = async (name) => {
+    await page.getByRole("tab").nth(ORDER[name]).click();
+    await sleep(700);
+  };
+
+  await page.goto(`${BASE}/chats/regex-for-semver-tags`, { waitUntil: "networkidle" });
+  const composer = () => page.locator("textarea[data-composer]").filter({ visible: true }).first();
+  await composer().fill("a draft that must survive");
+  await page.locator('input[type="file"]').filter({ visible: false }).first().setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("attached while switching tabs"),
+  });
+  await page.getByText("notes.txt").first().waitFor();
+
+  // Mount the workflows tab once, open the editor and type a name.
+  await show("workflows");
+  await page.getByRole("button", { name: "New workflow" }).first().click();
+  await sleep(500);
+  const nameField = page.getByPlaceholder("Weekly release digest").filter({ visible: true }).first();
+  await nameField.fill("Unsaved pipeline");
+
+  // A Monaco editor with an unsaved edit and its cursor moved.
+  await show("file");
+  const monaco = page.locator(".monaco-editor").filter({ visible: true }).first();
+  await monaco.waitFor();
+  await monaco.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("#unsaved");
+  const editorText = () =>
+    page.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-lines")].find((v) => v.getClientRects().length)?.textContent ?? "");
+
+  // The agent start form with a task typed in.
+  await show("agents");
+  await page.getByRole("button", { name: "New agent" }).first().click();
+  const task = page.getByPlaceholder(/Investigate the flaky CI test/).filter({ visible: true }).first();
+  await task.fill("A task typed before switching");
+
+  // Every tab has been shown once (its first mount loads); count from here.
+  await show("home");
+  await show("workflows");
+  const before = { tree: count("/api/topics/tree"), collections: count("/api/collections") };
+  await show("chat");
+  check("chat draft kept across a switch", (await composer().inputValue()) === "a draft that must survive");
+  check("chat attachment kept across a switch", await page.getByText("notes.txt").filter({ visible: true }).first().isVisible());
+  await show("file");
+  check("Monaco keeps its unsaved edit", (await editorText()).includes("unsaved"));
+  await show("agents");
+  const taskValue = await page.getByPlaceholder(/Investigate the flaky CI test/).filter({ visible: true }).first().inputValue().catch(() => "");
+  check("agent start form keeps its task", taskValue === "A task typed before switching", taskValue);
+  await show("workflows");
+  const editorName = await page.getByPlaceholder("Weekly release digest").filter({ visible: true }).first().inputValue().catch(() => "");
+  check("workflow editor kept open with its unsaved name", editorName === "Unsaved pipeline", editorName);
+  await show("home");
+  await show("chat");
+  // The chat list may reload once on reveal: its store stopped listening to
+  // the bus while no visible view read it, and showing a chat marks it read.
+  check(
+    "no mount reload of the topic tree or collections on a switch",
+    count("/api/topics/tree") === before.tree && count("/api/collections") === before.collections,
+    `tree ${before.tree}→${count("/api/topics/tree")}, collections ${before.collections}→${count("/api/collections")}`,
+  );
+  await browser.close();
+}
+
+run().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

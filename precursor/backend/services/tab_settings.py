@@ -10,6 +10,7 @@ from precursor.backend.services.app_settings import SettingSpec, resolve
 
 DEFAULT_TABS_MAX_MOUNTED = 6
 # One mounted tab is the active one; past a few dozen, memory is the limit.
+# The settings payload schema enforces the same bounds on write.
 TABS_MAX_MOUNTED_RANGE = (1, 30)
 
 

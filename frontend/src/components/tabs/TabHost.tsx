@@ -1,4 +1,5 @@
 import { Activity } from "react";
+import { TabIdContext } from "../../lib/useKeepAliveEffect";
 import { RouteSourceProvider } from "../../lib/useRoute";
 import { TabWorkspace } from "../shell/TabWorkspace";
 import { useTabs } from "./useTabs";
@@ -17,9 +18,11 @@ export function TabHost() {
       {tabs.tabs().map((tab) =>
         tabs.isMounted(tab.id) ? (
           <Activity key={tab.id} mode={tab.id === activeId ? "visible" : "hidden"}>
-            <RouteSourceProvider source={tabs.source(tab.id)}>
-              <TabWorkspace tabId={tab.id} />
-            </RouteSourceProvider>
+            <TabIdContext.Provider value={tab.id}>
+              <RouteSourceProvider source={tabs.source(tab.id)}>
+                <TabWorkspace tabId={tab.id} />
+              </RouteSourceProvider>
+            </TabIdContext.Provider>
           </Activity>
         ) : null,
       )}

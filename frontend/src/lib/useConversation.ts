@@ -45,6 +45,7 @@ import { useWindowedMessages } from "./useWindowedMessages";
 import { useDiscussionTarget, useMessageJump } from "./useMessageLink";
 import type { ComposerAttachments } from "../components/Composer";
 import type { Message, WorkspaceTurnContext } from "./types";
+import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 /**
  * Erase a conversation's transcript and drop its client-side stream buffer, so a
@@ -344,7 +345,7 @@ export function useConversation({
   );
 
   // Load persisted history when the conversation changes.
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     let cancelled = false;
     setLoadedKey(null);
     setHistoryError(null);
@@ -383,7 +384,7 @@ export function useConversation({
   // When a stream finishes, refetch persisted messages and discard the
   // buffered turn.
   const prevStreamingRef = useRef(streaming);
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     prevStreamingRef.current = streamStore.isStreaming(streamKey);
   }, [streamKey]);
   useEffect(() => {

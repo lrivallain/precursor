@@ -11,7 +11,6 @@ import { TopicsHeader, TopicsHomeSurface, TopicsMain } from "../TopicsSectionPar
 import { WorkflowsHeader, WorkflowsMain } from "../WorkflowsSectionParts";
 import { WorkspacesHeader, WorkspacesMain } from "../WorkspacesSectionParts";
 import { SearchHighlightProvider } from "../../lib/searchHighlight";
-import { TabBar } from "../tabs/TabBar";
 import { TabSheetButton } from "../tabs/TabSheet";
 import type { NavStyle } from "../../lib/useSidebarNavStyle";
 import type { Workspace } from "./useWorkspace";
@@ -28,7 +27,6 @@ export function WorkspacePane({ w, actions, navStyle }: Props & { navStyle: NavS
   const { atHome, sidebarMode, highlight } = w;
   return (
     <main className="flex-1 flex flex-col min-w-0">
-      <TabBar />
       {/* One shared header across every mode: active item title on the left,
           mode-specific actions on the right. */}
       <header className="flex items-center justify-between px-3 md:px-4 h-12 border-b border-border gap-2 md:gap-3">

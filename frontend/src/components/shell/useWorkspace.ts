@@ -6,6 +6,7 @@ import { useConfirm } from "../ConfirmDialog";
 import { isHomePath, isPluginMode, parseAppRoute } from "../../lib/routes";
 import { useSettings, useSettingsReady } from "../../lib/settingsStore";
 import { useStreamVersion } from "../../lib/streamStore";
+import { useKeepAliveEffect } from "../../lib/useKeepAliveEffect";
 import { useDrawerEscape } from "../../lib/useGlobalShortcuts";
 import { useIsNarrow } from "../../lib/useMediaQuery";
 import { useMobileNav } from "../../lib/useMobileNav";
@@ -135,15 +136,18 @@ function useUrlSync(frame: WorkspaceFrame, ctlRef: RefObject<SectionControllers 
   // that fails to resolve stays in the address bar, since the controller's
   // "nothing selected" URL effect waits on the collections and on the pending
   // resolution. The reminders load goes first.
-  useEffect(() => {
+  // Once per workspace: a tab shown again keeps its state (see useKeepAliveEffect).
+  useKeepAliveEffect(() => {
     const c = ctlRef.current!;
     void c.reminders.loadReminders();
     void c.topics.refreshTree();
     void c.topics.refreshCollections();
     c.chats.reloadChatList();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The initial sync runs once; a tab shown again only re-attaches Back/Forward,
+  // so an open editor or composer survives the switch.
+  const synced = useRef(false);
   useEffect(() => {
     const c = ctlRef.current!;
     const syncFromUrl = (): void => {
@@ -167,7 +171,8 @@ function useUrlSync(frame: WorkspaceFrame, ctlRef: RefObject<SectionControllers 
       c.ws.closeRoute();
       syncSection(c, r);
     };
-    syncFromUrl();
+    if (!synced.current) syncFromUrl();
+    synced.current = true;
     return route.onPop(syncFromUrl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);

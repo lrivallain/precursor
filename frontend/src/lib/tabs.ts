@@ -130,8 +130,8 @@ export function closeTab(state: TabsState, id: string, now: number, remember = t
   const tab = state.tabs[index];
   const closed = remember ? [...state.closed, tab].slice(-MAX_CLOSED) : state.closed;
   if (state.tabs.length === 1) {
-    const home = navigate(tab, HOME_URL, false);
-    return { ...state, tabs: [{ ...home, title: null, target: null }], closed };
+    // A fresh history: Back must not bring the closed tab's pages back.
+    return { ...state, tabs: [newTab(tab.id, HOME_URL, now)], closed };
   }
   const tabs = state.tabs.filter((t) => t.id !== id);
   let next: TabsState = { ...state, tabs, closed };

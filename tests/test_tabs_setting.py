@@ -1,30 +1,37 @@
-"""The mounted-tabs cap defaults to 6, persists, and is clamped on read."""
+"""The mounted-tabs cap defaults to 6, persists, and rejects out-of-range values."""
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from precursor.backend.main import create_app
+from precursor.backend.services.tab_settings import _tab_count
 
 
-def test_tabs_max_mounted_defaults_persists_and_clamps() -> None:
+def test_tabs_max_mounted_defaults_and_persists() -> None:
     app = create_app()
     with TestClient(app) as client:
         assert client.get("/api/settings").json()["tabs_max_mounted"] == 6
 
-        assert (
-            client.put("/api/settings", json={"tabs_max_mounted": 3}).json()["tabs_max_mounted"]
-            == 3
-        )
+        updated = client.put("/api/settings", json={"tabs_max_mounted": 3})
+        assert updated.json()["tabs_max_mounted"] == 3
         assert client.get("/api/settings").json()["tabs_max_mounted"] == 3
 
-        assert (
-            client.put("/api/settings", json={"tabs_max_mounted": 500}).json()["tabs_max_mounted"]
-            == 30
-        )
-        assert (
-            client.put("/api/settings", json={"tabs_max_mounted": 0}).json()["tabs_max_mounted"]
-            == 1
-        )
-
         client.put("/api/settings", json={"tabs_max_mounted": 6})
+
+
+@pytest.mark.parametrize("value", [0, 31, -2])
+def test_tabs_max_mounted_out_of_range_is_rejected(value: int) -> None:
+    app = create_app()
+    with TestClient(app) as client:
+        response = client.put("/api/settings", json={"tabs_max_mounted": value})
+        assert response.status_code == 422
+        assert client.get("/api/settings").json()["tabs_max_mounted"] == 6
+
+
+def test_a_stored_value_out_of_range_is_clamped_on_read() -> None:
+    assert _tab_count(500) == 30
+    assert _tab_count(0) == 1
+    assert _tab_count(True) is None
+    assert _tab_count("4") is None

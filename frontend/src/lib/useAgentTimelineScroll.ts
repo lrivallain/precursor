@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { AgentPane } from "../components/AgentResults";
+import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 // How many timeline segments are mounted at once; older ones are kept out of
 // the DOM until the user scrolls toward the top, where another window's worth
@@ -85,7 +86,7 @@ function useExchangeJump(
   const { pane, exchangeStart, onShowActivity } = opts;
   const { innerRef, pinnedRef } = refs;
   const jumpRef = useRef<number | null>(null);
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     if (pane !== "activity" || jumpRef.current != null) return;
     pinnedRef.current = true;
     requestAnimationFrame(scrollToBottom);
@@ -163,7 +164,7 @@ export function useAgentTimelineScroll(opts: TimelineScrollOptions): TimelineScr
   }, [content, showPending, scrollToBottom]);
 
   // Jump straight to the bottom (and re-pin) when switching agents.
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     pinnedRef.current = true;
     requestAnimationFrame(scrollToBottom);
   }, [agentId, scrollToBottom]);
@@ -171,7 +172,7 @@ export function useAgentTimelineScroll(opts: TimelineScrollOptions): TimelineScr
   const showInActivity = useExchangeJump(opts, { innerRef, pinnedRef }, windowStart, setWindowStart, scrollToBottom);
 
   const shownVersion = opts.shownVersion;
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     if (resultScrollRef.current) resultScrollRef.current.scrollTop = 0;
   }, [shownVersion, pane]);
 

@@ -89,6 +89,7 @@ import { ThinkingPreview } from "./ReasoningDisclosure";
 import { WorkflowStatePanel } from "./WorkflowStatePanel";
 import { WorkflowScheduleEditor } from "./WorkflowScheduleEditor";
 import { useConfirm } from "./ConfirmDialog";
+import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 interface Props {
   workflow: Workflow;
@@ -500,9 +501,7 @@ export function WorkflowView({
   // empty box under it just buries the decision the operator came to make.
   // Keyed off the same card the board shows, so the two can never disagree.
   const asksAQuestion = blockedAgent != null && pendingPermission == null;
-  useEffect(() => {
-    if (asksAQuestion) setShowGuidance(true);
-  }, [asksAQuestion]);
+  useKeepAliveEffect(() => void (asksAQuestion && setShowGuidance(true)), [asksAQuestion]);
 
   // The step whose failure stopped the run, so it can be re-driven on its own
   // instead of replaying the whole pipeline. Read from the trace, because the

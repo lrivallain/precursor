@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { liveCaptureStore, useLiveCapture } from "../lib/liveCaptureStore";
 import type { MeetingSegment } from "../lib/types";
 import { useBusyAction } from "../lib/useBusyAction";
 import { clickSelect, invertSelection, selectFrom } from "../lib/transcriptSelection";
 import { useConfirm } from "./ConfirmDialog";
+import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 export interface TranscriptSelection {
   active: boolean;
@@ -52,7 +53,7 @@ export function useTranscriptSelection(
     },
     [clear, setError],
   );
-  useEffect(() => setActive(false), [sessionId, setActive]);
+  useKeepAliveEffect(() => setActive(false), [sessionId, setActive]);
 
   const click = useCallback(
     (id: number, shift: boolean) => {

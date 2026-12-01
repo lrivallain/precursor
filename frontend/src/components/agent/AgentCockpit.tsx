@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { agentStatusFlags, userPromptHistory } from "../../lib/agentCockpitModel";
 import { buildCockpitTimeline } from "../../lib/agentCockpitTimeline";
 import { useShowPrefs } from "../../lib/agentShowPrefs";
@@ -24,6 +24,7 @@ import { AgentInsightsPanel } from "./AgentInsightsPanel";
 import { AgentTimelineView, usePublishedRenderer, type RowContext } from "./AgentTimelineView";
 import { ArtifactViewer } from "./ArtifactViewer";
 import type { Persona } from "./TimelineNodes";
+import { useKeepAliveEffect } from "../../lib/useKeepAliveEffect";
 
 export interface AgentCockpitProps {
   agent: AgentSession;
@@ -55,7 +56,7 @@ function useCockpitTimeline(p: AgentCockpitProps, runFilter: number | null, even
   const [showPrefs, toggleShow] = useShowPrefs();
   const flags = agentStatusFlags(agent.status);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     setExpanded(new Set());
   }, [agent.id, runFilter]);
   const timeline = useMemo(

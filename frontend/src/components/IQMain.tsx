@@ -24,6 +24,7 @@ import type { IQNavHit } from "../lib/iq";
 import { sectionColor } from "../lib/sections";
 import type { IQAskResponse, IQField, IQHit, SearchResult, SearchSection } from "../lib/types";
 import { Markdown } from "./Markdown";
+import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 type Icon = ComponentType<{ size?: number; className?: string }>;
 
@@ -98,7 +99,7 @@ export function IQMain({ onOpenResult, seed = null }: Props) {
 
   // Pre-fill (not ask) so the selected text can be edited into a question.
   const selectOnRender = useRef(false);
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     if (!seed) return;
     selectOnRender.current = true;
     if (seed.question) setDraft(seed.question);

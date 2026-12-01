@@ -7,13 +7,13 @@ title: Tabs
 Work on several things at once in one window: a topic, a chat, an agent run
 and a workspace file, each in its own tab, each kept exactly as you left it.
 
-<Screenshot src="/screenshots/tabs.png" alt="Precursor with three tabs above the main pane: a topic, a chat and an agent, each with its section colour and a status dot" caption="Each tab keeps its own section, selection, draft and scroll; the dots tell you which one needs you." />
+<Screenshot src="/screenshots/tabs.png" alt="Precursor with three tabs across the top of the window: a topic, a chat and an agent, each with its section colour and a status dot" caption="The tab bar sits above everything; each tab keeps its own section, selection, draft and scroll; the dots tell you which one needs you." />
 
 ## Opening tabs
 
 | From | How |
 | --- | --- |
-| Anywhere | **⌥T** (**⌘T** in the installed app) opens a tab on the home launcher. |
+| Anywhere | **⌘T** in the installed app (**⌥T** in a browser on a Mac), or **+** in the tab bar, opens a tab on the home launcher. |
 | A link in a message, canvas or panel | **⌘-click** (Ctrl-click) or middle-click opens it in a background tab. |
 | A deep link, a bookmark, a notification | Opens in a tab, or brings up the tab that already shows it. |
 | ⌘K, a notification, an "open" link | If another tab already shows that topic, chat or agent, that tab comes forward instead of a duplicate. |
@@ -23,7 +23,8 @@ only appears once a second tab is open.
 
 ## The tab bar
 
-The bar sits above the main pane. Each tab shows its section colour, the title
+The bar runs across the top of the window, above the sidebar, since each tab has
+its own sidebar and section. Each tab shows its section colour, the title
 of what it shows, and a dot when it needs a look:
 
 | Dot | Meaning |
@@ -35,7 +36,8 @@ of what it shows, and a dot when it needs a look:
 
 The window title counts the tabs waiting on you (🔔2). Right-click a tab to
 **Pin** it (pinned tabs sit first and are never unloaded), **Close other tabs**
-or **Reopen closed tab**. Drag tabs to reorder them; middle-click closes one.
+or **Reopen closed tab**. Drag tabs to reorder them (a line shows where the tab will land, as when
+reordering the sections in the sidebar); middle-click closes one.
 **Go to tab** rows in the ⌘K palette list the other tabs.
 
 On a phone there is no bar: the header shows the tab count, which opens a sheet
@@ -58,8 +60,8 @@ never unloaded.
 
 - A reload keeps the window's tabs and lands on the same tab.
 - Each window has its own tabs. A new window opened on the home page restores
-  the tabs of the last window you closed; a new window opened on a link starts
-  with that tab only.
+  the tabs of the last window you closed (reloading a window doesn't count as
+  closing it); a new window opened on a link starts with that tab only.
 - Links don't change: no tab id is ever added to a URL, so shared links,
   bookmarks and notifications keep working.
 
@@ -67,9 +69,10 @@ never unloaded.
 
 The browser keeps **⌘T**, **⌘W**, **⌘1…9** and **⌃Tab** for its own tabs, and
 Precursor never takes them there. Installed as an app, the window gets them.
-The **⌥** keys work in both, when you aren't typing in a field.
+On a Mac, the **⌥** keys also work in a browser, when you aren't typing in a
+field.
 
-| Installed app | In a browser | Action |
+| Installed app | In a browser, on a Mac | Action |
 | --- | --- | --- |
 | **⌘T** | **⌥T** | New tab |
 | **⌘W** | **⌥W** | Close the tab (with one tab, **⌘W** closes the window as before) |
@@ -77,5 +80,7 @@ The **⌥** keys work in both, when you aren't typing in a field.
 | **⌘1…9** | **⌥1…9** | Go to a tab (**9**: the last one) |
 | **⌃Tab** / **⌃⇧Tab** | **⌥]** / **⌥[** | Next / previous tab |
 
-On Windows and Linux, read ⌘ as **Ctrl** and ⌥ as **Alt**. See all
-[keyboard shortcuts](/features/keyboard-shortcuts).
+On Windows and Linux, the installed app uses **Ctrl** for ⌘ (Ctrl+T, Ctrl+W,
+Ctrl+1…9, Ctrl+Tab). In a browser there, where Alt+digit already switches the
+browser's tabs, use the tab bar, middle click and **Go to tab** in the ⌘K
+palette. See all [keyboard shortcuts](/features/keyboard-shortcuts).

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiErrorMessage } from "./api";
 import { eventBus } from "./events";
 import type { StepPlan } from "./types";
+import { useKeepAliveEffect } from "./useKeepAliveEffect";
 
 const POLL_MS = 3000;
 
@@ -51,7 +52,7 @@ export function useStepPlan(planId: number, onChanged: () => void): StepPlanStat
     }
   }, [planId]);
 
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     setPlan(null);
     setLoading(true);
     setLoadError(null);

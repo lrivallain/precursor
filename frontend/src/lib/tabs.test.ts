@@ -72,10 +72,10 @@ describe("close and reopen", () => {
     expect(closeTab({ ...s, activeId: "t2" }, "t2", 5).activeId).toBe("t1");
   });
 
-  it("sends the last tab home instead of closing it", () => {
+  it("sends the last tab home, with a fresh history, instead of closing it", () => {
     const next = closeTab(state("/iq"), "t0", 5);
     expect(next.tabs).toHaveLength(1);
-    expect(tabUrl(next.tabs[0])).toBe("/");
+    expect(next.tabs[0].history).toEqual(["/"]);
   });
 
   it("reopens the last closed tab where it was", () => {

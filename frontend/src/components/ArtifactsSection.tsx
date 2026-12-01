@@ -10,6 +10,7 @@ import type {
   WorkspaceFileNode,
 } from "../lib/types";
 import { openWorkspaceFile } from "../lib/workspaceLink";
+import { useKeepAliveEffect } from "../lib/useKeepAliveEffect";
 
 export interface ArtifactsControls {
   items: ConversationArtifact[];
@@ -36,7 +37,7 @@ export function useConversationArtifacts(
     }
   }, [kind, id]);
 
-  useEffect(() => {
+  useKeepAliveEffect(() => {
     setItems([]);
     void load();
   }, [load]);

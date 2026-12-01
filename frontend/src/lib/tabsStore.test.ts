@@ -4,13 +4,20 @@ import { TabsStore, type TabsEnv } from "./tabsStore";
 
 function memoryStorage() {
   const data = new Map<string, string>();
-  return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+  return {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
+  };
 }
+
+let windows = 0;
 
 // A fake window: a browser history of entries carrying the app's `pos`.
 function fakeWindow(url = "/") {
   const entries = [{ url, pos: null as number | null }];
   let index = 0;
+  const win = windows++;
   let ids = 0;
   let clock = 1;
   const env: TabsEnv = {
@@ -26,13 +33,21 @@ function fakeWindow(url = "/") {
     session: memoryStorage(),
     local: memoryStorage(),
     now: () => clock++,
-    newId: () => `tab${ids++}`,
+    newId: () => `w${win}-${ids++}`,
+    reloaded: () => false,
   };
   const go = (delta: number) => {
     index += delta;
     return entries[index].pos;
   };
-  return { env, go, url: () => entries[index].url };
+  // What the browser does for a fragment navigation: a new entry, no state.
+  const visitHash = (hash: string) => {
+    const page = entries[index].url.split("#", 1)[0];
+    entries.splice(index + 1, entries.length, { url: page + hash, pos: null });
+    index = entries.length - 1;
+    return null;
+  };
+  return { env, go, visitHash, url: () => entries[index].url };
 }
 
 describe("TabsStore", () => {
@@ -61,6 +76,28 @@ describe("TabsStore", () => {
     expect(win.url()).toBe("/a");
     store.onPopState(win.go(1));
     expect(pops).toEqual(["/a", "/b"]);
+  });
+
+  it("takes a fragment navigation as a new entry of the active tab, not as Back", () => {
+    const win = fakeWindow("/a");
+    const store = new TabsStore(win.env);
+    const tab = store.active().id;
+    store.source(tab).navigate("/b");
+    store.onPopState(win.visitHash("#message=1"));
+    expect(win.url()).toBe("/b#message=1");
+    expect(store.source(tab).location().hash).toBe("#message=1");
+    store.onPopState(win.go(-1));
+    expect(win.url()).toBe("/b");
+  });
+
+  it("forgets the route sources of the tabs it closes", () => {
+    const store = new TabsStore(fakeWindow("/").env);
+    const keep = store.active().id;
+    const other = store.open("/iq");
+    const source = store.source(other);
+    store.closeOthers(keep);
+    store.reopenClosed();
+    expect(store.source(other)).not.toBe(source);
   });
 
   it("only mounts the active tab, and discards the least recent past the cap", () => {
@@ -98,6 +135,24 @@ describe("TabsStore", () => {
     const next = fakeWindow("/");
     next.env.local = win.env.local;
     expect(new TabsStore(next.env).tabs()).toHaveLength(2);
+  });
+
+  it("keeps the last closed window's snapshot when another window reloads", () => {
+    const closed = fakeWindow("/");
+    const first = new TabsStore(closed.env);
+    first.open("/chats/a");
+    first.snapshot();
+
+    const other = fakeWindow("/iq");
+    other.env.local = closed.env.local;
+    const second = new TabsStore(other.env);
+    second.snapshot(); // pagehide of a reload
+    other.env.reloaded = () => true;
+    new TabsStore(other.env);
+
+    const fresh = fakeWindow("/");
+    fresh.env.local = closed.env.local;
+    expect(new TabsStore(fresh.env).tabs().map((t) => tabUrl(t))).toEqual(["/", "/chats/a"]);
   });
 
   it("reports what a tab shows and finds it from another tab", () => {
