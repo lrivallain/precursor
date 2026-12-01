@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BUSY_ELSEWHERE, LiveCaptureStore, SAVE_FAILED, mergeTranscript, type CaptureEvent } from "./liveCaptureStore";
+import { BUSY_ELSEWHERE, LiveCaptureStore, SAVE_FAILED, applyResolved, mergeTranscript, type CaptureEvent } from "./liveCaptureStore";
 import type { CaptureCallbacks, CaptureSession, CaptureSettings } from "./liveCaptureSession";
 import type { MeetingSegment } from "./types";
 
@@ -222,10 +222,80 @@ describe("LiveCaptureStore: transcript writes and session changes", () => {
   });
 });
 
-describe("mergeTranscript", () => {
-  const seg = (id: number, text = `p${id}`) =>
-    ({ id, session_id: 1, text, speaker_label: null, offset_ms: 0, created_at: "now" }) as MeetingSegment;
+const seg = (id: number, text = `p${id}`) =>
+  ({ id, session_id: 1, text, speaker_label: null, offset_ms: 0, created_at: "now" }) as MeetingSegment;
 
+describe("LiveCaptureStore: resending unsaved phrases", () => {
+  async function withUnsaved(count: number) {
+    const ctx = setup();
+    ctx.persist.mockRejectedValue(new Error("offline"));
+    ctx.store.start({ sessionId: 3, lastRun: 0 });
+    for (let i = 0; i < count; i++) {
+      ctx.sessions[0].callbacks.onFinal({ text: `t${i}`, speakerLabel: null, offsetMs: i });
+    }
+    await flush();
+    ctx.persist.mockReset();
+    return ctx;
+  }
+
+  it("runs one resend at a time per session", async () => {
+    const { store, persist } = await withUnsaved(1);
+    let release!: () => void;
+    persist.mockImplementation(
+      (sessionId, body) =>
+        new Promise((res) => {
+          release = () => res({ id: 50, session_id: sessionId, created_at: "now", ...body } as MeetingSegment);
+        }),
+    );
+    const first = store.resend(3);
+    expect(store.isResending(3)).toBe(true);
+    await store.resend(3);
+    await flush();
+    expect(persist).toHaveBeenCalledTimes(1);
+    release();
+    await first;
+    expect(store.isResending(3)).toBe(false);
+    expect(store.unsavedFor(3)).toHaveLength(0);
+  });
+
+  it("forgets discarded phrases, and never resends them", async () => {
+    const { store, persist } = await withUnsaved(2);
+    const [a, b] = store.unsavedFor(3);
+    store.discardUnsaved(3, new Set([a.id, 99]));
+    expect(store.unsavedFor(3)).toEqual([b]);
+    persist.mockImplementation(async (sessionId, body) => ({ id: 60, session_id: sessionId, created_at: "now", ...body }) as MeetingSegment);
+    await store.resend(3);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(persist.mock.calls[0][1].text).toBe(b.text);
+  });
+
+  it("skips a phrase discarded while an earlier one is being sent", async () => {
+    const { store, persist } = await withUnsaved(2);
+    const [, b] = store.unsavedFor(3);
+    persist.mockImplementation(async (sessionId, body) => {
+      store.discardUnsaved(3, new Set([b.id]));
+      return { id: 70, session_id: sessionId, created_at: "now", ...body } as MeetingSegment;
+    });
+    await store.resend(3);
+    expect(persist).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("applyResolved", () => {
+  it("replaces the local copy with the saved row", () => {
+    expect(applyResolved([seg(1), seg(-1)], -1, seg(5)).map((s) => s.id)).toEqual([1, 5]);
+  });
+
+  it("drops the local copy when a fetch already brought the saved row", () => {
+    expect(applyResolved([seg(5), seg(-1)], -1, seg(5)).map((s) => s.id)).toEqual([5]);
+  });
+
+  it("appends the saved row when the view doesn't hold the copy yet", () => {
+    expect(applyResolved([seg(1)], -1, seg(5)).map((s) => s.id)).toEqual([1, 5]);
+  });
+});
+
+describe("mergeTranscript", () => {
   it("keeps phrases saved after the fetch's snapshot", () => {
     const merged = mergeTranscript([seg(1), seg(2)], [seg(3)], []);
     expect(merged.map((s) => s.id)).toEqual([1, 2, 3]);

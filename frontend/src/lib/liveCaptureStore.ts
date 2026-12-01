@@ -73,6 +73,9 @@ export class LiveCaptureStore extends VersionedStore {
   // response was lost may have landed.
   private readonly unsaved = new Map<number, MeetingSegment[]>();
   private localIds = 0;
+  // Sessions with a resend in flight: one at a time, or a double click would
+  // append the same phrases twice.
+  private readonly resending = new Set<number>();
   // Bumped on every start/stop: callbacks of a superseded session are ignored.
   private generation = 0;
   private readonly listeners = new Set<(event: CaptureEvent) => void>();
@@ -107,9 +110,34 @@ export class LiveCaptureStore extends VersionedStore {
     return this.runs.get(sessionId) ?? 0;
   }
 
-  /** Try once more to save the unsaved phrases of `sessionId`. */
+  /** True while the unsaved phrases of `sessionId` are being resent. */
+  isResending(sessionId: number): boolean {
+    return this.resending.has(sessionId);
+  }
+
+  /** Forget unsaved phrases the user discarded (ids that aren't local are ignored). */
+  discardUnsaved(sessionId: number, ids: ReadonlySet<number>): void {
+    const left = this.unsavedFor(sessionId).filter((s) => !ids.has(s.id));
+    if (left.length !== this.unsavedFor(sessionId).length) this.setUnsaved(sessionId, left);
+  }
+
+  /** Try once more to save the unsaved phrases of `sessionId`; a no-op while one runs. */
   async resend(sessionId: number): Promise<void> {
+    if (this.resending.has(sessionId)) return;
+    this.resending.add(sessionId);
+    this.notify();
+    try {
+      await this.resendEach(sessionId);
+    } finally {
+      this.resending.delete(sessionId);
+      this.notify();
+    }
+  }
+
+  private async resendEach(sessionId: number): Promise<void> {
     for (const local of [...this.unsavedFor(sessionId)]) {
+      // Discarded while an earlier phrase was being sent.
+      if (!this.unsavedFor(sessionId).some((s) => s.id === local.id)) continue;
       const { text, speaker_label, offset_ms } = local;
       let segment: MeetingSegment;
       try {
@@ -274,6 +302,23 @@ export class LiveCaptureStore extends VersionedStore {
     else this.unsaved.delete(sessionId);
     this.notify();
   }
+}
+
+/**
+ * Swap a resent phrase's local copy (`localId`) for its saved row. The view may
+ * have fetched the saved row already (drop the copy) or not hold the copy yet
+ * (append the row).
+ */
+export function applyResolved(
+  segments: MeetingSegment[],
+  localId: number,
+  saved: MeetingSegment,
+): MeetingSegment[] {
+  if (segments.some((s) => s.id === saved.id)) return segments.filter((s) => s.id !== localId);
+  if (segments.some((s) => s.id === localId)) {
+    return segments.map((s) => (s.id === localId ? saved : s));
+  }
+  return [...segments, saved];
 }
 
 /**

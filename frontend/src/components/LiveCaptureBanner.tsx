@@ -27,8 +27,9 @@ export function LiveCaptureBanner() {
         <button
           type="button"
           onClick={() => void capture.resend(sessionId)}
+          disabled={capture.isResending(sessionId)}
           data-tooltip="Try saving the phrases that failed again"
-          className="px-2 py-1 rounded border border-border text-xs"
+          className="px-2 py-1 rounded border border-border text-xs disabled:opacity-50"
         >
           Resend {unsaved}
         </button>

@@ -57,20 +57,21 @@ export function SegmentTextEditor({
 
 /** The capture's error for this session, with a resend for unsaved phrases. */
 export function CaptureErrorBar({
-  error,
-  unsaved,
-  onResend,
+  capture: { error, unsaved, resending, resend: onResend },
 }: {
-  error: string | null;
-  unsaved: number;
-  onResend: () => void;
+  capture: { error: string | null; unsaved: number; resending: boolean; resend: () => void };
 }) {
   if (!error) return null;
   return (
     <div className="border-b border-border bg-red-500/10 px-4 py-1.5 text-[12px] text-red-500">
       {error}
       {unsaved > 0 && (
-        <button type="button" onClick={onResend} className="ml-2 underline">
+        <button
+          type="button"
+          onClick={onResend}
+          disabled={resending}
+          className="ml-2 underline disabled:opacity-50"
+        >
           Resend {unsaved}
         </button>
       )}

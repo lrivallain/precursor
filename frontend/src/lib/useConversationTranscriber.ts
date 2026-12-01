@@ -45,8 +45,9 @@ interface Result {
   error: string | null;
   /** Phrases of this session whose write failed. */
   unsaved: number;
-  /** Try once more to save them. */
+  /** Try once more to save them (a no-op while a resend runs). */
   resend: () => void;
+  resending: boolean;
   start: () => void;
   stop: () => void;
 }
@@ -155,6 +156,7 @@ export function useConversationTranscriber({
     error: capture.errorFor(sessionId),
     unsaved: capture.unsavedFor(sessionId).length,
     resend: () => void liveCaptureStore.resend(sessionId),
+    resending: capture.isResending(sessionId),
     start,
     stop,
   };

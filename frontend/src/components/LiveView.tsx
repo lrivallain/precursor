@@ -25,7 +25,7 @@ import type {
 import { api } from "../lib/api";
 import { useSettings } from "../lib/settingsStore";
 import { useSummaryTemplates } from "../lib/useSummaryTemplates";
-import { liveCaptureStore, mergeTranscript } from "../lib/liveCaptureStore";
+import { applyResolved, liveCaptureStore, mergeTranscript } from "../lib/liveCaptureStore";
 import {
   listAudioInputDevices,
   useConversationTranscriber,
@@ -366,6 +366,7 @@ export function LiveView({
     translateNextRef.current = shiftIndex(order, removed, translateNextRef.current);
     setTranslateStart((t) => (t === null ? t : shiftIndex(order, removed, t)));
     setSegments((prev) => prev.filter((s) => !removed.has(s.id)));
+    liveCaptureStore.discardUnsaved(session.id, removed);
   });
 
   const isEnded = session.status === "ended";
@@ -404,9 +405,8 @@ export function LiveView({
   );
 
   // A phrase whose write had failed was resent and saved.
-  const handleResolved = useCallback((localId: number, saved: MeetingSegment) => {
-    setSegments((prev) => prev.map((s) => (s.id === localId ? saved : s)));
-  }, []);
+  const handleResolved = useCallback((localId: number, saved: MeetingSegment) =>
+    setSegments((prev) => applyResolved(prev, localId, saved)), []);
 
   // A transparent reconnect (Azure ~20-min 1006 drop, recovered without a hard
   // cut) re-numbers speakers, so start a fresh voice-attribution run and mark
@@ -1595,7 +1595,7 @@ export function LiveView({
         </div>
       </div>
 
-      <CaptureErrorBar error={transcriber.error} unsaved={transcriber.unsaved} onResend={transcriber.resend} />
+      <CaptureErrorBar capture={transcriber} />
       {!sttReady && (
         <div className="border-b border-border bg-amber-500/10 px-4 py-1.5 text-[12px] text-amber-700 dark:text-amber-300">
           Azure Speech isn&apos;t configured — set a Speech key + endpoint in
