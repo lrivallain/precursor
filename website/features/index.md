@@ -55,6 +55,7 @@ reloads and both navigation styles). Agents and Workflows open on an
 | [Anonymous usage data](/features/telemetry) | Opt-in daily heartbeat and error reports, previewed before you agree. |
 | [Storage & retention](/features/storage) | Retention sweeps, cleanup cockpit, database compaction. |
 | [Plugins](/features/plugins) | Packages that add sections, tools, settings and routes; see the [catalogue](/plugins/). |
+| [Tabs](/features/tabs) | Several topics, chats and agents in one window, each kept as you left it. |
 | [Phone & tablet layout](/features/mobile) | Drawer sidebar and touch layout below 768 px. |
 | [Keyboard shortcuts](/features/keyboard-shortcuts) | Press `?` in the app for the list. |
 | [Accessibility](/features/accessibility) | Theme and reading fonts, including dyslexia-friendly ones. |

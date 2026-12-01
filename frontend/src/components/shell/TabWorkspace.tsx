@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QuickActions } from "../QuickActions";
 import type { SectionNavProps } from "../Sidebar";
 import { Emitter } from "../../lib/externalStore";
 import { MessageJumpContext } from "../../lib/messageJump";
+import { getTabsStore } from "../../lib/tabsStore";
 import { useSidebarNavStyle } from "../../lib/useSidebarNavStyle";
 import { useWorkspace } from "./useWorkspace";
 import { bindActions } from "./workspaceActions";
@@ -16,11 +17,17 @@ import { WorkspaceSidebar } from "./WorkspaceSidebar";
  * by the route source it is rendered in. It registers with
  * `workspaceRegistry` so the app shell reaches it while it is active.
  */
-export function TabWorkspace() {
+export function TabWorkspace({ tabId }: { tabId: string }) {
   const w = useWorkspace();
   const actions = bindActions(w);
   const [jumps] = useState(() => new Emitter());
-  useWorkspaceHandle(w, actions, jumps);
+  useWorkspaceHandle(tabId, w, actions, jumps);
+  // The tab bar's title and status dot, kept while the tab is hidden.
+  const viewed = w.currentlyViewed();
+  const [kind, id, title] = [viewed?.kind, viewed?.id, w.pageTitle];
+  useEffect(() => {
+    getTabsStore().report(tabId, title, kind && id != null ? { kind, id } : null);
+  }, [tabId, title, kind, id]);
   // Vertical-nav choice, shared with the sidebar. Drives whether the home
   // launcher also shows the standalone rail ("tabs" has no standalone form).
   const [navStyle] = useSidebarNavStyle();

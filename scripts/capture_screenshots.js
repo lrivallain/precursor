@@ -310,6 +310,37 @@ const scenes = {
     },
   },
 
+  // Three tabs above the main pane: a topic with a draft, a chat and the
+  // agents. The window's tab list is seeded in sessionStorage; each tab is
+  // shown once so it reports its title, then the topic comes back.
+  tabs: {
+    viewport: { width: 1440, height: 900 },
+    async go(page) {
+      const tab = (id, url) => ({ id, history: [url], cursor: 0, pinned: false, lastActiveAt: 0, title: null, target: null });
+      const state = {
+        tabs: [tab("t1", "/topics/platform/billing-db-migration"), tab("t2", "/chats/regex-for-semver-tags"), tab("t3", "/agents")],
+        activeId: "t1",
+        closed: [],
+      };
+      await page.addInitScript((value) => {
+        if (!sessionStorage.getItem("precursor.tabs")) sessionStorage.setItem("precursor.tabs", value);
+      }, JSON.stringify(state));
+      await page.goto(`${BASE}/topics/platform/billing-db-migration`, { waitUntil: "networkidle" });
+      const noThanks = page.getByRole("button", { name: "No thanks" });
+      if (await noThanks.isVisible()) await noThanks.click();
+      const tabs = page.getByRole("tab");
+      for (const index of [1, 2, 0]) {
+        await tabs.nth(index).click();
+        await sleep(900);
+      }
+      const composer = page.locator("textarea[data-composer]").first();
+      await composer.fill("Draft kept while I look at the other tabs");
+      await page.mouse.move(0, 0);
+      await sleep(400);
+      return { x: 0, y: 0, width: 1440, height: 900 };
+    },
+  },
+
   // A step plan mid-way: the tree with its statuses on the left, the artifact
   // of a step waiting for review on the right.
   "step-by-step": {

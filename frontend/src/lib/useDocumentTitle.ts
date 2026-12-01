@@ -7,6 +7,8 @@ export interface DocumentTitleDeps {
   chatsUnread: number;
   agentsUnread: number;
   agentsWaiting: number;
+  /** Tabs waiting on the user (an approval, a blocked agent), counted with several tabs. */
+  tabsWaiting?: number;
 }
 
 // A type alias, not an interface: the section switchers take it as a
@@ -25,7 +27,7 @@ export type UnreadByMode = {
 // title the page has while it is current, so retitling ahead of a pushState in
 // the same commit would label the entry being left with the new page's name.
 export function useDocumentTitle(deps: DocumentTitleDeps): UnreadByMode {
-  const { page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting } = deps;
+  const { page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting, tabsWaiting = 0 } = deps;
 
   const unreadByMode = useMemo(
     () => ({ topics: topicsUnread, chats: chatsUnread, agents: agentsUnread }),
@@ -34,10 +36,10 @@ export function useDocumentTitle(deps: DocumentTitleDeps): UnreadByMode {
   // The unread count shows regardless of the notification permission/setting.
   useEffect(() => {
     const n = topicsUnread + chatsUnread + agentsUnread;
-    const bell = agentsWaiting > 0 ? "🔔 " : "";
+    const bell = tabsWaiting > 0 ? `🔔${tabsWaiting} ` : agentsWaiting > 0 ? "🔔 " : "";
     const count = n > 0 ? `(${n}) ` : "";
     document.title = `${bell}${count}${page}`;
-  }, [page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting]);
+  }, [page, topicsUnread, chatsUnread, agentsUnread, agentsWaiting, tabsWaiting]);
 
   return unreadByMode;
 }

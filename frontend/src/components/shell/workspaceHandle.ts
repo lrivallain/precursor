@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { Emitter } from "../../lib/externalStore";
 import { workspaceRegistry, type ArchiveHandlers, type WorkspaceHandle } from "../../lib/workspaceRegistry";
 import type { Workspace } from "./useWorkspace";
@@ -9,7 +9,12 @@ import type { WorkspaceActions } from "./workspaceActions";
  * it while it is the active one. Rebuilt every render; the registry reads the
  * latest through a ref, so a call always sees the current state.
  */
-export function useWorkspaceHandle(w: Workspace, actions: WorkspaceActions, jumps: Emitter): void {
+export function useWorkspaceHandle(
+  id: string,
+  w: Workspace,
+  actions: WorkspaceActions,
+  jumps: Emitter,
+): void {
   const handle: WorkspaceHandle = {
     currentlyViewed: w.currentlyViewed,
     streamComplete: (kind, id) =>
@@ -39,8 +44,13 @@ export function useWorkspaceHandle(w: Workspace, actions: WorkspaceActions, jump
   };
   const ref = useRef(handle);
   ref.current = handle;
-  const id = useId();
-  useEffect(() => workspaceRegistry.register(id, ref), [id]);
+  // A hidden tab's effects are paused, so only the tab on screen is registered;
+  // activating it covers the commit where the previous one has not left yet.
+  useEffect(() => {
+    const off = workspaceRegistry.register(id, ref);
+    workspaceRegistry.activate(id);
+    return off;
+  }, [id]);
 }
 
 // Restores refresh the shared lists; a deletion also drops the selection when

@@ -1,0 +1,147 @@
+import { useState, type DragEvent, type MouseEvent } from "react";
+import { Pin, PinOff, Plus, RotateCcw, X, XCircle } from "lucide-react";
+import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
+import { sectionColor } from "../../lib/sections";
+import { getTabsStore } from "../../lib/tabsStore";
+import type { Tab } from "../../lib/tabs";
+import type { TabStatus } from "../../lib/tabStatus";
+import { STATUS_DOT, tabMode, tabTitle } from "./tabLabel";
+import { useTabs } from "./useTabs";
+import { useTabStatuses } from "./useTabStatuses";
+
+/**
+ * The window's tabs, above the main pane. Hidden with a single tab, so the app
+ * looks as it does without tabs, and on phones (TabSheet instead).
+ */
+export function TabBar() {
+  const tabs = useTabs();
+  const statuses = useTabStatuses();
+  const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const list = tabs.tabs();
+  if (list.length < 2) return null;
+  const activeId = tabs.active().id;
+
+  const onDrop = (e: DragEvent, index: number) => {
+    e.preventDefault();
+    if (dragId) tabs.move(dragId, index);
+    setDragId(null);
+  };
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Tabs"
+      className="hidden md:flex items-end gap-0.5 px-2 pt-1 h-9 shrink-0 border-b border-border bg-surface/40 overflow-x-auto"
+    >
+      {list.map((tab, index) => (
+        <TabButton
+          key={tab.id}
+          tab={tab}
+          active={tab.id === activeId}
+          status={statuses.get(tab.id) ?? null}
+          onSelect={() => tabs.activate(tab.id)}
+          onClose={() => tabs.close(tab.id)}
+          onMenu={(e) => {
+            e.preventDefault();
+            setMenu({ x: e.clientX, y: e.clientY, tab });
+          }}
+          onDragStart={() => setDragId(tab.id)}
+          onDrop={(e) => onDrop(e, index)}
+        />
+      ))}
+      <button
+        type="button"
+        className="mb-1 ml-1 shrink-0 rounded p-1 text-muted hover:bg-surface hover:text-text"
+        aria-label="New tab"
+        data-tooltip="New tab"
+        onClick={() => tabs.openHome()}
+      >
+        <Plus size={14} />
+      </button>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label={`${tabTitle(menu.tab)} tab`}
+          items={tabMenuItems(menu.tab)}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The tab context menu, shared by the bar and the phone sheet. */
+export function tabMenuItems(tab: Tab): ContextMenuItem[] {
+  const tabs = getTabsStore();
+  return [
+    tab.pinned
+      ? { label: "Unpin tab", icon: PinOff, onSelect: () => tabs.setPinned(tab.id, false) }
+      : { label: "Pin tab", icon: Pin, onSelect: () => tabs.setPinned(tab.id, true) },
+    { label: "Close tab", icon: X, onSelect: () => tabs.close(tab.id) },
+    { label: "Close other tabs", icon: XCircle, onSelect: () => tabs.closeOthers(tab.id) },
+    { label: "Reopen closed tab", icon: RotateCcw, onSelect: () => tabs.reopenClosed() },
+  ];
+}
+
+interface TabButtonProps {
+  tab: Tab;
+  active: boolean;
+  status: TabStatus;
+  onSelect: () => void;
+  onClose: () => void;
+  onMenu: (e: MouseEvent) => void;
+  onDragStart: () => void;
+  onDrop: (e: DragEvent) => void;
+}
+
+function TabButton({ tab, active, status, onSelect, onClose, onMenu, onDragStart, onDrop }: TabButtonProps) {
+  const mode = tabMode(tab);
+  const title = tabTitle(tab);
+  const dot = status ? STATUS_DOT[status] : null;
+  return (
+    <div
+      role="tab"
+      aria-selected={active}
+      tabIndex={active ? 0 : -1}
+      draggable
+      onDragStart={onDragStart}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={onDrop}
+      onClick={onSelect}
+      onAuxClick={(e) => {
+        if (e.button === 1) onClose();
+      }}
+      onContextMenu={onMenu}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") onSelect();
+      }}
+      data-tooltip={dot ? `${title}\n${dot.label}` : title}
+      className={`group flex items-center gap-1.5 h-8 min-w-0 max-w-[13rem] shrink-0 rounded-t-md border border-b-0 px-2 text-xs cursor-pointer select-none ${
+        active ? "bg-bg border-border text-text" : "border-transparent text-muted hover:bg-surface hover:text-text"
+      }`}
+    >
+      {tab.pinned && <Pin size={11} className="shrink-0" aria-hidden />}
+      <span aria-hidden className={`shrink-0 ${mode ? sectionColor(mode).accentText : "text-muted"}`}>
+        <span className="block h-2 w-2 rounded-sm bg-current" />
+      </span>
+      <span className="truncate">{title}</span>
+      {dot && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot.className}`} aria-label={dot.label} />}
+      {!tab.pinned && (
+        <button
+          type="button"
+          aria-label={`Close ${title}`}
+          data-tooltip="Close tab"
+          className={`shrink-0 rounded p-0.5 hover:bg-border/60 ${active ? "" : "opacity-0 group-hover:opacity-100"}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+        >
+          <X size={12} />
+        </button>
+      )}
+    </div>
+  );
+}

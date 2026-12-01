@@ -50,8 +50,8 @@ export function resolveLoc(url: string, base: Loc = { pathname: "/", search: "",
 
 // The listeners of a source. Every source notifies the same way: the `onPop`
 // listeners first (the app re-syncs its state), then each `subscribe` listener
-// once.
-function createListeners(onFirst = () => {}, onLast = () => {}) {
+// once. Shared with the tab sources (lib/tabsStore.ts).
+export function createListeners(onFirst = () => {}, onLast = () => {}) {
   const changed = new Set<() => void>();
   const popped = new Set<() => void>();
   const add = (set: Set<() => void>, callback: () => void) => {

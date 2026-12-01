@@ -173,7 +173,7 @@ audio is never stored.
 
 | Tab | Covers |
 | --- | --- |
-| **Appearance** | Theme and reading font (dyslexia-friendly options): [Accessibility](/features/accessibility). |
+| **Appearance** | Theme and reading font (dyslexia-friendly options): [Accessibility](/features/accessibility). The quick-actions button, and how many [tabs](/features/tabs#what-a-tab-keeps) stay loaded (**Tabs kept open**, 6 by default). |
 | **Chat** | Stats sidebar, notifications, [completion sound](/features/chats#unread-badges-notifications), [auto-naming](/features/chats#chats-name-themselves), max tool-call rounds, [tool approval](/features/approvals) defaults and rules. |
 | **Model** | Providers, default model, prompt budgeting ([context compression](/features/context-compression#automatic-trimming)), the [OpenAI-compatible endpoint](/features/openai-endpoint). |
 | **Presets** | [Model alternatives](#optional-model-alternatives). |

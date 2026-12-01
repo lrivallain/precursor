@@ -13,7 +13,7 @@ export function ShortcutsHelp({ onClose }: Props) {
       closeOnEscape
       padded
       labelledBy="shortcuts-title"
-      panelClassName="w-full max-w-md rounded-2xl border border-border bg-bg p-5 shadow-xl"
+      panelClassName="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-bg p-5 shadow-xl"
     >
       <h2 id="shortcuts-title" className="text-base font-semibold">
         Keyboard shortcuts
@@ -32,14 +32,20 @@ export function ShortcutsHelp({ onClose }: Props) {
                 >
                   <span>{entry.description}</span>
                   <span className="flex shrink-0 items-center gap-1">
-                    {entry.keys.map((key) => (
-                      <kbd
-                        key={key}
-                        className="rounded border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted"
-                      >
-                        {key}
-                      </kbd>
-                    ))}
+                    {entry.keys.map((key, i) =>
+                      key === "·" ? (
+                        <span key={i} className="px-0.5 text-[11px] text-muted">
+                          or
+                        </span>
+                      ) : (
+                        <kbd
+                          key={i}
+                          className="rounded border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted"
+                        >
+                          {key}
+                        </kbd>
+                      ),
+                    )}
                   </span>
                 </li>
               ))}
