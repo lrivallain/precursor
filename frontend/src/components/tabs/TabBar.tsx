@@ -8,6 +8,7 @@ import { tabUrl, type Tab } from "../../lib/tabs";
 import type { TabStatus } from "../../lib/tabStatus";
 import { STATUS_DOT, tabMode, tabTitle } from "./tabLabel";
 import { useTabs } from "./useTabs";
+import { barDropIndex, tabDrag } from "../../lib/tabDrop";
 import { useDragReorder, type DragReorderProps, type DropSide } from "../../lib/useDragReorder";
 import { useTabStatuses } from "./useTabStatuses";
 
@@ -21,10 +22,16 @@ export function TabBar({ pane, split = false }: { pane: Pane; split?: boolean })
   const tabs = useTabs();
   const statuses = useTabStatuses();
   const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
-  const drag = useDragReorder<string>((id, target, side) => {
-    const rest = pane.tabs.filter((t) => t.id !== id);
-    tabs.move(id, rest.findIndex((t) => t.id === target) + (side === "after" ? 1 : 0));
-  });
+  // One drag shared by every pane's bar: a tab from another pane moves here.
+  const drag = useDragReorder<string>(
+    (id, target, side) => {
+      const at = barDropIndex(pane.tabs, id, target, side);
+      if (pane.tabs.some((t) => t.id === id)) tabs.move(id, at);
+      else tabs.moveToPane(id, pane.id, at);
+    },
+    "x",
+    tabDrag,
+  );
   const list = pane.tabs;
   if (list.length < 2 && !split) return null;
   const activeId = pane.activeId;
@@ -43,6 +50,7 @@ export function TabBar({ pane, split = false }: { pane: Pane; split?: boolean })
       onDoubleClick={(e) => {
         if (e.target === e.currentTarget) openHome();
       }}
+      {...drag.trailing(list[list.length - 1].id)}
       className={`hidden md:flex items-end gap-0.5 px-2 pt-1 h-9 shrink-0 border-b border-border overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
         focused ? "bg-surface/70 shadow-[inset_0_2px_0_var(--accent)]" : "bg-surface/40"
       }`}
