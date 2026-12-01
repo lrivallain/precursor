@@ -8,26 +8,14 @@ import {
   moveToPane,
   MIN_PANE_PX,
   mountedPaneIds,
-  newPane,
   openIn,
   openToSide,
   parsePanes,
   reopenClosedIn,
   type PanesState,
 } from "./panes";
+import { panes } from "./panesFixture";
 import { newTab, tabUrl } from "./tabs";
-
-// Panes of tabs, one URL list per pane; the first pane is focused.
-function panes(...lists: string[][]): PanesState {
-  return {
-    panes: lists.map((urls, p) => {
-      const tabs = urls.map((url, i) => newTab(`p${p}t${i}`, url, i));
-      return { ...newPane(`p${p}`, tabs[0]), tabs };
-    }),
-    focusedId: "p0",
-    closed: [],
-  };
-}
 
 const urlsOf = (st: PanesState) => st.panes.map((p) => p.tabs.map(tabUrl));
 const ids = (n: number) => ({ tab: `new${n}`, pane: `pane${n}` });
@@ -199,6 +187,23 @@ describe("moveToPane", () => {
     expect(right.panes.map((p) => p.size)).toEqual([0.5, 0.5]);
     expect(urlsOf(moveToPane(st, "p0t1", "new-left", "n", 10))).toEqual([["/b"], ["/a"]]);
     expect(moveToPane(panes(["/a"]), "p0t0", "new-right", "n", 10)).toEqual(panes(["/a"]));
+  });
+
+  it("moves to a new pane at an edge of the row, halving the edge pane", () => {
+    const st = panes(["/a"], ["/b", "/c"], ["/d"]);
+    const left = moveToPane(st, "p1t1", "edge-left", "n", 10);
+    expect(urlsOf(left)).toEqual([["/c"], ["/a"], ["/b"], ["/d"]]);
+    expect(left.panes.map((p) => p.size)).toEqual([0.5, 0.5, 1, 1]);
+    expect(left.focusedId).toBe("n");
+    expect(urlsOf(moveToPane(st, "p1t1", "edge-right", "n", 10))).toEqual([["/a"], ["/b"], ["/d"], ["/c"]]);
+  });
+
+  it("closes the pane a tab dragged to an edge leaves empty, but keeps a lone tab on its own edge", () => {
+    const st = panes(["/a"], ["/b"]);
+    const swapped = moveToPane(st, "p0t0", "edge-right", "n", 10);
+    expect(urlsOf(swapped)).toEqual([["/b"], ["/a"]]);
+    expect(swapped.panes.map((p) => p.size)).toEqual([1, 1]);
+    expect(moveToPane(st, "p0t0", "edge-left", "n", 10)).toBe(st);
   });
 
   it("allows a copy of the same target in the destination", () => {
