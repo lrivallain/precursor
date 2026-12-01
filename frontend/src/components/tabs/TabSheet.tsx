@@ -7,12 +7,13 @@ import { useTabStatuses } from "./useTabStatuses";
 
 /**
  * Phones have no tab bar: the header shows the tab count, which opens a sheet
- * listing the tabs. Nothing shows with a single tab.
+ * listing the tabs, by pane when there are several (phones show the focused
+ * pane only). Nothing shows with a single tab.
  */
 export function TabSheetButton() {
   const tabs = useTabs();
   const [open, setOpen] = useState(false);
-  const count = tabs.tabs().length;
+  const count = tabs.panes().reduce((n, pane) => n + pane.tabs.length, 0);
   if (count < 2) return null;
   return (
     <>
@@ -50,23 +51,33 @@ function TabSheet({ onClose }: { onClose: () => void }) {
         className="w-full max-h-[70vh] overflow-y-auto rounded-t-xl bg-bg border-t border-border p-2"
         onClick={(e) => e.stopPropagation()}
       >
-        <ul className="flex flex-col">
-          {tabs.tabs().map((tab) => {
-            const status = statuses.get(tab.id);
-            const dot = status ? STATUS_DOT[status] : null;
-            return (
-              <li key={tab.id} className={`flex items-center rounded ${tab.id === activeId ? "bg-surface" : ""}`}>
-                <button type="button" className="flex flex-1 items-center gap-2 px-3 py-2.5 text-left text-sm min-w-0" onClick={() => pick(tab.id)}>
-                  <span className="truncate">{tabTitle(tab)}</span>
-                  {dot && <span className={`h-2 w-2 shrink-0 rounded-full ${dot.className}`} aria-label={dot.label} />}
-                </button>
-                <button type="button" className="p-2.5 text-muted" aria-label={`Close ${tabTitle(tab)}`} onClick={() => tabs.close(tab.id)}>
-                  <X size={16} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        {tabs.panes().map((pane, i, panes) => (
+          <div key={pane.id}>
+            {panes.length > 1 && (
+              <div className="px-3 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+                Pane {i + 1}
+                {pane.id === tabs.focused().id ? " · on screen" : ""}
+              </div>
+            )}
+            <ul className="flex flex-col">
+              {pane.tabs.map((tab) => {
+                const status = statuses.get(tab.id);
+                const dot = status ? STATUS_DOT[status] : null;
+                return (
+                  <li key={tab.id} className={`flex items-center rounded ${tab.id === activeId ? "bg-surface" : ""}`}>
+                    <button type="button" className="flex flex-1 items-center gap-2 px-3 py-2.5 text-left text-sm min-w-0" onClick={() => pick(tab.id)}>
+                      <span className="truncate">{tabTitle(tab)}</span>
+                      {dot && <span className={`h-2 w-2 shrink-0 rounded-full ${dot.className}`} aria-label={dot.label} />}
+                    </button>
+                    <button type="button" className="p-2.5 text-muted" aria-label={`Close ${tabTitle(tab)}`} onClick={() => tabs.close(tab.id)}>
+                      <X size={16} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
         <button
           type="button"
           className="mt-1 flex w-full items-center gap-2 rounded px-3 py-2.5 text-sm text-muted hover:bg-surface"

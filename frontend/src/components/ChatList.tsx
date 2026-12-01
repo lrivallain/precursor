@@ -26,7 +26,7 @@ import { useMultiSelect } from "../lib/useMultiSelect";
 import { useScrollActiveIntoView } from "../lib/useScrollActiveIntoView";
 import { SelectToggleButton, SelectionToolbar, SelectionCheckbox } from "./ListSelection";
 import { ContextMenu } from "./ContextMenu";
-import { newTabClickProps, openInNewTabItem } from "./tabs/openInNewTab";
+import { newTabClickProps, openInTabItems } from "./tabs/openInNewTab";
 import { chatUrl } from "../lib/routes";
 
 const NO_CHATS: Chat[] = [];
@@ -288,7 +288,7 @@ export function ChatList({
           label={`Actions for ${contextMenu.chat.title}`}
           onClose={() => setContextMenu(null)}
           items={[
-            openInNewTabItem(chatUrl(contextMenu.chat)),
+            ...openInTabItems(chatUrl(contextMenu.chat)),
             {
               label: "Rename",
               icon: Pencil,

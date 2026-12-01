@@ -6,7 +6,7 @@ import { useMultiSelect } from "../lib/useMultiSelect";
 import { useScrollActiveIntoView } from "../lib/useScrollActiveIntoView";
 import { SelectToggleButton, SelectionToolbar, SelectionCheckbox } from "./ListSelection";
 import { ContextMenu } from "./ContextMenu";
-import { newTabClickProps, openInNewTabItem } from "./tabs/openInNewTab";
+import { newTabClickProps, openInTabItems } from "./tabs/openInNewTab";
 import { liveUrl } from "../lib/routes";
 
 interface LiveListProps {
@@ -196,7 +196,7 @@ export function LiveList({
           label={`Actions for ${contextMenu.session.title}`}
           onClose={() => setContextMenu(null)}
           items={[
-            openInNewTabItem(liveUrl(contextMenu.session)),
+            ...openInTabItems(liveUrl(contextMenu.session)),
             ...(onRename
               ? [
                   {

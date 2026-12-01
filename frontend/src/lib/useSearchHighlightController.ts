@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
 import { parseAppRoute, searchTermFromUrl } from "./routes";
+import { tabRoot, useTabId } from "./tabContext";
 import { useRouteSource } from "./useRoute";
 import type { Chat, Topic } from "./types";
 
@@ -33,6 +34,7 @@ export function useSearchHighlightController(
   deps: SearchHighlightDeps,
 ): SearchHighlightController {
   const route = useRouteSource();
+  const tabId = useTabId();
   const { atHome, sidebarMode, activeTopic, activeChat, activeAgentId, activeSessionId } =
     deps;
 
@@ -153,6 +155,7 @@ export function useSearchHighlightController(
     route.navigate(loc.pathname + (qs ? `?${qs}` : "") + loc.hash, { replace: true });
   }, [
     route,
+    tabId,
     searchHighlight,
     atHome,
     sidebarMode,
@@ -169,8 +172,9 @@ export function useSearchHighlightController(
     if (!searchHighlight.trim() || atHome || /^#(?:message|event)=/.test(route.location().hash)) return;
     let tries = 0;
     const id = window.setInterval(() => {
-      // The first match on screen: hidden tabs keep theirs in the document.
-      const el = [...document.querySelectorAll(".search-hl")].find((hit) => hit.getClientRects().length > 0);
+      // The first match on screen in this tab: other tabs, hidden or in
+      // another pane, keep theirs in the document.
+      const el = [...tabRoot(tabId).querySelectorAll(".search-hl")].find((hit) => hit.getClientRects().length > 0);
       if (el) {
         el.scrollIntoView({ block: "center", behavior: "smooth" });
         window.clearInterval(id);
@@ -181,6 +185,7 @@ export function useSearchHighlightController(
     return () => window.clearInterval(id);
   }, [
     route,
+    tabId,
     searchHighlight,
     atHome,
     activeTopic,

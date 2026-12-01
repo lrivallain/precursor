@@ -4,10 +4,12 @@ import type { AgentSession, Chat, MeetingSession, SearchResult, Topic } from "./
 import type { OpenWorkspaceFileDetail } from "./workspaceLink";
 
 /**
- * The workspaces on screen (one per view, several once tabs land) and which one
- * is active. App-wide code (read sync, the command palette, global shortcuts,
+ * The mounted workspaces (one per tab), which one is active (the focused
+ * pane's tab on screen) and which others are visible (on screen in another
+ * pane). App-wide code (read sync, the command palette, global shortcuts,
  * app-level window events) reaches a workspace only through here, so it acts on
- * the active one and never on a hidden one.
+ * the active one and never on a hidden one; read state also follows the
+ * visible ones.
  */
 
 export type ViewedConversation = { kind: "topic" | "chat" | "agent"; id: number } | null;
@@ -72,6 +74,8 @@ export interface WorkspaceHandle {
 export class WorkspaceRegistry<H> extends VersionedStore {
   private readonly handles = new Map<string, { readonly current: H }>();
   private activeKey: string | null = null;
+  /** The workspaces on screen in a pane beside the active one (split view). */
+  private readonly visibleKeys = new Set<string>();
 
   register(id: string, handle: { readonly current: H }): () => void {
     this.handles.set(id, handle);
@@ -80,6 +84,7 @@ export class WorkspaceRegistry<H> extends VersionedStore {
     return () => {
       if (this.handles.get(id) !== handle) return;
       this.handles.delete(id);
+      this.visibleKeys.delete(id);
       if (this.activeKey === id) this.activeKey = null;
       this.notify();
     };
@@ -90,6 +95,39 @@ export class WorkspaceRegistry<H> extends VersionedStore {
     if (!this.handles.has(id) || this.activeKey === id) return;
     this.activeKey = id;
     this.notify();
+  }
+
+  /** Whether a workspace is on screen (the active one always is). */
+  setVisible(id: string, visible: boolean): void {
+    if (visible) this.visibleKeys.add(id);
+    else this.visibleKeys.delete(id);
+  }
+
+  // The keys on screen: the active one first, then the other visible panes'.
+  private visibleOrder(): string[] {
+    const keys = [this.activeKey, ...[...this.visibleKeys].filter((k) => k !== this.activeKey)];
+    return keys.filter((k): k is string => k != null && this.handles.has(k));
+  }
+
+  /** The workspaces on screen: the active one first, then the other visible panes'. */
+  visible(): H[] {
+    return this.visibleOrder().map((k) => this.handles.get(k)!.current);
+  }
+
+  /**
+   * Whether `id` is the one workspace that acts for whatever `matches` (a
+   * conversation shown twice, side by side): the first on screen that matches,
+   * the active one first. True when none on screen matches, so a workspace
+   * not registered yet still acts.
+   */
+  isReader(id: string, matches: (handle: H) => boolean): boolean {
+    const reader = this.visibleOrder().find((k) => matches(this.handles.get(k)!.current));
+    return reader == null || reader === id;
+  }
+
+  /** Whether any workspace on screen matches `fn`. */
+  someVisible(fn: (handle: H) => boolean): boolean {
+    return this.visible().some(fn);
   }
 
   activeId(): string | null {

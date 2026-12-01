@@ -54,8 +54,9 @@ export const APP_TAB_ACTIONS: Partial<Record<ShortcutId, (tabs: TabsStore, count
   appTabPrev: (tabs) => () => tabs.cycle(-1),
   appTabNew: (tabs) => () => void tabs.openHome(),
   appTabReopen: (tabs) => () => tabs.reopenClosed(),
-  // One tab: ⌘W closes the window as it always did.
-  appTabClose: (tabs, count) => (count > 1 ? () => tabs.close() : null),
+  // One tab in one pane: ⌘W closes the window as it always did. Otherwise the
+  // focused tab, and its pane with it when it was the pane's last.
+  appTabClose: (tabs, count) => (count > 1 || tabs.panes().length > 1 ? () => tabs.close() : null),
   appTabGoto: (tabs, count, digit) => (count > 1 ? () => tabs.activateNumber(digit) : null),
 };
 
@@ -90,7 +91,16 @@ export function runLeaderAction(action: LeaderAction, tabs: TabsStore, onPickTab
       return;
     case "pick":
       // With one tab there is nothing to go to (⌘K hides the command too).
-      if (tabs.tabs().length > 1) onPickTab();
+      if (tabs.tabs().length > 1 || tabs.panes().length > 1) onPickTab();
+      return;
+    case "split":
+      void tabs.split();
+      return;
+    case "focus":
+      tabs.focusNeighbour(action.delta);
+      return;
+    case "move":
+      tabs.moveSide(tabs.active().id, action.delta);
   }
 }
 

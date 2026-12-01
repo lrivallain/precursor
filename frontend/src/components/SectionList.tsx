@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { LayoutDashboard, Loader2, Search } from "lucide-react";
 import { useScrollActiveIntoView } from "../lib/useScrollActiveIntoView";
 import { ContextMenu } from "./ContextMenu";
-import { newTabClickProps, openInNewTabItem } from "./tabs/openInNewTab";
+import { newTabClickProps, openInTabItems } from "./tabs/openInNewTab";
 
 export interface SectionListItem {
   id: number;
@@ -163,7 +163,7 @@ export function SectionList({
         )}
       </div>
       {menu && (
-        <ContextMenu x={menu.x} y={menu.y} label="Item actions" items={[openInNewTabItem(menu.url)]} onClose={() => setMenu(null)} />
+        <ContextMenu x={menu.x} y={menu.y} label="Item actions" items={openInTabItems(menu.url)} onClose={() => setMenu(null)} />
       )}
     </nav>
   );

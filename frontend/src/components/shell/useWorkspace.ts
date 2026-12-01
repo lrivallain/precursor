@@ -9,9 +9,9 @@ import { useStreamVersion } from "../../lib/streamStore";
 import { useDrawerEscape } from "../../lib/useGlobalShortcuts";
 import { useIsNarrow } from "../../lib/useMediaQuery";
 import { useMobileNav } from "../../lib/useMobileNav";
-import { useIsActiveTab } from "../../lib/tabContext";
+import { useIsVisibleTab, useTabId } from "../../lib/tabContext";
 import { useRouteSource } from "../../lib/useRoute";
-import type { ViewedConversation } from "../../lib/workspaceRegistry";
+import { workspaceRegistry, type ViewedConversation } from "../../lib/workspaceRegistry";
 import { useShell } from "./shellContext";
 import { useSectionControllers, type SectionControllers } from "./useSectionControllers";
 
@@ -28,15 +28,21 @@ export function useWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
-  // A conversation in a hidden tab is not being viewed (it stays unread).
-  const tabActiveRef = useRef(true);
-  tabActiveRef.current = useIsActiveTab();
+  // A conversation in a tab not on screen in any pane is not being viewed (it stays unread).
+  const tabVisibleRef = useRef(true);
+  tabVisibleRef.current = useIsVisibleTab();
+  // Shown in two panes, one copy reads it: the controllers' bus hooks mark it
+  // read once (workspaceRegistry elects the reader, the focused one first).
+  const tabId = useTabId();
   const isViewing = useCallback(
     (kind: "topic" | "chat" | "agent", id: number): boolean => {
       const v = currentlyViewed();
-      return tabActiveRef.current && v != null && v.kind === kind && v.id === id;
+      const shows = (x: ViewedConversation) => x != null && x.kind === kind && x.id === id;
+      return (
+        tabVisibleRef.current && shows(v) && (tabId == null || workspaceRegistry.isReader(tabId, (ws) => shows(ws.currentlyViewed())))
+      );
     },
-    [currentlyViewed],
+    [currentlyViewed, tabId],
   );
   useUrlSync(frame, ctlRef);
   const ctls = useSectionControllers(frame, isViewing);

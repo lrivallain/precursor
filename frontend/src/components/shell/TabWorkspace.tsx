@@ -3,6 +3,7 @@ import { QuickActions } from "../QuickActions";
 import type { SectionNavProps } from "../Sidebar";
 import { Emitter } from "../../lib/externalStore";
 import { MessageJumpContext } from "../../lib/messageJump";
+import { useIsActiveTab } from "../../lib/tabContext";
 import { getTabsStore } from "../../lib/tabsStore";
 import { useSidebarNavStyle } from "../../lib/useSidebarNavStyle";
 import { useWorkspace } from "./useWorkspace";
@@ -32,6 +33,7 @@ export function TabWorkspace({ tabId }: { tabId: string }) {
   // launcher also shows the standalone rail ("tabs" has no standalone form).
   const [navStyle] = useSidebarNavStyle();
   const { atHome, sidebarMode, shell, activeSection } = w;
+  const focused = useIsActiveTab();
 
   // The section navigation the sidebar and the home launcher's rail share.
   const nav: SectionNavProps = {
@@ -46,12 +48,13 @@ export function TabWorkspace({ tabId }: { tabId: string }) {
     pluginSections: shell.enabledSections,
   };
 
-  // `contents` keeps the sidebar and main pane in the shell's flex row while
+  // `contents` keeps the sidebar and main pane in the pane's flex row while
   // the section class scopes `--section-accent` to this workspace.
   const view = (
     <MessageJumpContext.Provider value={jumps}>
       <div className={atHome ? "contents" : `contents section-${sidebarMode}`}>
-        {(w.settings?.show_quick_actions ?? true) && (
+        {/* A fixed overlay: only the focused pane's, so two panes don't stack two. */}
+        {focused && (w.settings?.show_quick_actions ?? true) && (
           <QuickActions
             agentsEnabled={w.agentsEnabled}
             liveEnabled={w.liveEnabled}

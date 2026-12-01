@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Emitter } from "../../lib/externalStore";
-import { useIsActiveTab } from "../../lib/tabContext";
-import { markViewedRead } from "../../lib/useReadSync";
+import { useIsActiveTab, useIsVisibleTab } from "../../lib/tabContext";
+import { markRead } from "../../lib/useReadSync";
 import { workspaceRegistry, type ArchiveHandlers, type WorkspaceHandle } from "../../lib/workspaceRegistry";
 import type { Workspace } from "./useWorkspace";
 import type { WorkspaceActions } from "./workspaceActions";
@@ -47,15 +47,21 @@ export function useWorkspaceHandle(
   const ref = useRef(handle);
   ref.current = handle;
   useEffect(() => workspaceRegistry.register(id, ref), [id]);
-  // Every mounted tab is registered; the one on screen is the active one.
-  // Shown again, its conversation is read: a reply that finished while the tab
-  // was hidden clears its badge, as on a window focus.
+  // Every mounted tab is registered; the focused one is the active one, and
+  // one on screen in another pane is visible. Shown again, its conversation is
+  // read: a reply that finished while the tab was hidden clears its badge, as
+  // on a window focus.
   const active = useIsActiveTab();
+  const visible = useIsVisibleTab();
   useEffect(() => {
-    if (!active) return;
-    workspaceRegistry.activate(id);
-    if (document.visibilityState === "visible") void markViewedRead();
+    if (active) workspaceRegistry.activate(id);
   }, [active, id]);
+  // Only on coming on screen, and only its own conversation: a focus change
+  // between panes already on screen reads nothing again.
+  useEffect(() => {
+    workspaceRegistry.setVisible(id, visible);
+    if (visible && document.visibilityState === "visible") void markRead(ref.current.currentlyViewed());
+  }, [visible, id]);
 }
 
 // Restores refresh the shared lists; a deletion also drops the selection when

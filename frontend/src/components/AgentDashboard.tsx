@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useIsActiveTab } from "../lib/tabContext";
+import { useIsVisibleTab } from "../lib/tabContext";
 import { useTabInterval } from "../lib/useTabInterval";
 import type { ComponentType } from "react";
 import {
@@ -161,7 +161,7 @@ export function AgentDashboard({
 
   // Fleet metrics and inbox: now, on a fleet change, every 5 s on screen and when shown again.
   const tabActive = useRef(true);
-  tabActive.current = useIsActiveTab();
+  tabActive.current = useIsVisibleTab();
   const loadSummary = useCallback(() => {
     Promise.all([api.agents.metrics(), api.agents.inbox()]).then(([m, i]) => {
       setMetrics(m);
