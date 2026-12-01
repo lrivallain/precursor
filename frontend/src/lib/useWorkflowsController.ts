@@ -10,7 +10,6 @@ import {
 } from "./routes";
 import { useRouteSource } from "./useRoute";
 import { useWorkflowCollection } from "./useWorkflowCollection";
-import { workflowListStore } from "./workflowListStore";
 
 // Workflow run states worth interrupting the user for, and what to say. Only
 // terminal-ish transitions notify: a run advancing between steps is noise.
@@ -182,9 +181,10 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
     closeMobileNav();
   }
 
-  // Re-fetch the shared list (e.g. after a restore).
+  // Re-fetch the shared list (e.g. after a restore). A no-op while the section
+  // is off screen: entering it reloads anyway.
   function refreshWorkflows(): void {
-    workflowListStore.refresh();
+    void workflowCollection.reload();
   }
 
   // The workflows branch of App's mount + back/forward URL sync.

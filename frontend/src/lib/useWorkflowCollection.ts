@@ -28,7 +28,7 @@ export function useWorkflowCollection(enabled: boolean) {
   const running = workflows.some((workflow) => workflow.status === "running");
   useEffect(() => {
     if (!enabled || !running) return;
-    const timer = window.setInterval(() => store.refresh(), 2000);
+    const timer = window.setInterval(() => store.poll(), 2000);
     return () => window.clearInterval(timer);
   }, [enabled, running]);
 

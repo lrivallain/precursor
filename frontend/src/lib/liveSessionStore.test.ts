@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BusEvent } from "./events";
 import { refetchesOn } from "./fakeEventBus";
-import { liveCaptureStore } from "./liveCaptureStore";
 import { LiveSessionStore } from "./liveSessionStore";
 
 const fetchAll = vi.hoisted(() => vi.fn(async () => [] as never[]));
+const capture = vi.hoisted(() => ({ sessionId: null as number | null, reconcile: vi.fn() }));
+vi.mock("./liveCaptureStore", () => ({ liveCaptureStore: capture }));
 vi.mock("./api", () => ({ api: { meetings: { listSessions: () => fetchAll() } } }));
 
 const refetches = (event: BusEvent, prime = false) =>
@@ -20,11 +21,18 @@ describe("LiveSessionStore", () => {
   });
 
   it("follows them while a capture runs, even before the first load", async () => {
-    liveCaptureStore.sessionId = 1;
+    capture.sessionId = 1;
     try {
       expect(await refetches({ type: "meeting.changed", meeting_session_id: 1 })).toBe(true);
     } finally {
-      liveCaptureStore.sessionId = null;
+      capture.sessionId = null;
     }
+  });
+
+  it("reconciles the capture with every fresh list", async () => {
+    fetchAll.mockResolvedValueOnce([{ id: 1 }] as never[]);
+    capture.reconcile.mockClear();
+    await new LiveSessionStore().load();
+    expect(capture.reconcile).toHaveBeenCalledWith([{ id: 1 }]);
   });
 });

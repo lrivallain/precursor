@@ -127,4 +127,50 @@ describe("BusListStore", () => {
     await pending;
     expect(store.loading()).toBe(false);
   });
+
+  it("refetches when a local patch discards a bus fetch in flight", async () => {
+    const bus = fakeBus();
+    const store = new NameStore(bus);
+    let resolve: (items: string[]) => void = () => {};
+    store.fetch.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    store.fetch.mockResolvedValueOnce(["remote", "new"]);
+    store.subscribe(() => {});
+    bus.emit(changed);
+    await flush();
+    store.patch(["local"]);
+    resolve(["stale"]);
+    await vi.waitFor(() => expect(store.fetch).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    await vi.waitFor(() => expect(store.list()).toEqual(["remote", "new"]));
+  });
+
+  it("does not refetch when a newer load followed the patch", async () => {
+    const bus = fakeBus();
+    const store = new NameStore(bus);
+    let resolve: (items: string[]) => void = () => {};
+    store.fetch.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    store.subscribe(() => {});
+    bus.emit(changed);
+    await flush();
+    store.patch(["local"]);
+    await store.load();
+    resolve(["stale"]);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(store.fetch).toHaveBeenCalledTimes(2);
+    expect(store.list()).toEqual(["a", "b"]);
+  });
+
+  it("fetches a local refresh at once, untagged, even right after a bus refetch", async () => {
+    const bus = fakeBus();
+    const store = new NameStore(bus);
+    const loaded = vi.fn();
+    store.onLoaded(loaded);
+    store.subscribe(() => {});
+    bus.emit(changed);
+    await flush();
+    store.refresh();
+    await flush();
+    expect(store.fetch).toHaveBeenCalledTimes(2);
+    expect(loaded.mock.calls.map((c) => c[1])).toEqual([true, false]);
+  });
 });
+

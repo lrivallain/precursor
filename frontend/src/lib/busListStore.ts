@@ -30,6 +30,10 @@ export abstract class BusListStore<T> extends VersionedStore {
   // Bumped by every load and patch: a response started before a newer load or
   // a local patch must not overwrite it.
   private revision = 0;
+  // Revisions of the newest load start and the newest patch, to tell whether
+  // a bus fetch a patch discarded was followed by a fresher one.
+  private lastLoadStart = 0;
+  private lastPatch = 0;
   private offBus: (() => void) | null = null;
   private runner: CoalescedRunner | null = null;
   private readonly eventHooks = new Set<BusEventHook>();
@@ -67,15 +71,20 @@ export abstract class BusListStore<T> extends VersionedStore {
     return this.fetchAndApply(false);
   }
 
-  /** Ask for a refetch; coalesced with the bus-triggered ones while subscribed. */
+  /** Refetch now, after a change this window made (errors stay in `error()`). */
   refresh(): void {
+    void this.load().catch(() => {});
+  }
+
+  /** A periodic refetch: coalesced with the bus-triggered ones, never overlapping. */
+  poll(): void {
     if (this.runner) this.runner();
-    else void this.load().catch(() => {});
+    else this.refresh();
   }
 
   /** Apply a local change (a server response for one item, a removal...). */
   patch(next: T[] | null | ((prev: T[] | null) => T[] | null)): void {
-    this.revision++;
+    this.lastPatch = ++this.revision;
     this.items = typeof next === "function" ? next(this.items) : next;
     this.notify();
   }
@@ -123,12 +132,20 @@ export abstract class BusListStore<T> extends VersionedStore {
 
   private async fetchAndApply(viaBus: boolean): Promise<T[]> {
     const request = ++this.revision;
+    this.lastLoadStart = request;
     // Readers show a first-load spinner from `loading()`; later loads keep the
     // list on screen, so they need no extra render.
     if (this.inFlight++ === 0 && this.items === null) this.notify();
     try {
       const next = await this.fetchAll();
-      if (request !== this.revision) return next;
+      if (request !== this.revision) {
+        // A local patch discarded this bus fetch and no load started since: the
+        // remote change it carried would be lost, so fetch again.
+        if (viaBus && this.lastPatch > request && this.lastLoadStart < this.lastPatch) {
+          this.runner?.();
+        }
+        return next;
+      }
       this.items = next;
       this.loadError = null;
       this.notify();
