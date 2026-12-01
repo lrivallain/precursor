@@ -10,7 +10,8 @@ import {
 import { eventBus, type BusEvent } from "./events";
 import { notifyIfUnfocused } from "./notifications";
 import { openNotes } from "./notesOpen";
-import { navigate, topicsModeUrl, topicUrl, type AppRoute } from "./routes";
+import { topicsModeUrl, topicUrl, type AppRoute } from "./routes";
+import { useRouteSource } from "./useRoute";
 import { useConfirm } from "../components/ConfirmDialog";
 import { archiveTopic, OPEN_TOPIC_EVENT, type OpenTopicDetail } from "./sideChats";
 import { convKey, streamStore } from "./streamStore";
@@ -78,6 +79,7 @@ export interface TopicsController {
 }
 
 export function useTopicsController(deps: TopicsControllerDeps): TopicsController {
+  const route = useRouteSource();
   const {
     sidebarMode,
     atHome,
@@ -335,19 +337,20 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
     // rewritten to the bare /topics/c and then back again.
     if (tree.length === 0 || collections.length === 0) return;
     const target = topicUrl(tree, activeTopic, collections);
-    if (window.location.pathname === target) return;
-    const curSegs = window.location.pathname
+    const loc = route.location();
+    if (loc.pathname === target) return;
+    const curSegs = loc.pathname
       .replace(/\/+$/, "")
       .split("/")
       .filter(Boolean);
     const lastSeg = decodeURIComponent(curSegs[curSegs.length - 1] ?? "");
     if (lastSeg === activeTopic.slug || permalinkRewriteRef.current) {
       permalinkRewriteRef.current = false;
-      navigate(target + window.location.search + window.location.hash, { replace: true });
+      route.navigate(target + loc.search + loc.hash, { replace: true });
     } else {
-      navigate(target);
+      route.navigate(target);
     }
-  }, [activeTopic, sidebarMode, tree, collections, atHome]);
+  }, [route, activeTopic, sidebarMode, tree, collections, atHome]);
 
   // Topics mode with nothing selected -> /topics/<collection>, so the lens is
   // part of the address and a reload lands back in the same collection. This
@@ -360,8 +363,8 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
     // A deep link still resolving would be overwritten before it lands.
     if (pendingTopicRouteRef.current) return;
     const target = topicsModeUrl(collections, activeCollectionId);
-    if (window.location.pathname !== target) navigate(target, { replace: true });
-  }, [activeTopic, sidebarMode, collections, activeCollectionId, atHome]);
+    if (route.location().pathname !== target) route.navigate(target, { replace: true });
+  }, [route, activeTopic, sidebarMode, collections, activeCollectionId, atHome]);
 
   // Live sync across windows: any mutation in another tab/process pushes an
   // event over /api/events. Echoes (events tagged with our own client id)
@@ -558,7 +561,7 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
     // Push rather than let the "nothing selected" effect replace: Back should
     // return to the topic you were reading, not skip past it.
     const target = topicsModeUrl(collectionsRef.current, activeCollectionIdRef.current);
-    if (window.location.pathname !== target) navigate(target);
+    if (route.location().pathname !== target) route.navigate(target);
   }
 
   function openTopicSettings(tab: "settings" | "context" = "settings"): void {

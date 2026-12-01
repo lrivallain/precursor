@@ -8,11 +8,11 @@ import { coalesce, eventBus } from "./events";
 import { notifyIfUnfocused, notifyNow } from "./notifications";
 import {
   agentUrl,
-  navigate,
   parseAppRoute,
   resolveAgentRef,
   type AppRoute,
 } from "./routes";
+import { useRouteSource } from "./useRoute";
 import type { AgentSession } from "./types";
 import { windowFocused } from "./windowFocus";
 
@@ -95,6 +95,7 @@ export interface AgentsController {
 }
 
 export function useAgentsController(deps: AgentsControllerDeps): AgentsController {
+  const route = useRouteSource();
   const {
     sidebarMode,
     atHome,
@@ -122,13 +123,13 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
   const [agentRunError, setAgentRunError] = useState<AgentRunError | null>(null);
   const [activeAgentId, setActiveAgentId] = useState<number | null>(
     // A legacy integer ref resolves immediately; a UUID waits for the list.
-    () => resolveAgentRef(parseAppRoute().agentRef, null),
+    () => resolveAgentRef(parseAppRoute(route.location()).agentRef, null),
   );
   // A URL UUID we couldn't resolve yet (agent list not loaded). Resolved once
   // the sessions arrive. Initialised from the entry URL.
   const pendingAgentRef = useRef<string | null>(
     (() => {
-      const ref = parseAppRoute().agentRef;
+      const ref = parseAppRoute(route.location()).agentRef;
       return ref && !/^\d+$/.test(ref) ? ref : null;
     })(),
   );
@@ -223,17 +224,18 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
     // drop the UUID before the agents-load effect can resolve it.
     if (activeAgentId == null && pendingAgentRef.current) return;
     const target = agentUrl(activeAgentId, agents);
-    if (window.location.pathname === target) return;
+    const loc = route.location();
+    if (loc.pathname === target) return;
     // Swapping a legacy integer id for the UUID once the list has loaded only
     // normalises an entry that already names this agent, so replace it and keep
     // its `?q=`: the mirror doesn't re-run when only the list changes.
-    const shown = resolveAgentRef(parseAppRoute().agentRef, agents);
+    const shown = resolveAgentRef(parseAppRoute(loc).agentRef, agents);
     if (activeAgentId != null && shown === activeAgentId) {
-      navigate(target + window.location.search + window.location.hash, { replace: true });
+      route.navigate(target + loc.search + loc.hash, { replace: true });
     } else {
-      navigate(target);
+      route.navigate(target);
     }
-  }, [activeAgentId, sidebarMode, agents, atHome]);
+  }, [route, activeAgentId, sidebarMode, agents, atHome]);
 
   // Once sessions load, resolve any UUID deep link that arrived before the list
   // was available (e.g. opening /agents/<uuid> cold). Runs after the URL effect

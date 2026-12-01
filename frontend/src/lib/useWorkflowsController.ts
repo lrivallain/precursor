@@ -4,11 +4,11 @@ import type { SidebarMode } from "../components/Sidebar";
 import { eventBus } from "./events";
 import { notifyIfUnfocused, notifyNow } from "./notifications";
 import {
-  navigate,
   parseAppRoute,
   workflowUrl,
   type AppRoute,
 } from "./routes";
+import { useRouteSource } from "./useRoute";
 import { useWorkflowCollection } from "./useWorkflowCollection";
 
 // Workflow run states worth interrupting the user for, and what to say. Only
@@ -59,6 +59,7 @@ export interface WorkflowsController {
 }
 
 export function useWorkflowsController(deps: WorkflowsControllerDeps): WorkflowsController {
+  const route = useRouteSource();
   const {
     sidebarMode,
     atHome,
@@ -74,13 +75,13 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
 
   // Selection and editor state are shared by the workflow sidebar and main pane.
   const [activeWorkflowId, setActiveWorkflowId] = useState<number | null>(
-    () => parseAppRoute().workflowRef,
+    () => parseAppRoute(route.location()).workflowRef,
   );
   // The run segment shown in the URL (`/run/<n|latest>`). Owned here so the
   // workflow URL effect can write it; kept in sync with the detail view's
   // selected run via onRunChange below.
   const [activeWorkflowRunSeg, setActiveWorkflowRunSeg] = useState<string | null>(
-    () => parseAppRoute().workflowRunRef,
+    () => parseAppRoute(route.location()).workflowRunRef,
   );
   const [workflowReloadKey, setWorkflowReloadKey] = useState(0);
   const [workflowEditor, setWorkflowEditor] = useState<WorkflowEditor>(null);
@@ -135,12 +136,12 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
     if (atHome) return;
     if (sidebarMode !== "workflows") return;
     const target = workflowUrl(activeWorkflowId, activeWorkflowRunSeg);
-    if (window.location.pathname !== target) {
+    if (route.location().pathname !== target) {
       const idChanged = prevWorkflowIdRef.current !== activeWorkflowId;
-      navigate(target, { replace: !idChanged });
+      route.navigate(target, { replace: !idChanged });
     }
     prevWorkflowIdRef.current = activeWorkflowId;
-  }, [activeWorkflowId, activeWorkflowRunSeg, sidebarMode, atHome]);
+  }, [route, activeWorkflowId, activeWorkflowRunSeg, sidebarMode, atHome]);
 
   // Live sync across windows: workflow changes arrive over the shared event
   // bus. `start()` is idempotent, so every controller starting it is harmless.
@@ -175,7 +176,7 @@ export function useWorkflowsController(deps: WorkflowsControllerDeps): Workflows
     setSidebarMode("workflows");
     closeMobileNav();
     const target = workflowUrl(id);
-    if (window.location.pathname !== target) navigate(target);
+    if (route.location().pathname !== target) route.navigate(target);
   }
 
   // Open the builder for a workflow (or a new one when `id` is null).

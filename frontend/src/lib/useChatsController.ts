@@ -4,7 +4,8 @@ import type { SidebarMode } from "../components/Sidebar";
 import { api } from "./api";
 import { eventBus } from "./events";
 import { openNotes } from "./notesOpen";
-import { chatUrl, navigate, type AppRoute } from "./routes";
+import { chatUrl, type AppRoute } from "./routes";
+import { useRouteSource } from "./useRoute";
 import { OPEN_CHAT_EVENT, type OpenChatDetail } from "./sideChats";
 import { convKey, streamStore } from "./streamStore";
 import type { Attachment, Chat } from "./types";
@@ -72,6 +73,7 @@ export interface ChatsController {
 }
 
 export function useChatsController(deps: ChatsControllerDeps): ChatsController {
+  const route = useRouteSource();
   const {
     sidebarMode,
     atHome,
@@ -141,13 +143,14 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
     if (sidebarMode !== "chats" || !activeChat) return;
     if (pendingChatRouteRef.current) return;
     const target = chatUrl(activeChat);
-    if (window.location.pathname === target) return;
-    if (window.location.pathname === `/chats/id/${activeChat.public_id}`) {
-      navigate(target + window.location.search + window.location.hash, { replace: true });
+    const loc = route.location();
+    if (loc.pathname === target) return;
+    if (loc.pathname === `/chats/id/${activeChat.public_id}`) {
+      route.navigate(target + loc.search + loc.hash, { replace: true });
     } else {
-      navigate(target);
+      route.navigate(target);
     }
-  }, [activeChat, sidebarMode, atHome]);
+  }, [route, activeChat, sidebarMode, atHome]);
 
   // Live sync across windows: chat changes arrive over the shared event bus.
   // `start()` is idempotent, so every controller starting it is harmless. The
@@ -400,7 +403,7 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
     setActiveChat(null);
     // Push rather than leave the chat's URL behind: a reload would reopen it,
     // and Back should return to the chat you were reading.
-    if (window.location.pathname !== "/chats") navigate("/chats");
+    if (route.location().pathname !== "/chats") route.navigate("/chats");
   }
 
   return {

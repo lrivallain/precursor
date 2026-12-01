@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { subscribeAgentChanged } from "./events";
-import { navigate } from "./routes";
+import { useRouteSource } from "./useRoute";
 import type { AgentRun } from "./types";
 
 export type RunChoice = number | "all" | null;
@@ -35,6 +35,7 @@ export interface AgentRuns {
  * switching agents can't briefly scope the transcript to the previous one's run.
  */
 export function useAgentRuns(agentId: number | null, linked: boolean): AgentRuns {
+  const route = useRouteSource();
   const [runChoice, setRunChoice] = useState<RunChoice>(null);
   const [runsState, setRunsState] = useState<{ agentId: number | null; items: AgentRun[] }>({
     agentId: null,
@@ -71,13 +72,13 @@ export function useAgentRuns(agentId: number | null, linked: boolean): AgentRuns
   const latestRunId = runs[0]?.id ?? null;
   const runFilter = linked || runChoice === "all" ? null : (runChoice ?? latestRunId);
   const leaveEventLink = useCallback(() => {
-    const url = new URL(window.location.href);
-    const hash = new URLSearchParams(url.hash.slice(1));
+    const loc = route.location();
+    const hash = new URLSearchParams(loc.hash.slice(1));
     if (!hash.has("event")) return;
     hash.delete("event");
     // Keep the all-runs context when the user leaves a linked earlier reply.
     setRunChoice("all");
-    navigate(url.pathname + url.search + (hash.size ? `#${hash}` : ""), { replace: true });
-  }, []);
+    route.navigate(loc.pathname + loc.search + (hash.size ? `#${hash}` : ""), { replace: true });
+  }, [route]);
   return { runs, runsLoaded, runChoice, setRunChoice, runFilter, leaveEventLink };
 }

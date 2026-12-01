@@ -4,7 +4,8 @@ import type { SidebarMode } from "../components/Sidebar";
 import type { useConfirm } from "../components/ConfirmDialog";
 import { api } from "./api";
 import { eventBus } from "./events";
-import { liveUrl, navigate, parseAppRoute, type AppRoute } from "./routes";
+import { liveUrl, parseAppRoute, type AppRoute } from "./routes";
+import { useRouteSource } from "./useRoute";
 import type { MeetingSession } from "./types";
 
 // Shell state the live section reads or drives. The once-registered listeners
@@ -50,6 +51,7 @@ export interface LiveSessionsLateEffectsDeps {
 export function useLiveSessionsController(
   deps: LiveSessionsControllerDeps,
 ): LiveSessionsController {
+  const route = useRouteSource();
   const {
     sidebarMode,
     atHome,
@@ -86,13 +88,13 @@ export function useLiveSessionsController(
     if (meetingSessions === null) return;
     const active = meetingSessions.find((s) => s.id === activeSessionId) ?? null;
     const target = liveUrl(active);
-    if (window.location.pathname === target) return;
+    if (route.location().pathname === target) return;
     // A slug naming no session (archived, deleted or mistyped) is a dead entry:
     // normalise it in place. Pushing would add an entry on a cold load, and on
     // Back it would wipe the forward history every time, trapping the user.
-    const slug = parseAppRoute().liveSlug;
-    navigate(target, { replace: slug != null && !meetingSessions.some((s) => s.slug === slug) });
-  }, [activeSessionId, meetingSessions, sidebarMode, atHome]);
+    const slug = parseAppRoute(route.location()).liveSlug;
+    route.navigate(target, { replace: slug != null && !meetingSessions.some((s) => s.slug === slug) });
+  }, [route, activeSessionId, meetingSessions, sidebarMode, atHome]);
 
   // While a live session is recording, confirm before any in-app navigation
   // that would unmount the LiveView and stop the capture. Resolves immediately
@@ -120,7 +122,7 @@ export function useLiveSessionsController(
     setAtHome(false);
     setSidebarMode("live");
     setActiveSessionId(session.id);
-    navigate(liveUrl(session));
+    route.navigate(liveUrl(session));
   }
 
   // Live sync across windows: meeting changes arrive over the shared event bus.
@@ -155,7 +157,7 @@ export function useLiveSessionsController(
     if (session.id !== activeSessionId && !(await confirmLeaveRecording())) return;
     closeMobileNav();
     setActiveSessionId(session.id);
-    navigate(liveUrl(session));
+    route.navigate(liveUrl(session));
   }
 
   async function handleRenameSession(session: MeetingSession, title: string): Promise<void> {
@@ -243,6 +245,7 @@ export function useLiveSessionsLateEffects(
   controller: LiveSessionsController,
   deps: LiveSessionsLateEffectsDeps,
 ): void {
+  const route = useRouteSource();
   const { sidebarMode, liveEnabled, setSidebarMode } = deps;
   const { meetingSessions, loadMeetingSessions, setActiveSessionId } = controller;
 
@@ -253,16 +256,16 @@ export function useLiveSessionsLateEffects(
       // replaceState, not push: this bounce must *consume* the unreachable URL.
       // Pushing would leave it in the history, and going Back would land on it
       // and bounce again — trapping the user one entry from where they were.
-      navigate("/topics", { replace: true });
+      route.navigate("/topics", { replace: true });
       setSidebarMode("topics");
     }
-  }, [liveEnabled, sidebarMode]);
+  }, [route, liveEnabled, sidebarMode]);
 
   // Lazily load sessions the first time the user enters live mode, then pick an
   // active one (honouring a slug from the URL, else the first).
   useEffect(() => {
     if (sidebarMode !== "live" || meetingSessions !== null) return;
-    const { liveSlug } = parseAppRoute();
+    const { liveSlug } = parseAppRoute(route.location());
     void loadMeetingSessions().then((list) => {
       if (list.length === 0) return;
       const fromRoute = liveSlug ? list.find((s) => s.slug === liveSlug) : undefined;
@@ -271,5 +274,5 @@ export function useLiveSessionsLateEffects(
       if (fromRoute) setActiveSessionId((id) => id ?? fromRoute.id);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sidebarMode]);
+  }, [route, sidebarMode]);
 }

@@ -4,6 +4,7 @@ import { api } from "./api";
 import { subscribeAgentChanged } from "./events";
 import { mcpAuthStore } from "./mcpAuth";
 import type { AgentEvent, AgentLiveThinking } from "./types";
+import { useRouteSource } from "./useRoute";
 
 export interface AgentEvents {
   events: AgentEvent[];
@@ -34,6 +35,7 @@ export function useAgentEvents(
   runFilter: number | null,
   onLinkError: (message: string) => void,
 ): AgentEvents {
+  const route = useRouteSource();
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [loadedKey, setLoadedKey] = useState("");
   const [liveThinking, setLiveThinking] = useState<AgentLiveThinking | null>(null);
@@ -71,14 +73,14 @@ export function useAgentEvents(
         setRewindableRunIds((prev) => sameOr(prev, page.rewindable_run_ids ?? []));
       } catch (reason) {
         if (scopeRef.current !== key) return;
-        if (new URLSearchParams(window.location.hash.slice(1)).has("event")) {
+        if (new URLSearchParams(route.location().hash.slice(1)).has("event")) {
           const detail = reason instanceof Error ? reason.message : String(reason);
           onLinkError(`Could not load this message: ${detail}`);
         }
         clear();
       }
     },
-    [clear, onLinkError],
+    [route, clear, onLinkError],
   );
 
   useEffect(() => {

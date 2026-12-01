@@ -82,6 +82,7 @@ Conventions that keep this reusable:
 | Need | Reuse | Where |
 | --- | --- | --- |
 | Call the API | `api.*`; new endpoints go through `call("METHOD /path", { path, query, body })`, typed from the backend's schema | `lib/api.ts`, `lib/apiClient.ts` |
+| Read or change the route (path, query, hash) of the view you are in | `useRouteSource()` (`location()`, `navigate(url, { replace })`, `subscribe`, `onPop`) in handlers and effects, `useRoute()` to re-render on change; parsers (`parseAppRoute`, `parseWsRoute`...) take its `Loc`. Never read `window.location` or write `history` for app routing. The default source is the browser history; `createMemoryRouteSource` backs a view that isn't on screen | `lib/useRoute.tsx`, `lib/routeSource.ts`, `lib/routes.ts` |
 | Stream a chat reply | `streamChat` and friends (POST + SSE) | `lib/sse.ts` |
 | Types of what the API sends and accepts | aliases of the generated types (`export type X = Api.X`) | `lib/types.ts`, `lib/generated/apiTypes.ts` |
 | A store shared across components | extend `VersionedStore` (class) or use `Emitter` (module functions); read it with `useStoreVersion` | `lib/externalStore.ts` |

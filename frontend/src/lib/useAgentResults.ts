@@ -4,7 +4,7 @@ import { resolvePane } from "./agentCockpitModel";
 import { buildResultVersions, type ExchangeAnchor, type ResultVersion } from "./agentResults";
 import { api } from "./api";
 import { subscribeAgentChanged } from "./events";
-import { navigate } from "./routes";
+import { useRouteSource } from "./useRoute";
 import type { AgentArtifact } from "./types";
 
 /**
@@ -88,16 +88,20 @@ function useArtifactPermalink(
   ready: boolean,
   openArtifact: (a: AgentArtifact) => void,
 ): void {
+  const route = useRouteSource();
   useEffect(() => {
     if (!ready || artifacts.length === 0) return;
-    const raw = new URLSearchParams(window.location.search).get("artifact");
+    const raw = new URLSearchParams(route.location().search).get("artifact");
     if (!raw) return;
     const target = artifacts.find((a) => String(a.id) === raw);
     if (target) openArtifact(target);
-    const url = new URL(window.location.href);
-    url.searchParams.delete("artifact");
-    navigate(url.pathname + url.search + url.hash, { replace: true });
-  }, [ready, artifacts, openArtifact]);
+    // Read the route again: opening the artifact may have left an event link.
+    const loc = route.location();
+    const query = new URLSearchParams(loc.search);
+    query.delete("artifact");
+    const qs = query.toString();
+    route.navigate(loc.pathname + (qs ? `?${qs}` : "") + loc.hash, { replace: true });
+  }, [route, ready, artifacts, openArtifact]);
 }
 
 /**
