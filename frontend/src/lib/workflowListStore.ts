@@ -4,8 +4,33 @@ import type { BusEvent } from "./events";
 import type { Workflow } from "./types";
 
 /** Workflows, shared by the sidebar list and the overview / detail pane. */
+const POLL_MS = 2000;
+
 export class WorkflowListStore extends BusListStore<Workflow> {
   protected readonly fallbackError = "Could not load workflows.";
+  private pollers = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * Poll while a workflow runs, for as long as the returned stop is not
+   * called. One timer serves every reader that asked.
+   */
+  startPolling(): () => void {
+    if (this.pollers++ === 0) {
+      this.timer = setInterval(() => {
+        if (this.list()?.some((workflow) => workflow.status === "running")) this.poll();
+      }, POLL_MS);
+    }
+    let stopped = false;
+    return () => {
+      if (stopped) return;
+      stopped = true;
+      if (--this.pollers === 0 && this.timer != null) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+    };
+  }
 
   protected fetchAll(): Promise<Workflow[]> {
     return api.workflows.list();

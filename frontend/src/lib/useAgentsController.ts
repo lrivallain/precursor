@@ -468,7 +468,8 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
   // notifications work from anywhere, not just inside agents mode.
   useEffect(() => {
     if (!agentsEnabled || agents !== null) return;
-    void loadAgents();
+    // Another view may be loading the shared roster already.
+    void agentListStore.loadShared().catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentsEnabled]);
 

@@ -25,3 +25,31 @@ describe("WorkflowListStore", () => {
     expect(store.list()?.map((w) => w.name)).toEqual(["a2"]);
   });
 });
+
+describe("WorkflowListStore polling", () => {
+  it("runs one timer for every reader, polls only while a workflow runs, and stops with the last reader", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = new WorkflowListStore(fakeEventBus());
+      store.patch([{ id: 1, status: "completed" }] as never);
+      const stopA = store.startPolling();
+      const stopB = store.startPolling();
+      fetchAll.mockClear();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(fetchAll).not.toHaveBeenCalled();
+      store.patch([{ id: 1, status: "running" }] as never);
+      fetchAll.mockResolvedValue([{ id: 1, status: "running" }] as never);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(fetchAll).toHaveBeenCalledOnce();
+      stopA();
+      stopA();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(fetchAll).toHaveBeenCalledTimes(2);
+      stopB();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(fetchAll).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -76,7 +76,7 @@ export function ChatList({
   }
 
   useEffect(() => {
-    chatListStore.refresh();
+    void chatListStore.loadShared().catch(() => {});
   }, []);
 
   const filtered = useMemo(() => {

@@ -10,8 +10,17 @@ export interface EventBusLike {
 /** Runs before the refetch an event triggers (e.g. mark the viewed item read). */
 export type BusEventHook = (event: BusEvent) => void | Promise<void>;
 
-/** Runs after a load applied a fresh list; `viaBus` when an event triggered it. */
+/**
+ * Runs after a load applied a fresh list; `viaBus` when a bus event asked for
+ * that load (alone or merged with local requests).
+ */
 export type LoadedHook<T> = (items: T[], viaBus: boolean) => void | Promise<void>;
+
+/** One fetch and whether its response was applied. */
+interface Fetched<T> {
+  items: T[];
+  applied: boolean;
+}
 
 /**
  * A list shared by every view of the window (topic tree, chats, agents...).
@@ -22,18 +31,24 @@ export type LoadedHook<T> = (items: T[], viaBus: boolean) => void | Promise<void
  * a burst costs one request whatever the number of readers. The bus drops
  * events this window sent itself, so local mutations must update the store
  * directly (`load()` or `patch()`); every reader then sees them at once.
+ *
+ * Fetches never overlap: a load asked for while one is in flight becomes one
+ * follow-up fetch, shared by every caller in the meantime, that starts once the
+ * current one ends (so it still sees a change just made). It counts as
+ * bus-triggered if any of its callers was.
  */
 export abstract class BusListStore<T> extends VersionedStore {
   private items: T[] | null = null;
   private loadError: string | null = null;
-  private inFlight = 0;
-  // Bumped by every load and patch: a response started before a newer load or
-  // a local patch must not overwrite it.
+  // Bumped by every fetch and patch: a response must not overwrite a local
+  // patch applied while it was in flight.
   private revision = 0;
-  // Revisions of the newest load start and the newest patch, to tell whether
-  // a bus fetch a patch discarded was followed by a fresher one.
-  private lastLoadStart = 0;
-  private lastPatch = 0;
+  private current: Promise<T[]> | null = null;
+  // The fetch of `current`, without its loaded hooks: a follow-up waits on
+  // this only, so a hook may load again without waiting on itself.
+  private currentFetch: Promise<unknown> | null = null;
+  private followUp: Promise<T[]> | null = null;
+  private followUpViaBus = false;
   private offBus: (() => void) | null = null;
   private runner: CoalescedRunner | null = null;
   private readonly eventHooks = new Set<BusEventHook>();
@@ -63,20 +78,28 @@ export abstract class BusListStore<T> extends VersionedStore {
 
   /** A load is in flight. */
   loading(): boolean {
-    return this.inFlight > 0;
+    return this.current !== null;
   }
 
-  /** Fetch now; resolves with the fresh list, rejects (and records the error) on failure. */
+  /**
+   * A list fetched after this call (after a change this window made);
+   * rejects, and records the error, on failure.
+   */
   load(): Promise<T[]> {
-    return this.fetchAndApply(false);
+    return this.request(false);
   }
 
-  /** Refetch now, after a change this window made (errors stay in `error()`). */
+  /** The load in flight if there is one, else a new one (a view mounting). */
+  loadShared(): Promise<T[]> {
+    return this.current ?? this.load();
+  }
+
+  /** `load()` without waiting (errors stay in `error()`). */
   refresh(): void {
     void this.load().catch(() => {});
   }
 
-  /** A periodic refetch: coalesced with the bus-triggered ones, never overlapping. */
+  /** A periodic refetch: coalesced with the bus-triggered ones. */
   poll(): void {
     if (this.runner) this.runner();
     else this.refresh();
@@ -84,7 +107,7 @@ export abstract class BusListStore<T> extends VersionedStore {
 
   /** Apply a local change (a server response for one item, a removal...). */
   patch(next: T[] | null | ((prev: T[] | null) => T[] | null)): void {
-    this.lastPatch = ++this.revision;
+    this.revision++;
     this.items = typeof next === "function" ? next(this.items) : next;
     this.notify();
   }
@@ -97,7 +120,7 @@ export abstract class BusListStore<T> extends VersionedStore {
     };
   }
 
-  /** Run `hook` after each applied load; awaited inside a bus-triggered refetch. */
+  /** Run `hook` after each applied load; awaited when the load is bus-triggered. */
   onLoaded(hook: LoadedHook<T>): () => void {
     this.loadedHooks.add(hook);
     return () => {
@@ -107,7 +130,7 @@ export abstract class BusListStore<T> extends VersionedStore {
 
   protected override onActive(): void {
     const runner = coalesce(async () => {
-      await this.fetchAndApply(true).catch(() => {});
+      await this.request(true).catch(() => {});
     });
     this.runner = runner;
     this.bus.start();
@@ -130,38 +153,65 @@ export abstract class BusListStore<T> extends VersionedStore {
     this.runner = null;
   }
 
-  private async fetchAndApply(viaBus: boolean): Promise<T[]> {
+  private request(viaBus: boolean): Promise<T[]> {
+    const running = this.currentFetch;
+    if (!running && !this.followUp) return this.start(viaBus);
+    this.followUpViaBus ||= viaBus;
+    this.followUp ??= (running ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => {
+        const asBus = this.followUpViaBus;
+        this.followUp = null;
+        this.followUpViaBus = false;
+        return this.start(asBus);
+      });
+    return this.followUp;
+  }
+
+  private start(viaBus: boolean): Promise<T[]> {
+    const fetched = this.fetchAndApply().finally(() => {
+      if (this.current !== done) return;
+      this.current = null;
+      this.currentFetch = null;
+      // A failed first load: readers drop the spinner.
+      if (this.items === null) this.notify();
+    });
+    const done = fetched.then(async ({ items, applied }) => {
+      if (applied) await this.runLoadedHooks(items, viaBus);
+      // A local patch discarded this bus fetch: the remote change it carried
+      // would be lost, so fetch again.
+      else if (viaBus) void this.request(true).catch(() => {});
+      return items;
+    });
+    this.current = done;
+    this.currentFetch = fetched;
+    // First load: readers show a spinner from `loading()`.
+    if (this.items === null) this.notify();
+    return done;
+  }
+
+  private async runLoadedHooks(items: T[], viaBus: boolean): Promise<void> {
+    const hooks = [...this.loadedHooks].map((hook) =>
+      Promise.resolve().then(() => hook(items, viaBus)).catch(() => {}),
+    );
+    if (viaBus) await Promise.all(hooks);
+  }
+
+  private async fetchAndApply(): Promise<Fetched<T>> {
     const request = ++this.revision;
-    this.lastLoadStart = request;
-    // Readers show a first-load spinner from `loading()`; later loads keep the
-    // list on screen, so they need no extra render.
-    if (this.inFlight++ === 0 && this.items === null) this.notify();
     try {
-      const next = await this.fetchAll();
-      if (request !== this.revision) {
-        // A local patch discarded this bus fetch and no load started since: the
-        // remote change it carried would be lost, so fetch again.
-        if (viaBus && this.lastPatch > request && this.lastLoadStart < this.lastPatch) {
-          this.runner?.();
-        }
-        return next;
-      }
-      this.items = next;
+      const items = await this.fetchAll();
+      if (request !== this.revision) return { items, applied: false };
+      this.items = items;
       this.loadError = null;
       this.notify();
-      const hooks = [...this.loadedHooks].map((hook) =>
-        Promise.resolve().then(() => hook(next, viaBus)).catch(() => {}),
-      );
-      if (viaBus) await Promise.all(hooks);
-      return next;
+      return { items, applied: true };
     } catch (err) {
       if (request === this.revision) {
         this.loadError = err instanceof Error ? err.message : this.fallbackError;
         this.notify();
       }
       throw err;
-    } finally {
-      if (--this.inFlight === 0 && this.items === null) this.notify();
     }
   }
 }

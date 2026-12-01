@@ -17,20 +17,17 @@ export function useWorkflowCollection(enabled: boolean) {
     await store.load().catch(() => {});
   }, [enabled]);
 
+  // Another reader may be loading the shared list already.
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (enabled) void store.loadShared().catch(() => {});
+  }, [enabled]);
 
   const workflows = store.list() ?? EMPTY;
   const error = store.error();
   const loading = store.list() === null && (store.loading() || error === null);
 
-  const running = workflows.some((workflow) => workflow.status === "running");
-  useEffect(() => {
-    if (!enabled || !running) return;
-    const timer = window.setInterval(() => store.poll(), 2000);
-    return () => window.clearInterval(timer);
-  }, [enabled, running]);
+  // The store polls running workflows, one timer for every enabled reader.
+  useEffect(() => (enabled ? store.startPolling() : undefined), [enabled]);
 
   const upsert = useCallback((workflow: Workflow) => store.upsert(workflow), []);
   const remove = useCallback((id: number) => store.remove(id), []);

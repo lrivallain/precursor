@@ -18,6 +18,24 @@ class NameStore extends BusListStore<string> {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const changed: BusEvent = { type: "chat.changed", chat_id: 1 };
 
+/** Hold the store's next fetch until the returned function answers it. */
+function holdNextFetch(store: NameStore): (items: string[]) => void {
+  let resolve: (items: string[]) => void = () => {};
+  store.fetch.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+  return (items) => resolve(items);
+}
+
+/** A subscribed store on a fake bus, recording each applied load's `viaBus`. */
+function watchedStore() {
+  const bus = fakeBus();
+  const store = new NameStore(bus);
+  const loaded = vi.fn();
+  store.onLoaded(loaded);
+  store.subscribe(() => {});
+  const tags = () => loaded.mock.calls.map((c) => c[1]);
+  return { bus, store, loaded, tags };
+}
+
 describe("BusListStore", () => {
   it("shows a local mutation to every subscriber at once", async () => {
     const store = new NameStore(fakeBus());
@@ -128,11 +146,13 @@ describe("BusListStore", () => {
     expect(store.loading()).toBe(false);
   });
 
+});
+
+describe("BusListStore load scheduling", () => {
   it("refetches when a local patch discards a bus fetch in flight", async () => {
     const bus = fakeBus();
     const store = new NameStore(bus);
-    let resolve: (items: string[]) => void = () => {};
-    store.fetch.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    const resolve = holdNextFetch(store);
     store.fetch.mockResolvedValueOnce(["remote", "new"]);
     store.subscribe(() => {});
     bus.emit(changed);
@@ -146,31 +166,90 @@ describe("BusListStore", () => {
   it("does not refetch when a newer load followed the patch", async () => {
     const bus = fakeBus();
     const store = new NameStore(bus);
-    let resolve: (items: string[]) => void = () => {};
-    store.fetch.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    const resolve = holdNextFetch(store);
     store.subscribe(() => {});
     bus.emit(changed);
     await flush();
     store.patch(["local"]);
-    await store.load();
+    const pending = store.load();
     resolve(["stale"]);
+    await pending;
     await new Promise((r) => setTimeout(r, 500));
     expect(store.fetch).toHaveBeenCalledTimes(2);
     expect(store.list()).toEqual(["a", "b"]);
   });
 
   it("fetches a local refresh at once, untagged, even right after a bus refetch", async () => {
-    const bus = fakeBus();
-    const store = new NameStore(bus);
-    const loaded = vi.fn();
-    store.onLoaded(loaded);
-    store.subscribe(() => {});
+    const { bus, store, tags } = watchedStore();
     bus.emit(changed);
     await flush();
     store.refresh();
     await flush();
     expect(store.fetch).toHaveBeenCalledTimes(2);
-    expect(loaded.mock.calls.map((c) => c[1])).toEqual([true, false]);
+    expect(tags()).toEqual([true, false]);
+  });
+
+  it("shares the load in flight with views mounting at the same time", async () => {
+    const store = new NameStore(fakeBus());
+    const [a, b] = await Promise.all([store.loadShared(), store.loadShared()]);
+    expect(store.fetch).toHaveBeenCalledOnce();
+    expect(a).toEqual(b);
+  });
+
+  it("folds loads asked for mid-flight into one follow-up fetch", async () => {
+    const store = new NameStore(fakeBus());
+    const resolve = holdNextFetch(store);
+    const first = store.load();
+    const later = [store.load(), store.load(), store.load()];
+    expect(store.fetch).toHaveBeenCalledOnce();
+    resolve(["old"]);
+    await first;
+    await Promise.all(later);
+    expect(store.fetch).toHaveBeenCalledTimes(2);
+    expect(store.list()).toEqual(["a", "b"]);
+  });
+
+  it("tags a follow-up as bus-triggered when a bus event joined it", async () => {
+    const { bus, store, loaded, tags } = watchedStore();
+    const resolve = holdNextFetch(store);
+    const local = store.load();
+    bus.emit(changed);
+    await flush();
+    resolve(["local"]);
+    await local;
+    await vi.waitFor(() => expect(loaded).toHaveBeenCalledTimes(2));
+    expect(tags()).toEqual([false, true]);
+  });
+
+  it("runs a bus load's hooks as bus-triggered even when a local load follows it", async () => {
+    const { bus, store, tags } = watchedStore();
+    const resolve = holdNextFetch(store);
+    bus.emit(changed);
+    await flush();
+    const local = store.load();
+    resolve(["bus"]);
+    await local;
+    expect(tags()).toEqual([true, false]);
+  });
+
+  it("lets a bus load's hook load again while a follow-up is queued", async () => {
+    const bus = fakeBus();
+    const store = new NameStore(bus);
+    let reloaded = false;
+    store.onLoaded(async (_items, viaBus) => {
+      if (!viaBus || reloaded) return;
+      reloaded = true;
+      await store.load(); // like the agents mark-read hook
+    });
+    store.subscribe(() => {});
+    const resolve = holdNextFetch(store);
+    bus.emit(changed);
+    await flush();
+    const queued = store.load(); // a follow-up waiting on the bus fetch
+    resolve(["bus"]);
+    await queued;
+    await vi.waitFor(() => expect(reloaded).toBe(true));
+    await vi.waitFor(() => expect(store.loading()).toBe(false));
   });
 });
 

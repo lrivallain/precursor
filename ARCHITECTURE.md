@@ -87,7 +87,7 @@ Conventions that keep this reusable:
 | Types of what the API sends and accepts | aliases of the generated types (`export type X = Api.X`) | `lib/types.ts`, `lib/generated/apiTypes.ts` |
 | A store shared across components | extend `VersionedStore` (class) or use `Emitter` (module functions); read it with `useStoreVersion` | `lib/externalStore.ts` |
 | A list loaded once from the API (roles, skills...) | extend `ListResourceStore<T>` | `lib/externalStore.ts` |
-| A list the event bus keeps current, shared by every view (one fetch, one bus subscription) | extend `BusListStore<T>` (`refetchOn`, `load`, `refresh`, `poll`, `patch`, `onBusEvent`, `onLoaded`); test with `fakeEventBus` | `lib/busListStore.ts` |
+| A list the event bus keeps current, shared by every view (one fetch, one bus subscription) | extend `BusListStore<T>` (`refetchOn`, `load`, `loadShared`, `refresh`, `poll`, `patch`, `onBusEvent`, `onLoaded`); test with `fakeEventBus` | `lib/busListStore.ts` |
 | The section lists: topic tree and collections, chats, agents, live sessions, workflows | `topicTreeStore`, `collectionListStore`, `chatListStore`, `agentListStore`, `liveSessionStore`, `workflowListStore`; controllers keep only selection and UI state | `lib/topicStores.ts`, `lib/chatListStore.ts`, ... |
 | A resizable panel | `useResizableWidth` / `useResizableHeight` / `useResizableBox` + `components/ResizeHandle.tsx` | `lib/` |
 | A new kind of resize or a value persisted in localStorage | `usePersistedState`, `useMouseDrag`, `clamp` | `lib/resizeCore.ts` |
