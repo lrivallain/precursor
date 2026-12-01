@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
 import type { useConfirm } from "../components/ConfirmDialog";
+import { liveCaptureStore } from "./liveCaptureStore";
 import { api } from "./api";
 import { eventBus } from "./events";
 import { liveUrl, navigate, parseAppRoute, type AppRoute } from "./routes";
@@ -149,6 +150,8 @@ export function useLiveSessionsController(
   }
 
   async function handleArchiveSessions(ids: number[]): Promise<void> {
+    // The capture outlives its view: archiving its session must end it.
+    liveCaptureStore.stopSessions(ids);
     await Promise.all(ids.map((id) => api.meetings.archiveSession(id)));
     if (activeSessionId != null && ids.includes(activeSessionId)) setActiveSessionId(null);
     await loadMeetingSessions();

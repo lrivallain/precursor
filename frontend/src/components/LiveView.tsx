@@ -714,7 +714,7 @@ export function LiveView({
 
   async function setStatus(next: "active" | "ended"): Promise<void> {
     if (busy) return;
-    if (next === "ended" && transcriber.listening) transcriber.stop();
+    if (next === "ended") transcriber.stop();
     setBusy(true);
     try {
       // Persist any in-progress notes and recap edits with the status change.
@@ -819,7 +819,7 @@ export function LiveView({
       confirmLabel: "Delete",
     });
     if (!ok) return;
-    if (transcriber.listening) transcriber.stop();
+    transcriber.stop();
     setBusy(true);
     try {
       await api.meetings.deleteSession(session.id);
@@ -837,7 +837,7 @@ export function LiveView({
       confirmLabel: "Archive",
     });
     if (!ok) return;
-    if (transcriber.listening) transcriber.stop();
+    transcriber.stop();
     setBusy(true);
     try {
       await api.meetings.archiveSession(session.id);

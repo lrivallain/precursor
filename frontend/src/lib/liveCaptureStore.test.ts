@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BUSY_ELSEWHERE, LiveCaptureStore, type CaptureEvent } from "./liveCaptureStore";
+import { BUSY_ELSEWHERE, LiveCaptureStore, SAVE_FAILED, type CaptureEvent } from "./liveCaptureStore";
 import type { CaptureCallbacks, CaptureSession, CaptureSettings } from "./liveCaptureSession";
 import type { MeetingSegment } from "./types";
 
@@ -112,15 +112,44 @@ describe("LiveCaptureStore", () => {
     expect(seg.type === "segment" && seg.segment.speaker_label).toBe("2:Guest-2");
   });
 
-  it("keeps a phrase whose write failed", async () => {
+  it("retries a failed write once", async () => {
     const { store, sessions, persist, events } = setup();
-    persist.mockRejectedValueOnce(new Error("offline"));
+    persist.mockRejectedValueOnce(new Error("blip"));
+    store.start({ sessionId: 3, lastRun: 0 });
+    sessions[0].callbacks.onFinal({ text: "saved", speakerLabel: null, offsetMs: 0 });
+    await flush();
+    expect(persist).toHaveBeenCalledTimes(2);
+    expect(store.errorFor(3)).toBeNull();
+    const seg = events[0];
+    expect(seg.type === "segment" && seg.segment.id).toBeGreaterThan(0);
+  });
+
+  it("reports a phrase it could not save, keeps it and keeps recording", async () => {
+    const { store, sessions, persist, events } = setup();
+    persist.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
     store.start({ sessionId: 3, lastRun: 0 });
     sessions[0].callbacks.onFinal({ text: "kept", speakerLabel: null, offsetMs: 0 });
     await flush();
+    expect(store.errorFor(3)).toBe(SAVE_FAILED);
+    expect(store.isCapturing(3)).toBe(true);
     const seg = events[0];
     expect(seg.type === "segment" && seg.segment.text).toBe("kept");
     expect(seg.type === "segment" && seg.segment.id).toBeLessThan(0);
+    // The next successful write clears the warning.
+    sessions[0].callbacks.onFinal({ text: "back", speakerLabel: null, offsetMs: 1 });
+    await flush();
+    expect(store.errorFor(3)).toBeNull();
+  });
+
+  it("stops when its session is archived, deleted or ended, even while starting", () => {
+    const { store, sessions } = setup();
+    store.start({ sessionId: 8, lastRun: 0 });
+    expect(store.starting).toBe(true);
+    store.stopSessions([2, 3]);
+    expect(store.isCapturing(8)).toBe(true);
+    store.stopSessions([3, 8]);
+    expect(store.sessionId).toBeNull();
+    expect(sessions[0].stopped).toBe(true);
   });
 
   it("reports a failed start to its session and frees the capture", async () => {

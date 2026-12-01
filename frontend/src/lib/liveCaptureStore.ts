@@ -27,6 +27,9 @@ export type CaptureEvent =
   | { type: "segment"; sessionId: number; segment: MeetingSegment }
   | { type: "reconnect"; sessionId: number };
 
+export const SAVE_FAILED =
+  "A phrase couldn't be saved to the transcript. Recording continues; check the connection.";
+
 export const BUSY_ELSEWHERE =
   "Another live recording is already running. Stop it before starting a new one.";
 
@@ -160,6 +163,11 @@ export class LiveCaptureStore extends VersionedStore {
     return true;
   }
 
+  /** Stop the capture if it records one of `sessionIds` (archived, deleted, ended). */
+  stopSessions(sessionIds: number[]): void {
+    if (this.sessionId !== null && sessionIds.includes(this.sessionId)) this.stop();
+  }
+
   /** Stop the running capture, whatever view started it. */
   stop(): void {
     if (this.sessionId === null) return;
@@ -201,19 +209,29 @@ export class LiveCaptureStore extends VersionedStore {
   ): Promise<void> {
     const speaker_label = phrase.speakerLabel ? `${this.run}:${phrase.speakerLabel}` : null;
     const body = { text: phrase.text, speaker_label, offset_ms: phrase.offsetMs };
-    let segment: MeetingSegment;
-    try {
-      segment = await this.persist(sessionId, body);
-    } catch {
-      // Keep the phrase on screen even when the write failed.
-      segment = {
-        id: -Date.now(),
-        session_id: sessionId,
-        ...body,
-        created_at: new Date().toISOString(),
-      };
+    let segment = await this.persistWithRetry(sessionId, body);
+    if (segment) {
+      if (this.errorFor(sessionId) === SAVE_FAILED) this.setError(null, null);
+    } else {
+      // No view may be mounted to show the phrase: say so in the banner too.
+      this.setError(sessionId, SAVE_FAILED);
+      segment = { id: -Date.now(), session_id: sessionId, ...body, created_at: new Date().toISOString() };
     }
     this.emit({ type: "segment", sessionId, segment });
+  }
+
+  private async persistWithRetry(
+    sessionId: number,
+    body: Parameters<PersistSegment>[1],
+  ): Promise<MeetingSegment | null> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await this.persist(sessionId, body);
+      } catch {
+        /* retried once below, then reported */
+      }
+    }
+    return null;
   }
 }
 

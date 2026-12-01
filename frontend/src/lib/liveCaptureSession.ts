@@ -202,6 +202,8 @@ export class AzureCaptureSession implements CaptureSession {
   }
 
   private onConnected(isReconnect: boolean): void {
+    // stop() may land while startTranscribingAsync is pending: arm nothing.
+    if (this.stopped) return;
     // Reconnects keep the original start so offsets stay continuous.
     if (this.startMs === 0) this.startMs = Date.now();
     this.reconnecting = false;

@@ -134,7 +134,7 @@ export function useConversationTranscriber({
     liveCaptureStore.start({ sessionId, lastRun: run(), ...settings });
   }, [enabled, sessionId]);
   const stop = useCallback(() => {
-    if (liveCaptureStore.isCapturing(sessionId)) liveCaptureStore.stop();
+    liveCaptureStore.stopSessions([sessionId]);
   }, [sessionId]);
 
   return {

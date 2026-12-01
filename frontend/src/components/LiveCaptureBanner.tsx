@@ -10,6 +10,7 @@ export function LiveCaptureBanner() {
   const { sessionId } = capture;
   if (sessionId === null || capture.isViewed(sessionId)) return null;
   const name = capture.title || "a live session";
+  const error = capture.errorFor(sessionId);
   return (
     <div
       role="status"
@@ -19,6 +20,7 @@ export function LiveCaptureBanner() {
       <span className="flex-1 min-w-0 truncate">
         <span className="font-medium">{capture.starting ? "Starting recording" : "Recording"}</span>
         <span className="text-muted"> · {name}</span>
+        {error && <span className="text-red-500"> · {error}</span>}
       </span>
       <button
         type="button"
