@@ -37,13 +37,21 @@ describe("leaderStep", () => {
 });
 
 describe("leaderAction", () => {
+  it("prefers the character typed over the key under it", () => {
+    // French Mac: ⌥⇧5 types [ on Digit5, ⌥⇧- types ].
+    expect(leaderAction(k("[", { altKey: true, shiftKey: true, code: "Digit5" }))).toEqual({ kind: "cycle", delta: -1 });
+    expect(leaderAction(k("]", { altKey: true, shiftKey: true, code: "Minus" }))).toEqual({ kind: "cycle", delta: 1 });
+  });
+
   it("reads digits from code when the layout types them with Shift", () => {
     expect(leaderAction(k("&", { code: "Digit1" }))).toEqual({ kind: "goto", n: 1 });
     expect(leaderAction(k("%", { code: "Digit5", shiftKey: true }))).toEqual({ kind: "goto", n: 5 });
   });
 
   it("accepts AltGr for brackets but not ⌘ or Ctrl", () => {
-    expect(leaderAction(k("[", { ctrlKey: true, altKey: true }))).toEqual({ kind: "cycle", delta: -1 });
+    // QWERTZ on Windows: AltGr+8 and AltGr+9 type [ and ] (AltGr reads as Ctrl+Alt).
+    expect(leaderAction(k("[", { ctrlKey: true, altKey: true, code: "Digit8" }))).toEqual({ kind: "cycle", delta: -1 });
+    expect(leaderAction(k("]", { ctrlKey: true, altKey: true, code: "Digit9" }))).toEqual({ kind: "cycle", delta: 1 });
     expect(leaderAction(k("n", { metaKey: true }))).toBeNull();
     expect(leaderAction(k("n", { ctrlKey: true }))).toBeNull();
     expect(leaderAction(k("0", { code: "Digit0" }))).toBeNull();

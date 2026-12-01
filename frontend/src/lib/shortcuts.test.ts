@@ -18,6 +18,26 @@ function shownIds(ctx: (typeof CONTEXTS)[number]): Set<ShortcutId> {
 }
 
 describe("the shortcut registry and the help", () => {
+  it("binds every shortcut that declares its keys, and binds nothing the registry lacks", () => {
+    // The handlers' sources, read as text: each matcher in the registry must be
+    // used by a handler, so a handler and the help can't drift apart. Handlers
+    // name their shortcut by id, which the type of `matchesShortcut` ties to the registry.
+    const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.ts", "!./shortcuts.ts"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }) as Record<string, string>;
+    const used = new Set<string>();
+    for (const text of Object.values(sources)) {
+      for (const m of text.matchAll(/matchesShortcut\("(\w+)"/g)) used.add(m[1]);
+      for (const m of text.matchAll(/\[\s*"(\w+)",\s*"\w+"\s*\]/g)) used.add(m[1]); // useMarkdownEditor's table
+      if (text.includes("isSaveShortcut(")) used.add("save");
+    }
+    const withMatcher = (Object.entries(SHORTCUTS) as [ShortcutId, { matches?: unknown }][]).filter(([, s]) => s.matches).map(([id]) => id);
+    for (const id of withMatcher) expect(used, `no handler reads "${id}"`).toContain(id);
+    for (const id of used) if (id in SHORTCUTS) expect(withMatcher, `"${id}" has no matcher`).toContain(id as ShortcutId);
+  });
+
   it("shows every registered shortcut in the help", () => {
     const shown = new Set(CONTEXTS.flatMap((ctx) => [...shownIds(ctx)]));
     expect([...shown].sort()).toEqual((Object.keys(SHORTCUTS) as ShortcutId[]).sort());

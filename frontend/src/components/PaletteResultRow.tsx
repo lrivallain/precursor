@@ -144,6 +144,10 @@ export function PaletteResultRow({ hit: r, index, citation, active: isActive, qu
         onMouseMove={onHover}
         onClick={onClick}
         onAuxClick={onClick}
+        // A middle press would otherwise start the browser's autoscroll.
+        onMouseDown={(e) => {
+          if (e.button === 1 && onRunInTab) e.preventDefault();
+        }}
         className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left ${
           isActive ? "bg-surface" : "hover:bg-surface/60"
         }`}

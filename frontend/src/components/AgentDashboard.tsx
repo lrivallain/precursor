@@ -11,7 +11,7 @@
  * attention-router layout.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useIsActiveTab } from "../lib/tabContext";
 import { useTabInterval } from "../lib/useTabInterval";
 import type { ComponentType } from "react";
@@ -159,9 +159,9 @@ export function AgentDashboard({
     return inbox.filter((item) => ids.has(item.agent_id));
   }, [inbox, visibleAgents, showWorkflowAgents]);
 
-  // Fleet metrics and the inbox: now, when the fleet changes or the tab is
-  // shown again, and every 5 s while it is on screen.
-  const tabActive = useIsActiveTab();
+  // Fleet metrics and inbox: now, on a fleet change, every 5 s on screen and when shown again.
+  const tabActive = useRef(true);
+  tabActive.current = useIsActiveTab();
   const loadSummary = useCallback(() => {
     Promise.all([api.agents.metrics(), api.agents.inbox()]).then(([m, i]) => {
       setMetrics(m);
@@ -169,8 +169,8 @@ export function AgentDashboard({
     }, () => {}); // Non-fatal: the dashboard still renders from the agent list.
   }, []);
   useEffect(() => {
-    if (tabActive) loadSummary();
-  }, [agents.length, tabActive, loadSummary]);
+    if (tabActive.current) loadSummary();
+  }, [agents.length, loadSummary]);
   useTabInterval(loadSummary, 5000);
 
   const summary = useMemo(() => {

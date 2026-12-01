@@ -68,6 +68,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   // "Go to tab…" (`t t`, ⌘K) opens the palette on the tabs alone.
   const [tabsOnly, setTabsOnly] = useState(false);
+  // Whatever closes the palette (Esc, ⌘K, ⌘⇧K, a pick), it reopens on everything.
+  useEffect(() => {
+    if (!paletteOpen) setTabsOnly(false);
+  }, [paletteOpen]);
   const openTabPicker = useCallback(() => {
     setTabsOnly(true);
     setPaletteOpen(true);
@@ -120,10 +124,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             key={tabsOnly ? "tabs" : "all"}
             tabsOnly={tabsOnly}
             onPickTab={openTabPicker}
-            onClose={() => {
-              setPaletteOpen(false);
-              setTabsOnly(false);
-            }}
+            onClose={() => setPaletteOpen(false)}
             onOpenShortcuts={() => setShortcutsOpen(true)}
             liveEnabled={settings?.live_enabled ?? true}
             pluginSections={enabledSections}

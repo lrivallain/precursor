@@ -11,7 +11,7 @@ import { workflowListStore } from "./workflowListStore";
 import type { AgentSession, Chat, TopicNode, Workflow } from "./types";
 
 /** What a tab's dot says, most urgent first. */
-export type TabStatus = "waiting" | "streaming" | "done" | "unread" | null;
+export type TabStatus = "waiting" | "error" | "streaming" | "done" | "unread" | null;
 
 export interface TabStatusSources {
   isStreaming: (key: string) => boolean;
@@ -40,11 +40,23 @@ const WORKFLOW_STATUS: Partial<Record<Workflow["status"], TabStatus>> = {
   awaiting_approval: "waiting",
   running: "streaming",
   completed: "done",
-  failed: "done",
+  failed: "error",
 };
 
 function workflowStatus(workflow: Workflow | undefined): TabStatus {
   return workflow ? (WORKFLOW_STATUS[workflow.status] ?? null) : null;
+}
+
+/**
+ * A finished workflow run, as a key that changes with every run: a tab that
+ * has shown it drops its done or error dot until the next run ends. Null when
+ * the target is not a finished workflow.
+ */
+export function finishedRunKey(target: TabTarget | null, s: TabStatusSources): string | null {
+  if (target?.kind !== "workflow") return null;
+  const w = s.workflows.find((x) => x.id === target.id);
+  if (!w || (w.status !== "completed" && w.status !== "failed")) return null;
+  return `${w.id}:${w.status}:${w.run_count}:${w.finished_at ?? ""}`;
 }
 
 /** What a tab shows: the target its workspace reported, else a workflow read from its URL. */

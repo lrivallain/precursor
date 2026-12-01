@@ -33,8 +33,11 @@ of what it shows, and a dot when it needs a look:
 | --- | --- |
 | Amber | Waiting on you: a tool approval, an agent that asks a question, or a workflow step to approve. |
 | Pulsing | A reply is streaming, or an agent or a workflow is running. |
-| Green | An agent finished with something new to read, or a workflow finished. |
+| Green | An agent finished with something new to read, or a workflow run finished. |
+| Red | A workflow run failed. |
 | Blue | Unread replies. |
+
+A workflow's green or red dot clears once you have looked at its tab.
 
 The window title counts the tabs waiting on you (🔔2). Right-click a tab to
 **Pin** it (pinned tabs sit first and are never unloaded), **Close other tabs**

@@ -202,6 +202,9 @@ async function checkGestures(browser) {
   await sleep(1700);
   check("the hint cancels after 1.5 s", !(await page.getByRole("status", { name: "Tab shortcuts" }).isVisible()));
   await page.keyboard.press("t");
+  await page.keyboard.press("t");
+  check("t t with a single tab does nothing", !(await page.getByPlaceholder("Go to tab…").isVisible()));
+  await page.keyboard.press("t");
   await page.keyboard.press("n");
   check("t n opens a tab on home", (await tabCount()) === 2 && (await activeUrl()) === "/");
   check("t n starts no new item as well", !(await page.getByRole("dialog").isVisible().catch(() => false)));
@@ -220,6 +223,9 @@ async function checkGestures(browser) {
   await page.keyboard.press("t");
   await page.keyboard.press("t");
   check("t t opens Go to tab…", await page.getByPlaceholder("Go to tab…").isVisible());
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.press("ControlOrMeta+k");
+  check("closed with ⌘K, the palette reopens on everything", await page.getByPlaceholder(/Search topics/).isVisible());
   await page.keyboard.press("Escape");
   await page.keyboard.press("t");
   await page.keyboard.press("w");

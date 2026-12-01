@@ -22,14 +22,21 @@ export interface ShortcutContext {
   mac: boolean;
 }
 
-/** The chord as `<mod|ctrl>+[shift+]<code>`, or null when it can't be a tab shortcut. */
+// A letter by the character typed (on AZERTY, ⌘Z sits on KeyW and must stay
+// undo), a digit by its key (AZERTY types digits with Shift).
+function keyName(e: KeyboardEvent): string {
+  if (/^[a-z]$/i.test(e.key)) return `Key${e.key.toUpperCase()}`;
+  return /^Digit[0-9]$/.test(e.code) ? e.code : e.key;
+}
+
+/** The chord as `<mod|ctrl>+[shift+]<KeyX|DigitN|key>`, or null when it can't be a tab shortcut. */
 export function chordOf(e: KeyboardEvent, { installed, mac }: ShortcutContext): string | null {
   if (!installed) return null;
   const mod = modifierOf(e, mac);
   const shift = e.shiftKey ? "shift+" : "";
   if (mod === "ctrl" && e.key === "Tab") return `ctrl+${shift}Tab`;
   // Off a Mac, Ctrl is the app's ⌘; on a Mac, Ctrl alone is the text field's.
-  if (mod === (mac ? "meta" : "ctrl")) return `mod+${shift}${e.code}`;
+  if (mod === (mac ? "meta" : "ctrl")) return `mod+${shift}${keyName(e)}`;
   return null;
 }
 
@@ -81,7 +88,8 @@ export function runLeaderAction(action: LeaderAction, tabs: TabsStore, onPickTab
       tabs.cycle(action.delta);
       return;
     case "pick":
-      onPickTab();
+      // With one tab there is nothing to go to (⌘K hides the command too).
+      if (tabs.tabs().length > 1) onPickTab();
   }
 }
 
@@ -109,7 +117,8 @@ function useLeaderSequence(onPickTab: () => void): void {
       leaderState.set(false);
     };
     function onKey(e: KeyboardEvent): void {
-      if (armedAt == null && (e.repeat || isTypingTarget(e) || isModalOpen())) return;
+      // A held key repeats: holding `t` must not turn into `t t`.
+      if (e.repeat || (armedAt == null && (isTypingTarget(e) || isModalOpen()))) return;
       const step = leaderStep(armedAt, e, Date.now());
       if (step.type === "pass") return;
       if (step.type === "arm") {

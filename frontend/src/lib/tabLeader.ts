@@ -42,13 +42,20 @@ const LETTERS: Record<string, LeaderAction> = Object.fromEntries(
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "OS"]);
 
-/** The action for the key after `t`, or null. Digits read from `code` too (AZERTY types them with Shift). */
+/**
+ * The action for the key after `t`, or null. The character typed wins, so `[`
+ * typed as ⌥⇧5 (French Mac) or AltGr+8 (QWERTZ) is `[`; only a character the
+ * table doesn't know falls back to the digit key under it (AZERTY types
+ * digits with Shift).
+ */
 export function leaderAction(k: LeaderKey): LeaderAction | null {
   // ⌘ or Ctrl alone is a browser or app chord; Ctrl+Alt is AltGr, which some layouts need for [ and ].
   if (k.metaKey || (k.ctrlKey && !k.altKey)) return null;
-  const digit = /^[1-9]$/.exec(k.key)?.[0] ?? /^Digit([1-9])$/.exec(k.code)?.[1];
-  if (digit) return { kind: "goto", n: Number(digit) };
-  return LETTERS[k.key.toLowerCase()] ?? null;
+  if (/^[1-9]$/.test(k.key)) return { kind: "goto", n: Number(k.key) };
+  const letter = LETTERS[k.key.toLowerCase()];
+  if (letter) return letter;
+  const digit = /^Digit([1-9])$/.exec(k.code)?.[1];
+  return digit ? { kind: "goto", n: Number(digit) } : null;
 }
 
 function isLeader(k: LeaderKey): boolean {

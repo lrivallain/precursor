@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newTab } from "./tabs";
-import { tabStatus, tabTargetOf, type TabStatusSources } from "./tabStatus";
+import { finishedRunKey, tabStatus, tabTargetOf, type TabStatusSources } from "./tabStatus";
 import type { AgentSession, Chat, TopicNode, Workflow } from "./types";
 
 function sources(over: Partial<TabStatusSources> = {}): TabStatusSources {
@@ -37,6 +37,7 @@ describe("tabStatus", () => {
     const flow = (status: Workflow["status"]) => sources({ workflows: [{ id: 9, status } as Workflow] });
     expect(tabStatus({ kind: "workflow", id: 9 }, flow("awaiting_approval"))).toBe("waiting");
     expect(tabStatus({ kind: "workflow", id: 9 }, flow("completed"))).toBe("done");
+    expect(tabStatus({ kind: "workflow", id: 9 }, flow("failed"))).toBe("error");
     expect(tabStatus({ kind: "workflow", id: 9 }, flow("idle"))).toBeNull();
   });
 });
@@ -47,5 +48,16 @@ describe("tabTargetOf", () => {
     expect(tabTargetOf({ ...newTab("a", "/workflows/9", 0), target: { kind: "agent", id: 1 } })).toEqual({ kind: "agent", id: 1 });
     expect(tabTargetOf(newTab("a", "/workflows", 0))).toBeNull();
     expect(tabTargetOf(newTab("a", "/chats/x", 0))).toBeNull();
+  });
+});
+
+describe("finishedRunKey", () => {
+  it("names a finished run, and changes with the next one", () => {
+    const flow = (over: Partial<Workflow>) => sources({ workflows: [{ id: 9, status: "completed", run_count: 3, finished_at: "t1", ...over } as Workflow] });
+    const target = { kind: "workflow", id: 9 } as const;
+    expect(finishedRunKey(target, flow({}))).toBe("9:completed:3:t1");
+    expect(finishedRunKey(target, flow({ run_count: 4, finished_at: "t2", status: "failed" }))).toBe("9:failed:4:t2");
+    expect(finishedRunKey(target, flow({ status: "running" }))).toBeNull();
+    expect(finishedRunKey({ kind: "agent", id: 9 }, flow({}))).toBeNull();
   });
 });

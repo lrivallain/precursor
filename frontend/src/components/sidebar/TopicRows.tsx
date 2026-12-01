@@ -183,6 +183,7 @@ function ExpandToggle({ hasChildren, open, onToggle }: { hasChildren: boolean; o
         e.stopPropagation();
         onToggle();
       }}
+      onAuxClick={(e) => e.stopPropagation()}
       aria-label={open ? "Collapse" : "Expand"}
       data-tooltip={hasChildren ? (open ? "Collapse" : "Expand") : undefined}
     >
@@ -247,6 +248,8 @@ export function TopicItem({ node, depth, state, actions, collapsedIds, onToggleC
             e.stopPropagation();
             onCreate(node.id);
           }}
+          // A middle click on the button is not one on the row (no background tab).
+          onAuxClick={(e) => e.stopPropagation()}
           aria-label="Add child topic"
           data-tooltip="Add child topic"
         >
