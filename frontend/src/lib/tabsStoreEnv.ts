@@ -49,10 +49,10 @@ export function restoreSnapshotAfterReload(env: TabsEnv, windowId: string): void
  * own write on load (`restoreSnapshotAfterReload`), so the snapshot is the
  * last window actually closed.
  */
-export function writeSnapshot(env: TabsEnv, windowId: string, state: object): void {
+export function writeSnapshot(env: TabsEnv, windowId: string, state: object, version: number): void {
   const previous = env.local.getItem(TABS_KEY);
   if (previous && snapshotWindow(previous) !== windowId) env.local.setItem(PREVIOUS_KEY, previous);
-  env.local.setItem(TABS_KEY, JSON.stringify({ ...state, closed: [], windowId }));
+  env.local.setItem(TABS_KEY, JSON.stringify({ version, ...state, closed: [], windowId }));
 }
 
 export function browserEnv(): TabsEnv {

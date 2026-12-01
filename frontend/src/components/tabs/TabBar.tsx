@@ -99,14 +99,19 @@ export function tabMenuItems(tab: Tab): ContextMenuItem[] {
     tab.pinned
       ? { label: "Unpin tab", icon: PinOff, onSelect: () => tabs.setPinned(tab.id, false) }
       : { label: "Pin tab", icon: Pin, onSelect: () => tabs.setPinned(tab.id, true) },
-    {
-      label: "Open to the side",
-      icon: Columns2,
-      onSelect: () => {
-        tabs.focusPane(tabs.paneOf(tab.id)?.id ?? "");
-        tabs.openToSide(tabUrl(tab));
-      },
-    },
+    // Only when it can do something: a pane on the right, or room to split.
+    ...(tabs.canOpenToSide(tabs.paneOf(tab.id)?.id)
+      ? [
+          {
+            label: "Open to the side",
+            icon: Columns2,
+            onSelect: () => {
+              tabs.focusPane(tabs.paneOf(tab.id)?.id ?? "");
+              tabs.openToSide(tabUrl(tab));
+            },
+          },
+        ]
+      : []),
     ...moveItems(tab),
     { label: "Close tab", icon: X, onSelect: () => tabs.close(tab.id) },
     { label: "Close other tabs", icon: XCircle, onSelect: () => tabs.closeOthers(tab.id) },
@@ -118,10 +123,11 @@ export function tabMenuItems(tab: Tab): ContextMenuItem[] {
 export function moveItems(tab: Tab): ContextMenuItem[] {
   const tabs = getTabsStore();
   const { left, right, alone } = tabs.neighbours(tab.id);
+  const paneId = tabs.paneOf(tab.id)?.id;
   return [
     ...(left ? [{ label: "Move to left pane", icon: ArrowLeftToLine, onSelect: () => tabs.moveToPane(tab.id, left.id) }] : []),
     ...(right ? [{ label: "Move to right pane", icon: ArrowRightToLine, onSelect: () => tabs.moveToPane(tab.id, right.id) }] : []),
-    ...(!alone && tabs.canSplit()
+    ...(!alone && paneId && tabs.canSplit(paneId)
       ? [{ label: "Move to new pane on the right", icon: Columns2, onSelect: () => tabs.moveToPane(tab.id, "new-right") }]
       : []),
   ];

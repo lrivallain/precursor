@@ -4,7 +4,7 @@ import {
   dragSizes,
   focusNeighbour,
   initialPanes,
-  maxPanes,
+  canSplitPane,
   moveToPane,
   MIN_PANE_PX,
   mountedPaneIds,
@@ -51,11 +51,11 @@ describe("openToSide", () => {
     expect(urlsOf(same)).toEqual([["/chats/a"], ["/chats/b", "/chats/a"]]);
   });
 
-  it("at the cap, uses the pane on the left of the focused one instead of adding one", () => {
+  it("does nothing without a pane on the right when the focused one can't be split", () => {
     const st = { ...panes(["/a"], ["/b"]), focusedId: "p1" };
-    const { state } = openToSide(st, "/c", ids(1), 10, 2);
-    expect(urlsOf(state)).toEqual([["/a", "/c"], ["/b"]]);
-    expect(state.focusedId).toBe("p0");
+    const { state, id } = openToSide(st, "/c", ids(1), 10, false);
+    expect(state).toBe(st);
+    expect(id).toBeNull();
   });
 });
 
@@ -121,9 +121,12 @@ describe("dragSizes", () => {
     expect(dragSizes([1, 1], 1, 50, width)).toEqual([1, 1]);
   });
 
-  it("caps the panes by the width", () => {
-    expect(maxPanes(300)).toBe(1);
-    expect(maxPanes(MIN_PANE_PX * 3 + 10)).toBe(3);
+  it("splits a pane only into two of the minimum width", () => {
+    // An 1100 px row: one pane splits, its 550 px halves don't (275 px each).
+    expect(canSplitPane(panes(["/a"]), "p0", 1100)).toBe(true);
+    const halves = openToSide(panes(["/a"]), "/b", ids(1), 10).state;
+    expect(canSplitPane(halves, "pane1", 1100)).toBe(false);
+    expect(canSplitPane(halves, "pane1", MIN_PANE_PX * 4)).toBe(true);
   });
 });
 
@@ -134,6 +137,13 @@ describe("parsePanes", () => {
     expect(urlsOf(st)).toEqual([["/chats"]]);
     expect(st.focusedId).toBe("p");
     expect(st.closed.map((t) => [t.id, t.paneId])).toEqual([["z", "p"]]);
+  });
+
+  it("keeps each closed tab's own pane hint when a malformed entry is dropped", () => {
+    const raw = JSON.parse(JSON.stringify(panes(["/a"], ["/b"])));
+    raw.version = 2;
+    raw.closed = [{ bad: true, paneId: "p0" }, { ...newTab("z", "/iq", 0), paneId: "p1" }];
+    expect(parsePanes(JSON.stringify(raw), "x")!.closed.map((t) => [t.id, t.paneId])).toEqual([["z", "p1"]]);
   });
 
   it("round-trips panes, dropping duplicate tab ids and empty panes", () => {

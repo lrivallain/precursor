@@ -35,3 +35,12 @@ export function useIsActiveTab(): boolean {
 export function useIsVisibleTab(): boolean {
   return useContext(VisibleTabContext);
 }
+
+/**
+ * A tab's workspace node (components/tabs/TabHost.tsx), for lookups that must
+ * stay inside one tab now that several are on screen; the document outside tabs.
+ */
+export function tabRoot(tabId: string | null | undefined): ParentNode {
+  if (!tabId || typeof document === "undefined") return document;
+  return document.querySelector(`[data-pane-of][data-tab-id="${CSS.escape(tabId)}"]`) ?? document;
+}

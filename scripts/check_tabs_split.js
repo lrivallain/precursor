@@ -173,6 +173,11 @@ async function run() {
   check("Move to new pane on the right makes a third pane, focused", l.urls.length === 3 && l.urls[2] === fileUrl && l.focused === 2, JSON.stringify(l));
   check("the moved editor keeps its unsaved edit and its node", editor.includes("unsaved") && (await probed(page, fileTab)).tag === "kept");
 
+  // A pane too narrow to halve into two of the minimum width doesn't split.
+  await leader(page, "s");
+  const after3 = await layout(page);
+  check("t s does nothing when the focused pane is too narrow", after3.urls.length === 3, JSON.stringify(after3));
+
   // Phones: the focused pane only.
   await page.setViewportSize({ width: 600, height: 900 });
   await sleep(500);

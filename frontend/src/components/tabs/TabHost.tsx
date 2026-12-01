@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { allTabs, dragSizes, maxPanes, type Pane } from "../../lib/panes";
+import { allTabs, dragSizes, type Pane } from "../../lib/panes";
 import { useMouseDrag } from "../../lib/resizeCore";
 import { ActiveTabContext, TabIdContext, VisibleTabContext } from "../../lib/tabContext";
 import { getTabsStore } from "../../lib/tabsStore";
@@ -100,12 +100,12 @@ export function TabHost() {
   );
 }
 
-// How many panes fit in the row, for "Open to the side".
+// The row's width, for the split rules (a pane halves only into two of the minimum width).
 function usePaneCap(rowRef: RefObject<HTMLDivElement | null>): void {
   useEffect(() => {
     const row = rowRef.current;
     if (!row || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => getTabsStore().setPaneCap(maxPanes(row.clientWidth)));
+    const observer = new ResizeObserver(() => getTabsStore().setRowWidth(row.clientWidth));
     observer.observe(row);
     return () => observer.disconnect();
   }, [rowRef]);

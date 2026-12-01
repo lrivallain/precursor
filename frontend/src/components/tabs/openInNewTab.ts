@@ -41,7 +41,9 @@ interface ClickLike {
  */
 export function openOnNewTabGesture(e: ClickLike, url: string | null): boolean {
   if (!url) return false;
-  const side = wantsToSide(e);
+  // No room to the side: an ⌥-click is a plain click.
+  const side = wantsToSide(e) && getTabsStore().canOpenToSide();
+  if (wantsToSide(e) && !side) return false;
   if (!side && (!wantsNewTab(e) || e.shiftKey || e.altKey)) return false;
   e.preventDefault();
   e.stopPropagation();
@@ -64,10 +66,10 @@ export function newTabClickProps(url: string | null, onSelect: () => void) {
   };
 }
 
-/** The "Open in new tab" and "Open to the side" rows of an item's context menu. */
+/** The "Open in new tab" and (when it can do something) "Open to the side" rows of an item's context menu. */
 export function openInTabItems(url: string): ContextMenuItem[] {
   return [
     { label: "Open in new tab", icon: SquareArrowOutUpRight, onSelect: () => openInBackgroundTab(url) },
-    { label: "Open to the side", icon: Columns2, onSelect: () => openToSide(url) },
+    ...(getTabsStore().canOpenToSide() ? [{ label: "Open to the side", icon: Columns2, onSelect: () => openToSide(url) }] : []),
   ];
 }

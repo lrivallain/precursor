@@ -8,6 +8,7 @@ import {
   waitingTargets,
   type TabStatus,
 } from "../../lib/tabStatus";
+import { useIsNarrow } from "../../lib/useMediaQuery";
 import { useTabs } from "./useTabs";
 
 // The finished workflow run each target has shown, by target: its done or
@@ -18,7 +19,9 @@ const seenRuns = new Map<string, string>();
 export function useTabStatuses(): Map<string, TabStatus> {
   const tabs = useTabs();
   const sources = useTabStatusSources();
-  const visible = visibleIds(tabs.state());
+  // As drawn: on phones only the focused pane is on screen.
+  const narrow = useIsNarrow();
+  const visible = narrow ? new Set([tabs.active().id]) : visibleIds(tabs.state());
   return new Map(
     allTabs(tabs.state()).map((tab) => {
       const target = tabTargetOf(tab);

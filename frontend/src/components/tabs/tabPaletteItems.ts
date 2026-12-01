@@ -56,7 +56,7 @@ export function tabCommandItems(tabs: TabsStore, onClose: () => void, onPickTab:
       ? [command("reopen", "Reopen closed tab", "t u", "reopen restore undo closed", RotateCcw, () => tabs.reopenClosed())]
       : []),
     ...(several ? [command("pick", "Go to tab…", "t t", "go to switch pick", AppWindow, onPickTab)] : []),
-    ...(tabs.canSplit() || at < panes - 1
+    ...(tabs.canOpenToSide()
       ? [command("split", "Open tab to the side", "t s", "split side pane right vertical", Columns2, () => void tabs.split())]
       : []),
     ...moveItems(tabs.active()).map((item, i) =>

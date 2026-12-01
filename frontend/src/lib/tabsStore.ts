@@ -18,6 +18,7 @@ import {
 } from "./tabs";
 import {
   activateTab,
+  canSplitPane,
   allTabs,
   closeOthersIn,
   closeTabIn,
@@ -36,6 +37,7 @@ import {
   setSizes,
   updatePane,
   visibleIds,
+  PANES_VERSION,
   type MoveTarget,
   type Pane,
   type PanesState,
@@ -69,7 +71,8 @@ export class TabsStore extends VersionedStore {
   private st: PanesState;
   private mounted = new Set<string>();
   private maxMounted = DEFAULT_MAX_MOUNTED;
-  private paneCap = Infinity;
+  /** The panes row's width in px (the layout reports it); unknown at first. */
+  private rowWidth = Infinity;
   private readonly sources = new Map<string, { source: RouteSource; listeners: TabListeners }>();
   /** The browser history entry the window is on, as numbered by the app. */
   private pos: number;
@@ -129,16 +132,22 @@ export class TabsStore extends VersionedStore {
     this.commit(this.st);
   }
 
-  /** How many panes fit, from the main area's width (the layout reports it). */
-  setPaneCap(cap: number): void {
-    if (cap === this.paneCap) return;
-    this.paneCap = cap;
+  /** The panes row's width, from the layout, for the split rules. */
+  setRowWidth(width: number): void {
+    if (width === this.rowWidth) return;
+    this.rowWidth = width;
     this.notify();
   }
 
-  /** Whether "Open to the side" may add a pane, rather than reuse one. */
-  canSplit(): boolean {
-    return this.st.panes.length < this.paneCap;
+  /** Whether a pane (the focused one by default) is wide enough to halve into two panes. */
+  canSplit(paneId: string = this.st.focusedId): boolean {
+    return canSplitPane(this.st, paneId, this.rowWidth);
+  }
+
+  /** Whether "Open to the side" can do anything: a pane on the right, or room for one. */
+  canOpenToSide(paneId: string = this.st.focusedId): boolean {
+    const at = this.st.panes.findIndex((p) => p.id === paneId);
+    return at >= 0 && (at < this.st.panes.length - 1 || this.canSplit(paneId));
   }
 
   /**
@@ -177,27 +186,29 @@ export class TabsStore extends VersionedStore {
 
   /** Open `url` in a new tab of the focused pane, or activate the pane's tab already showing it. */
   open(url: string, opts: OpenOptions = {}): string {
-    const pane = this.focused();
-    const before = findInPane(pane, url);
-    const { state, id } = openIn(this.st, pane.id, url, this.env.newId(), this.env.now(), opts);
+    const prev = this.st;
+    const { state, id } = openIn(prev, this.focused().id, url, this.env.newId(), this.env.now(), opts);
     this.commit(state);
-    this.resyncIfMoved(before, id);
+    this.resyncIfMoved(prev, id);
     return id;
   }
 
-  /** "Open to the side": in the pane right of the focused one (a new one if needed), focused. */
-  openToSide(url: string): string {
-    const right = this.st.panes[this.st.panes.indexOf(this.focused()) + 1];
-    const before = right ? findInPane(right, url) : undefined;
+  /**
+   * "Open to the side": in the pane right of the focused one, or a new pane
+   * when the focused one is wide enough to halve; focused. Null when neither.
+   */
+  openToSide(url: string): string | null {
+    const prev = this.st;
     const ids = { tab: this.env.newId(), pane: this.env.newId() };
-    const { state, id } = openToSide(this.st, url, ids, this.env.now(), this.paneCap);
+    const { state, id } = openToSide(prev, url, ids, this.env.now(), this.canSplit());
+    if (id == null) return null;
     this.commit(state);
-    this.resyncIfMoved(before, id);
+    this.resyncIfMoved(prev, id);
     return id;
   }
 
   /** `t s`: the focused tab's page, again, in the pane to the side. */
-  split(): string {
+  split(): string | null {
     return this.openToSide(tabUrl(this.active()));
   }
 
@@ -246,6 +257,8 @@ export class TabsStore extends VersionedStore {
    * ("new-left" / "new-right"); focus follows it. Its workspace stays mounted.
    */
   moveToPane(tabId: string, to: MoveTarget, index?: number): void {
+    const from = paneOf(this.st, tabId);
+    if ((to === "new-left" || to === "new-right") && (!from || !this.canSplit(from.id))) return;
     this.commit(moveToPane(this.st, tabId, to, this.env.newId(), this.env.now(), index));
   }
 
@@ -257,7 +270,7 @@ export class TabsStore extends VersionedStore {
     const { left, right, alone } = this.neighbours(tabId);
     const pane = delta < 0 ? left : right;
     if (pane) this.moveToPane(tabId, pane.id);
-    else if (!alone && this.canSplit()) this.moveToPane(tabId, delta < 0 ? "new-left" : "new-right");
+    else if (!alone) this.moveToPane(tabId, delta < 0 ? "new-left" : "new-right");
   }
 
   /** The panes left and right of a tab's own, for the move commands. */
@@ -296,10 +309,12 @@ export class TabsStore extends VersionedStore {
 
   /**
    * A tab showing `target`, other than the focused one on screen: the focused
-   * pane's first, then the other panes'.
+   * pane's first, then the other panes'. None when the focused tab shows it,
+   * so callers act on it rather than switch to a copy in another pane.
    */
   findTarget(target: TabTarget): Tab | undefined {
     const activeId = this.active().id;
+    if (sameTarget(this.active().target, target)) return undefined;
     const panes = [this.focused(), ...this.st.panes.filter((p) => p.id !== this.st.focusedId)];
     for (const pane of panes) {
       const tab = pane.tabs.find((t) => t.id !== activeId && sameTarget(t.target, target));
@@ -346,7 +361,7 @@ export class TabsStore extends VersionedStore {
 
   /** Leave this window's tabs for the next window opened on `/` (on `pagehide`). */
   snapshot(): void {
-    writeSnapshot(this.env, this.windowId, this.st);
+    writeSnapshot(this.env, this.windowId, this.st, PANES_VERSION);
   }
 
   private isFragmentOf(url: string, current: string): boolean {
@@ -371,9 +386,10 @@ export class TabsStore extends VersionedStore {
   }
 
   // An open tab moved to the URL asked for re-syncs from it (a hidden one
-  // when it is shown, see useWorkspace).
-  private resyncIfMoved(before: Tab | undefined, id: string): void {
-    if (before && before.id === id && tabUrl(before) !== tabUrl(this.tab(id)!)) {
+  // when it is shown, see useWorkspace). `prev` is the state before the open.
+  private resyncIfMoved(prev: PanesState, id: string): void {
+    const before = paneOf(prev, id)?.tabs.find((t) => t.id === id);
+    if (before && tabUrl(before) !== tabUrl(this.tab(id)!)) {
       this.sources.get(id)?.listeners.emit(true);
     }
   }
@@ -424,7 +440,7 @@ export class TabsStore extends VersionedStore {
 
   private persist(): void {
     try {
-      this.env.session.setItem(TABS_KEY, JSON.stringify(this.st));
+      this.env.session.setItem(TABS_KEY, JSON.stringify({ version: PANES_VERSION, ...this.st }));
     } catch {
       // Storage full or blocked: the tabs still work, they just won't survive a reload.
     }

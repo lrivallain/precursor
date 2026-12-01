@@ -79,8 +79,10 @@ its status dot and the window's count of tabs waiting on you count it once.
 Until a later release, each copy of a conversation keeps its own unsent
 draft.
 
-How many panes fit depends on the window's width: a pane is at least 360 pixels
-wide, and past that "Open to the side" uses the pane on the left instead. Panes,
+How many panes fit depends on the window's width: a pane splits only into two
+panes of at least 360 pixels. When the focused pane is too narrow and has no
+pane on its right, **Open to the side**, **t s** and **Move to new pane** are
+not offered, and ⌥-clicking a sidebar item opens it as a plain click. Panes,
 their tabs and their widths survive a reload. On a phone only the focused pane
 shows, and the tab sheet lists the tabs pane by pane.
 

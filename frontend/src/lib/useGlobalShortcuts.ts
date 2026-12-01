@@ -3,7 +3,8 @@ import type { Dispatch, SetStateAction } from "react";
 import { isModalOpen } from "./openModal";
 import { matchesShortcut } from "./shortcuts";
 import { isTypingTarget } from "./typingTarget";
-import { useIsActiveTab } from "./tabContext";
+import { tabRoot, useIsActiveTab } from "./tabContext";
+import { existingTabsStore } from "./tabsStore";
 
 // Shell state the window-level shortcuts drive. Both setters are React state
 // setters, so they're stable: the listener registers once, in the app shell.
@@ -23,9 +24,11 @@ const OTHER_MODAL = '[aria-modal="true"]:not([aria-labelledby="command-palette-i
 const MAX_QUESTION = 4000;
 
 // The composer textarea carries `data-composer`. With several on screen (agent
-// session + start form) the first one that is actually visible wins.
+// session + start form) the first one that is actually visible wins, in the
+// focused tab only (panes side by side each have theirs).
 function focusComposer(): boolean {
-  const boxes = document.querySelectorAll<HTMLTextAreaElement>("textarea[data-composer]");
+  const root = tabRoot(existingTabsStore()?.active().id);
+  const boxes = root.querySelectorAll<HTMLTextAreaElement>("textarea[data-composer]");
   for (const box of boxes) {
     if (box.disabled || box.getClientRects().length === 0) continue;
     box.focus();

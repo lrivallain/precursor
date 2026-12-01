@@ -76,7 +76,9 @@ export async function markViewedRead(): Promise<void> {
   }
 }
 
-async function markRead(v: NonNullable<ViewedConversation>): Promise<void> {
+/** Mark one conversation read (nothing for null). */
+export async function markRead(v: ViewedConversation): Promise<void> {
+  if (v == null) return;
   try {
     if (v.kind === "chat") {
       await api.chats.markRead(v.id);

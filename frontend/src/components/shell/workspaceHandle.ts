@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Emitter } from "../../lib/externalStore";
 import { useIsActiveTab, useIsVisibleTab } from "../../lib/tabContext";
-import { markViewedRead } from "../../lib/useReadSync";
+import { markRead } from "../../lib/useReadSync";
 import { workspaceRegistry, type ArchiveHandlers, type WorkspaceHandle } from "../../lib/workspaceRegistry";
 import type { Workspace } from "./useWorkspace";
 import type { WorkspaceActions } from "./workspaceActions";
@@ -54,10 +54,14 @@ export function useWorkspaceHandle(
   const active = useIsActiveTab();
   const visible = useIsVisibleTab();
   useEffect(() => {
-    workspaceRegistry.setVisible(id, visible);
     if (active) workspaceRegistry.activate(id);
-    if (visible && document.visibilityState === "visible") void markViewedRead();
-  }, [active, visible, id]);
+  }, [active, id]);
+  // Only on coming on screen, and only its own conversation: a focus change
+  // between panes already on screen reads nothing again.
+  useEffect(() => {
+    workspaceRegistry.setVisible(id, visible);
+    if (visible && document.visibilityState === "visible") void markRead(ref.current.currentlyViewed());
+  }, [visible, id]);
 }
 
 // Restores refresh the shared lists; a deletion also drops the selection when

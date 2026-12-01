@@ -9,6 +9,7 @@ import { openNotes } from "./notesOpen";
 import { chatUrl, type AppRoute } from "./routes";
 import { useRouteSource } from "./useRoute";
 import { convKey, streamStore } from "./streamStore";
+import { holdView, isViewHeld } from "./viewHolds";
 import type { Attachment, Chat } from "./types";
 import { windowFocused } from "./windowFocus";
 
@@ -110,13 +111,18 @@ export function useChatsController(deps: ChatsControllerDeps): ChatsController {
   // A side chat opened and left without being used is discarded, so starting
   // one to "just look" leaves nothing behind. The server decides what counts
   // as used (a message, a rename, a reminder…) and keeps those (409).
+  // With panes side by side, another copy may still show it: kept then.
   const lastViewedRef = useRef<Chat | null>(null);
+  const viewingId = !atHome && sidebarMode === "chats" ? (activeChat?.id ?? null) : null;
+  // Declared before the discard effect: React runs this release first.
+  useEffect(() => (viewingId == null ? undefined : holdView(`chat:${viewingId}`)), [viewingId]);
   useEffect(() => {
     const viewing = !atHome && sidebarMode === "chats" ? activeChat : null;
     const prev = lastViewedRef.current;
     lastViewedRef.current = viewing;
     if (!prev || prev.id === viewing?.id) return;
     if (prev.parent_topic_id == null && !prev.seed_content) return;
+    if (isViewHeld(`chat:${prev.id}`)) return;
     // Its first message may still be on its way.
     if (streamStore.isStreaming(convKey("chat", prev.id))) return;
     api.sideChats

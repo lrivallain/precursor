@@ -122,20 +122,22 @@ export function openIn(
 }
 
 /**
- * Open `url` in the pane right of the focused one, a new pane when there is
- * none, and focus it. With `cap` panes already open, the pane left of the
- * focused one takes it instead (the focused one when it is alone).
+ * Open `url` in the pane right of the focused one, or in a new pane there
+ * when there is none and `canSplit` (the focused pane is wide enough to
+ * halve, `canSplitPane`), and focus it. Otherwise nothing happens: the id is
+ * null. `ids.pane` names the pane if one is created.
  */
 export function openToSide(
   st: PanesState,
   url: string,
   ids: { tab: string; pane: string },
   now: number,
-  cap = Infinity,
-): { state: PanesState; id: string } {
+  canSplit = true,
+): { state: PanesState; id: string | null } {
   const at = st.panes.findIndex((p) => p.id === st.focusedId);
-  const side = st.panes[at + 1] ?? (st.panes.length >= cap ? (st.panes[at - 1] ?? st.panes[at]) : null);
-  if (side) return openIn(st, side.id, url, ids.tab, now);
+  const right = st.panes[at + 1];
+  if (right) return openIn(st, right.id, url, ids.tab, now);
+  if (!canSplit) return { state: st, id: null };
   const focused = st.panes[at];
   // The new pane takes half of the focused one's width.
   const half = focused.size / 2;
@@ -249,9 +251,16 @@ export function focusNeighbour(st: PanesState, delta: number, now: number): Pane
   return to.id === st.focusedId ? st : focusPane(st, to.id, now);
 }
 
-/** How many panes fit in `width` px. */
-export function maxPanes(width: number): number {
-  return Math.max(1, Math.floor(width / MIN_PANE_PX));
+/** A pane's width in px, out of a row `rowWidth` px wide. */
+export function paneWidth(st: PanesState, paneId: string, rowWidth: number): number {
+  const total = st.panes.reduce((n, p) => n + p.size, 0);
+  const pane = st.panes.find((p) => p.id === paneId);
+  return pane && total > 0 ? (pane.size / total) * rowWidth : 0;
+}
+
+/** Whether a pane can be halved into two of at least `MIN_PANE_PX`. */
+export function canSplitPane(st: PanesState, paneId: string, rowWidth: number): boolean {
+  return paneWidth(st, paneId, rowWidth) / 2 >= MIN_PANE_PX;
 }
 
 /**
@@ -294,7 +303,10 @@ export function findInPane(pane: TabsState, url: string, exceptId?: string): Tab
   return pane.tabs.find((t) => t.id !== exceptId && targetKey(tabUrl(t)) === key);
 }
 
-type PersistedPanes = Partial<PanesState> & Partial<TabsState>;
+/** The persisted format: 2 has panes; a list without `version` is the single tab list of before. */
+export const PANES_VERSION = 2;
+
+type PersistedPanes = Partial<PanesState> & Partial<TabsState> & { version?: number };
 
 /**
  * Read a persisted state back: the panes, or a single tab list saved before
@@ -313,22 +325,28 @@ export function parsePanes(raw: string | null, paneId: string): PanesState | nul
     const legacy = normalizeState(data);
     return legacy ? singlePane(paneId, legacy) : null;
   }
+  const panes = parsePaneList(data.panes as Partial<Pane>[]);
+  if (panes.length === 0) return null;
+  const focusedId = panes.some((p) => p.id === data.focusedId) ? data.focusedId! : panes[0].id;
+  // Each closed tab with its own pane hint (malformed entries are dropped).
+  const closed = (Array.isArray(data.closed) ? (data.closed as Partial<ClosedTab>[]) : []).flatMap((raw) =>
+    normalizeTabs([raw]).map((t) => ({ ...t, paneId: typeof raw.paneId === "string" ? raw.paneId : focusedId })),
+  );
+  return { panes, focusedId, closed };
+}
+
+// The well-formed panes of a persisted list; a tab id met twice keeps its first pane.
+function parsePaneList(list: Partial<Pane>[]): Pane[] {
   const seen = new Set<string>();
   const panes: Pane[] = [];
-  for (const raw of data.panes as Partial<Pane>[]) {
+  for (const raw of list) {
     const tabs = normalizeTabs(raw?.tabs).filter((t) => !seen.has(t.id) && seen.add(t.id));
     if (tabs.length === 0 || typeof raw.id !== "string" || panes.some((p) => p.id === raw.id)) continue;
     const activeId = tabs.some((t) => t.id === raw.activeId) ? raw.activeId! : tabs[0].id;
     const size = Number(raw.size) > 0 ? Number(raw.size) : 1;
     panes.push({ id: raw.id, tabs, activeId, closed: [], size });
   }
-  if (panes.length === 0) return null;
-  const focusedId = panes.some((p) => p.id === data.focusedId) ? data.focusedId! : panes[0].id;
-  const closed = normalizeTabs(data.closed).map((t, i) => ({
-    ...t,
-    paneId: String((data.closed as Partial<ClosedTab>[])[i]?.paneId ?? focusedId),
-  }));
-  return { panes, focusedId, closed };
+  return panes;
 }
 
 /**

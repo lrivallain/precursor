@@ -194,7 +194,7 @@ describe("TabsStore panes", () => {
     const win = fakeWindow("/chats/a");
     const store = new TabsStore(win.env);
     const left = store.active().id;
-    const right = store.openToSide("/iq");
+    const right = store.openToSide("/iq")!;
     expect(store.panes()).toHaveLength(2);
     expect(win.url()).toBe("/iq");
     store.source(right).navigate("/iq?x=1");
@@ -223,7 +223,7 @@ describe("TabsStore panes", () => {
   it("finds a target in the focused pane first, then in the others", () => {
     const win = fakeWindow("/");
     const store = new TabsStore(win.env);
-    const side = store.openToSide("/chats/a");
+    const side = store.openToSide("/chats/a")!;
     store.report(side, "A", { kind: "chat", id: 1 });
     store.focusNeighbour(-1);
     expect(store.findTarget({ kind: "chat", id: 1 })?.id).toBe(side);
@@ -231,4 +231,20 @@ describe("TabsStore panes", () => {
     store.report(here, "A", { kind: "chat", id: 1 });
     expect(store.findTarget({ kind: "chat", id: 1 })?.id).toBe(here);
   });
+
+  it("saves version 2, leaves the focused tab's own target alone, and splits only a wide enough pane", () => {
+    const win = fakeWindow("/chats/a");
+    const store = new TabsStore(win.env);
+    expect(JSON.parse(win.env.session.getItem("precursor.tabs")!).version).toBe(2);
+    store.report(store.active().id, "A", { kind: "chat", id: 1 });
+    const copy = store.split()!;
+    store.report(copy, "A", { kind: "chat", id: 1 });
+    // The focused copy shows it: no switch to the other pane's copy.
+    expect(store.findTarget({ kind: "chat", id: 1 })).toBeUndefined();
+    store.setRowWidth(1100);
+    expect(store.canSplit()).toBe(false);
+    expect(store.split()).toBeNull();
+    expect(store.panes()).toHaveLength(2);
+  });
 });
+
