@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { ArchivePanel } from "../ArchivePanel";
 import { CommandPalette } from "../CommandPalette";
@@ -7,9 +7,11 @@ import { SettingsPanel } from "../SettingsPanel";
 import { ShortcutsHelp } from "../ShortcutsHelp";
 import { TooltipProvider } from "../Tooltip";
 import { agentListStore } from "../../lib/agentListStore";
+import { useAppNotifications } from "../../lib/appNotifications";
 import { useStoreVersion } from "../../lib/externalStore";
 import { subscribeModelPresetSettingsOpen } from "../../lib/modelPresetSettingsOpen";
 import { resolveSections, type SectionPlugin } from "../../lib/plugins";
+import { paletteActions } from "../../lib/paletteActions";
 import { usePluginDescriptors } from "../../lib/pluginStore";
 import { rolesStore } from "../../lib/rolesStore";
 import { useSettings } from "../../lib/settingsStore";
@@ -39,8 +41,9 @@ const archiveHandlers: ArchiveHandlers = {
 /**
  * The app-wide half of the app: everything that exists once per window
  * whatever the workspaces show. Settings, plugin descriptors, read sync (the
- * single stream-completion callback), global shortcuts, the command palette,
- * the settings and archive panels, and the app-level window events. Its
+ * single stream-completion callback), desktop notifications, global
+ * shortcuts, the command palette, the settings and archive panels, and the
+ * app-level window events. Its
  * children are the workspaces; it reaches the active one through
  * `workspaceRegistry`, and they reach it through `ShellContext`.
  */
@@ -70,16 +73,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   // the sidebar, home launcher, palette and router at once.
   const pluginDescriptors = usePluginDescriptors();
   const enabledSections = useMemo(() => resolveSections(pluginDescriptors), [pluginDescriptors]);
-  const notificationsEnabledRef = useRef(false);
-  useEffect(() => {
-    notificationsEnabledRef.current = settings?.notifications_enabled ?? false;
-  }, [settings]);
   useEffect(() => {
     void skillsStore.load();
     void rolesStore.load();
   }, []);
   useReadSync();
   useWorkspaceEvents();
+  useAppNotifications();
 
   const services = useMemo<ShellServices>(
     () => ({
@@ -88,7 +88,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       openArchive: () => setArchiveOpen(true),
       pluginDescriptors,
       enabledSections,
-      notificationsEnabledRef,
     }),
     [openSettings, pluginDescriptors, enabledSections],
   );
@@ -141,22 +140,22 @@ function ShellPalette({
   return (
     <CommandPalette
       onClose={onClose}
-      onNavigate={(mode) => void active.dispatch((ws) => ws.changeMode(mode))}
-      onGoHome={() => void active.dispatch((ws) => ws.goHome())}
+      onNavigate={paletteActions.navigate}
+      onGoHome={paletteActions.goHome}
       onOpenShortcuts={onOpenShortcuts}
-      onOpenResult={(result, query) => void active.dispatch((ws) => ws.openSearchResult(result, query))}
+      onOpenResult={paletteActions.openResult}
       agents={agentListStore.list() ?? []}
       onOpenAgent={(id) => {
-        active.dispatch((ws) => ws.openAgent(id));
+        paletteActions.openAgent(id);
         onClose();
       }}
       onNewStepPlan={() => {
-        active.dispatch((ws) => ws.newStepPlan());
+        paletteActions.newStepPlan();
         onClose();
       }}
       liveEnabled={liveEnabled}
       pluginSections={pluginSections}
-      initialQuery={active.dispatch((ws) => ws.paletteQuery()) ?? ""}
+      initialQuery={paletteActions.initialQuery()}
     />
   );
 }

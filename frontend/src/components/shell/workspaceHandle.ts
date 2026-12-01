@@ -28,6 +28,14 @@ export function useWorkspaceHandle(w: Workspace, actions: WorkspaceActions, jump
     openChat: w.chats.openFromEvent,
     openAgentEvent: w.agents.openFromEvent,
     messageJump: jumps.emit,
+    openStepPlan: (planId) => void w.steps.openPlan(planId),
+    openWorkspaceFile: w.ws.openFile,
+    selectedTopicId: () => w.topics.activeTopicRef.current?.id ?? null,
+    selectedAgentId: () => w.agents.activeAgentIdRef.current,
+    showAgent: (id) => {
+      w.setSidebarMode("agents");
+      w.agents.setActiveAgentId(id);
+    },
   };
   const ref = useRef(handle);
   ref.current = handle;

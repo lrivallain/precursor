@@ -5,7 +5,6 @@ import { api, apiErrorMessage } from "./api";
 import { eventBus } from "./events";
 import { parseAppRoute, stepPlanUrl, type AppRoute } from "./routes";
 import { useRouteSource } from "./useRoute";
-import { OPEN_STEP_PLAN_EVENT, type OpenStepPlanDetail } from "./stepPlans";
 import type { StepPlanItem } from "./types";
 
 // Shell state the step-by-step section reads or drives. The once-registered
@@ -118,18 +117,6 @@ export function useStepPlansController(deps: StepPlansControllerDeps): StepPlans
     if (route.location().pathname !== target) route.navigate(target);
     reload();
   }
-
-  // Another section (a topic's `/steps` command or button) asked to open a plan.
-  const openPlanRef = useRef(openPlan);
-  openPlanRef.current = openPlan;
-  useEffect(() => {
-    function onOpen(e: Event): void {
-      const { planId } = (e as CustomEvent<OpenStepPlanDetail>).detail;
-      void openPlanRef.current(planId);
-    }
-    window.addEventListener(OPEN_STEP_PLAN_EVENT, onOpen);
-    return () => window.removeEventListener(OPEN_STEP_PLAN_EVENT, onOpen);
-  }, []);
 
   function syncFromRoute(r: AppRoute): void {
     setActivePlanId(r.stepPlanRef);

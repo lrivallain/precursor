@@ -1,5 +1,4 @@
 import { createContext, useContext } from "react";
-import type { RefObject } from "react";
 import type { SectionPlugin } from "../../lib/plugins";
 import type { PluginDescriptor } from "../../lib/types";
 
@@ -15,7 +14,6 @@ export interface ShellServices {
   /** `null` until the first fetch resolves. */
   pluginDescriptors: PluginDescriptor[] | null;
   enabledSections: SectionPlugin[];
-  notificationsEnabledRef: RefObject<boolean>;
 }
 
 export const ShellContext = createContext<ShellServices | null>(null);

@@ -347,8 +347,8 @@
   --font-sans: "Lexend", system-ui, -apple-system, sans-serif;
 }
 
-/* Per-section accent. A `.section-<mode>` class is set on an ancestor (the app
-   root, keyed to the active sidebar mode, and the home start surfaces) so
+/* Per-section accent. A `.section-<mode>` class is set on an ancestor (the
+   workspace root, keyed to its sidebar mode, and the home start surfaces) so
    descendants can tint themselves to the current section via the helpers below
    or arbitrary `var(--section-accent)` values. Falls back to the app accent
    when no section is active. Values mirror the section palette in lib/sections

@@ -26,7 +26,6 @@ type IsViewing = (kind: "topic" | "chat" | "agent", id: number) => boolean;
 export function useSectionControllers(frame: WorkspaceFrame, isViewing: IsViewing) {
   const { sidebarMode, atHome, setSidebarMode, setAtHome, closeMobileNav, confirmAction } = frame;
   const { settings, settingsReady, shell } = frame;
-  const { notificationsEnabledRef } = shell;
   const agentsEnabled = settings?.agents_enabled ?? false;
   const liveEnabled = settings?.live_enabled ?? true;
   // The plugin host and the reminders call back into the workspace's actions,
@@ -51,7 +50,6 @@ export function useSectionControllers(frame: WorkspaceFrame, isViewing: IsViewin
     agentsAvailable: settings?.agents_available ?? false,
     agentsRuntimeStarted: settings?.agents_runtime_started ?? false,
     agentsUnavailableReason: settings?.agents_unavailable_reason ?? null,
-    notificationsEnabledRef,
     isViewing,
     closeWsRoute: ws.closeRoute,
     confirmAction,
@@ -62,12 +60,11 @@ export function useSectionControllers(frame: WorkspaceFrame, isViewing: IsViewin
     ...sectionDeps,
     settingsReady,
     agentsEnabled,
-    notificationsEnabledRef,
     closeWsRoute: ws.closeRoute,
     confirmLeaveRecording,
   });
   const chats = useChatsController({ ...sectionDeps, isViewing });
-  const topics = useTopicsController({ ...sectionDeps, notificationsEnabledRef, isViewing });
+  const topics = useTopicsController({ ...sectionDeps, isViewing });
   const highlight = useSearchHighlightController({
     atHome,
     sidebarMode,
@@ -103,7 +100,6 @@ export function useSectionControllers(frame: WorkspaceFrame, isViewing: IsViewin
   // Called last so its `reminder.changed` subscription registers after every
   // section's. Its mount load runs in the workspace's early mount effect.
   const reminders = useRemindersController({
-    notificationsEnabledRef,
     topics,
     chats,
     confirmLeaveRecording,

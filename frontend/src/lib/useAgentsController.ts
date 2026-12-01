@@ -6,7 +6,6 @@ import { api } from "./api";
 import { agentCanStart, agentsWaitingCount } from "./agents";
 import { agentListStore } from "./agentListStore";
 import { useStoreVersion } from "./externalStore";
-import { notifyIfUnfocused, notifyNow } from "./notifications";
 import {
   agentUrl,
   parseAppRoute,
@@ -45,7 +44,6 @@ export interface AgentsControllerDeps {
   agentsAvailable: boolean;
   agentsRuntimeStarted: boolean;
   agentsUnavailableReason: string | null;
-  notificationsEnabledRef: RefObject<boolean>;
   isViewing: (kind: "topic" | "chat" | "agent", id: number) => boolean;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
   setAtHome: Dispatch<SetStateAction<boolean>>;
@@ -107,7 +105,6 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
     agentsAvailable,
     agentsRuntimeStarted,
     agentsUnavailableReason,
-    notificationsEnabledRef,
     isViewing,
     setSidebarMode,
     setAtHome,
@@ -145,13 +142,6 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
   // "New agent"; it resets to the dashboard whenever an agent is selected or we
   // leave agents mode.
   const [agentComposerOpen, setAgentComposerOpen] = useState(false);
-  // Previous per-agent unread counts, so loadAgents can detect background
-  // completions and fire a browser notification for newly-unread sessions.
-  const agentUnreadRef = useRef<Map<number, number> | null>(null);
-  // Previous per-agent status, so loadAgents can detect a transition INTO
-  // needs_approval and fire the out-of-band "an agent is waiting for you"
-  // signal (idea 5) that deep-links to the blocked agent.
-  const agentStatusRef = useRef<Map<number, string> | null>(null);
 
   // Two async gaps sit between opening an agents surface and having something
   // to show: settings (which decide whether the feature is on at all) and the
@@ -268,9 +258,7 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
     setSidebarMode("agents");
   }
 
-  // Every load of the shared roster, whichever view asked for it, notifies on
-  // background completions and approval requests. After a bus-triggered one,
-  // keep the session the user is actively viewing marked read as it produces
+  // After a bus-triggered load of the shared roster, keep the session the user is actively viewing marked read as it produces
   // output, so its badge doesn't resurrect when they navigate away (mirrors
   // how a chat/topic is re-marked read on turn completion). Gate on a settled
   // status so we mark once per turn, not per streamed event; markAgentRead
@@ -278,7 +266,6 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
   useEffect(
     () =>
       agentListStore.onLoaded(async (list, viaBus) => {
-        notifyAgentChanges(list);
         if (!viaBus) return;
         const activeId = activeAgentIdRef.current;
         if (activeId == null || !isViewing("agent", activeId) || !windowFocused()) return;
@@ -397,56 +384,6 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
       // The store keeps the error for the section's retry state.
       return agentListStore.list() ?? [];
     }
-  }
-
-  function notifyAgentChanges(list: AgentSession[]): void {
-    // Notify for sessions whose unread grew since the last load — i.e. a
-    // background/scheduled agent produced a new reply — skipping the very
-    // first load and whichever session is currently open. Mirrors how a
-    // finished topic turn notifies (see maybeNotify).
-    const prev = agentUnreadRef.current;
-    if (prev && notificationsEnabledRef.current) {
-      for (const a of list) {
-        const before = prev.get(a.id) ?? 0;
-        if (a.unread_count > before && a.id !== activeAgentIdRef.current) {
-          notifyIfUnfocused({
-            title: a.title,
-            body: "Agent has a new update.",
-            tag: `precursor-agent-${a.id}`,
-          });
-        }
-      }
-    }
-    // Out-of-band waiting signal: fire once when an agent transitions INTO
-    // needs_approval, even if the user is looking at another part of the app,
-    // so a blocked background agent never stalls unnoticed. Clicking jumps
-    // straight to it.
-    const prevStatus = agentStatusRef.current;
-    if (prevStatus && notificationsEnabledRef.current) {
-      for (const a of list) {
-        const was = prevStatus.get(a.id);
-        if (
-          a.status === "needs_approval" &&
-          was != null &&
-          was !== "needs_approval" &&
-          a.id !== activeAgentIdRef.current
-        ) {
-          const detail = a.pending_permission?.title;
-          notifyNow({
-            title: `🔔 ${a.title} needs approval`,
-            body: detail ? `Waiting on: ${detail}` : "An agent is blocked waiting for you.",
-            tag: `precursor-agent-approval-${a.id}`,
-            requireInteraction: true,
-            onClick: () => {
-              setSidebarMode("agents");
-              setActiveAgentId(a.id);
-            },
-          });
-        }
-      }
-    }
-    agentUnreadRef.current = new Map(list.map((a) => [a.id, a.unread_count ?? 0]));
-    agentStatusRef.current = new Map(list.map((a) => [a.id, a.status]));
   }
 
   // Mark the active agent read (and refresh badges) whenever it changes to a

@@ -10,7 +10,7 @@ import {
 } from "./routes";
 import { useRouteSource } from "./useRoute";
 import type { Workspace } from "./types";
-import { subscribeOpenWorkspaceFile, workspaceFileUrl } from "./workspaceLink";
+import { workspaceFileUrl, type OpenWorkspaceFileDetail } from "./workspaceLink";
 
 // Shell state the workspaces section reads or drives. The workspace's once-registered
 // `syncFromUrl` and the other sections' once-registered listeners keep the
@@ -43,6 +43,8 @@ export interface WorkspacesController {
   // first render's copy.
   closeRoute: () => void;
   syncFromRoute: () => void;
+  /** `OPEN_WORKSPACE_FILE_EVENT`, routed here by the app shell when this view is active. */
+  openFile: (detail: OpenWorkspaceFileDetail) => void;
   startNew: () => void;
 }
 
@@ -110,31 +112,29 @@ export function useWorkspacesController(
   }
 
   // A workspace-file chip on a tool call (see lib/workspaceLink.ts) jumps from
-  // the conversation straight to the file the assistant just wrote. The slug is
-  // resolved to a workspace id here because the lazy loader above only consults
-  // the URL on a cold start — by the time a chip is clicked the list is usually
-  // loaded and an active workspace already picked. pushState (not replace) so
-  // Back returns to the discussion.
-  useEffect(() => {
-    return subscribeOpenWorkspaceFile(({ slug, path, discussion }) => {
-      void (async () => {
-        const url = workspaceFileUrl(slug, path, discussion);
-        if (url === null) return;
-        const list = workspaces ?? (await loadWorkspaces());
-        // A workspace made since the list was loaded (e.g. the built-in
-        // Definitions one, created when a first summary template is saved).
-        const target =
-          list.find((w) => w.slug === slug) ??
-          (workspaces ? (await loadWorkspaces()).find((w) => w.slug === slug) : undefined);
-        if (!target) return;
-        setActiveWorkspaceId(target.id);
-        route.navigate(url);
-        setWsRoute({ open: true, slug, path, discussion });
-        setSidebarMode("workspaces");
-      })();
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route, workspaces]);
+  // the conversation straight to the file the assistant just wrote; the app
+  // shell routes `OPEN_WORKSPACE_FILE_EVENT` here when this view is active. The
+  // slug is resolved to a workspace id here because the lazy loader above only
+  // consults the URL on a cold start: by the time a chip is clicked the list
+  // is usually loaded and an active workspace already picked. pushState (not
+  // replace) so Back returns to the discussion.
+  function openFile({ slug, path, discussion }: OpenWorkspaceFileDetail): void {
+    void (async () => {
+      const url = workspaceFileUrl(slug, path, discussion);
+      if (url === null) return;
+      const list = workspaces ?? (await loadWorkspaces());
+      // A workspace made since the list was loaded (e.g. the built-in
+      // Definitions one, created when a first summary template is saved).
+      const target =
+        list.find((w) => w.slug === slug) ??
+        (workspaces ? (await loadWorkspaces()).find((w) => w.slug === slug) : undefined);
+      if (!target) return;
+      setActiveWorkspaceId(target.id);
+      route.navigate(url);
+      setWsRoute({ open: true, slug, path, discussion });
+      setSidebarMode("workspaces");
+    })();
+  }
 
   // Adopt the workspace route from the current URL: App's mount + back/forward
   // sync, and entering the section once App has navigated to `/ws`.
@@ -148,6 +148,7 @@ export function useWorkspacesController(
   }
 
   return {
+    openFile,
     workspaces,
     activeWorkspaceId,
     setActiveWorkspaceId,

@@ -7,9 +7,8 @@ import {
   readStoredCollectionId,
   writeStoredCollectionId,
 } from "./collections";
-import { eventBus, type BusEvent } from "./events";
+import { eventBus } from "./events";
 import { useStoreVersion } from "./externalStore";
-import { notifyIfUnfocused } from "./notifications";
 import { openNotes } from "./notesOpen";
 import { topicsModeUrl, topicUrl, type AppRoute } from "./routes";
 import { useRouteSource } from "./useRoute";
@@ -17,7 +16,7 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { archiveTopic } from "./sideChats";
 import { convKey, streamStore } from "./streamStore";
 import { collectionListStore, topicTreeStore } from "./topicStores";
-import { findTitle, totalUnread } from "./topicTree";
+import { totalUnread } from "./topicTree";
 import type { Collection, Topic, TopicNode } from "./types";
 import { useIssueContext, type IssueContextState } from "./useIssueContext";
 import { windowFocused } from "./windowFocus";
@@ -29,7 +28,6 @@ import { windowFocused } from "./windowFocus";
 export interface TopicsControllerDeps {
   sidebarMode: SidebarMode;
   atHome: boolean;
-  notificationsEnabledRef: RefObject<boolean>;
   isViewing: (kind: "topic" | "chat" | "agent", id: number) => boolean;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
   setAtHome: Dispatch<SetStateAction<boolean>>;
@@ -90,7 +88,6 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
   const {
     sidebarMode,
     atHome,
-    notificationsEnabledRef,
     isViewing,
     setSidebarMode,
     setAtHome,
@@ -207,8 +204,7 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTopic?.collection_id]);
 
-  // Mirror tree + notification setting into refs so the completion callbacks
-  // (registered once) read current values without re-subscribing.
+  // Mirror the tree into a ref so callbacks registered once read the current one.
   const treeRef = useRef<TopicNode[]>(tree);
   useEffect(() => {
     treeRef.current = tree;
@@ -233,35 +229,6 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
   // on screen over the entry being entered. Cleared just before the resolved
   // topic is selected, so its path can be normalised in that same commit.
   const pendingTopicRouteRef = useRef(false);
-
-  // Fire a browser notification for a completed turn, when enabled and the
-  // window isn't focused. Skips the topic the user is actively viewing.
-  function maybeNotify(topicId: number): void {
-    if (!notificationsEnabledRef.current) return;
-    if (activeTopicRef.current?.id === topicId && document.hasFocus()) return;
-    const title = findTitle(treeRef.current, topicId) ?? "Precursor";
-    notifyIfUnfocused({
-      title,
-      body: "A new reply is ready.",
-      tag: `precursor-topic-${topicId}`,
-    });
-  }
-
-  // A scheduled run parked on an approval nobody is there to give: say so,
-  // with the deadline after which it is denied.
-  function notifyParked(event: Extract<BusEvent, { type: "approval.parked" }>): void {
-    if (!notificationsEnabledRef.current) return;
-    if (activeTopicRef.current?.id === event.topic_id && document.hasFocus()) return;
-    const what = event.count === 1 ? "1 tool call is" : `${event.count} tool calls are`;
-    const until = event.expires_at
-      ? ` Denied automatically at ${new Date(event.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
-      : "";
-    notifyIfUnfocused({
-      title: `${event.title || "A scheduled run"} needs approval`,
-      body: `${what} waiting for you.${until}`,
-      tag: `precursor-approval-${event.topic_id}`,
-    });
-  }
 
   // Adopt a topic the URL resolved to. A deep link (or a permalink) can point
   // outside the collection the user last had open, so the lens follows the
@@ -408,8 +375,6 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
             }
           })();
         }
-      } else if (event.type === "approval.parked") {
-        notifyParked(event);
       } else if (event.type === "message.changed") {
         if (event.chat_id != null) return;
         if (event.topic_id != null && isViewing("topic", event.topic_id)) {
@@ -425,10 +390,6 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
         if (event.chat_id != null) return;
         if (event.topic_id != null) {
           streamStore.setRemoteStreaming(convKey("topic", event.topic_id), false);
-          // A turn finished elsewhere (another window or a scheduled task). The
-          // driving window's own echo is filtered by client id, so this only
-          // covers background completions — notify if enabled + unfocused.
-          maybeNotify(event.topic_id);
         }
       }
     });
@@ -439,7 +400,7 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
   }, []);
 
   // The topic branch of App's stream completion: keep the topic read if the
-  // user is watching it, refresh the tree, then notify.
+  // user is watching it, then refresh the tree. The app shell notifies.
   async function handleStreamComplete(id: number): Promise<void> {
     if (isViewing("topic", id) && windowFocused()) {
       try {
@@ -449,8 +410,6 @@ export function useTopicsController(deps: TopicsControllerDeps): TopicsControlle
       }
     }
     await refreshTree();
-    // Foreground turn finished — notify if the user has switched away.
-    maybeNotify(id);
   }
 
   // A side chat's back-link: leave for Topics and open its parent.

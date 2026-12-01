@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { agentListStore } from "./agentListStore";
 import { api } from "./api";
+import { notifyTopicReply } from "./appNotifications";
 import { chatListStore } from "./chatListStore";
 import { settingsStore } from "./settingsStore";
 import { playCompletionSound } from "./sound";
@@ -14,16 +15,10 @@ import { workspaceRegistry } from "./workspaceRegistry";
 export function useReadSync(): void {
   // Whenever any stream finishes, the active workspace refreshes the list so
   // unread badges and updated_at timestamps reflect the new server state, and
-  // marks the conversation read if it is the one on screen.
+  // marks the conversation read if it is the one on screen. A finished topic
+  // turn then notifies if the user has switched away.
   useEffect(() => {
-    streamStore.setOnComplete((key, ok) => {
-      if (ok && settingsStore.current()?.completion_sound_enabled) {
-        playCompletionSound();
-      }
-      const [kind, rawId] = key.split(":");
-      const id = Number(rawId);
-      void workspaceRegistry.dispatch((ws) => ws.streamComplete(kind === "chat" ? "chat" : "topic", id));
-    });
+    streamStore.setOnComplete((key, ok) => void streamCompleted(key, ok));
     return () => streamStore.setOnComplete(null);
   }, []);
 
@@ -34,24 +29,7 @@ export function useReadSync(): void {
   // window focus (switching OS windows) and visibility (switching browser tabs).
   useEffect(() => {
     function markActiveRead(): void {
-      const v = workspaceRegistry.dispatch((ws) => ws.currentlyViewed());
-      if (v == null) return;
-      void (async () => {
-        try {
-          if (v.kind === "chat") {
-            await api.chats.markRead(v.id);
-            chatListStore.refresh();
-          } else if (v.kind === "topic") {
-            await api.topics.markRead(v.id);
-            await topicTreeStore.load();
-          } else {
-            await api.agents.markRead(v.id);
-            await agentListStore.load().catch(() => undefined);
-          }
-        } catch {
-          // non-fatal
-        }
-      })();
+      void markViewedRead();
     }
     function onVisibility(): void {
       if (document.visibilityState === "visible") markActiveRead();
@@ -63,4 +41,36 @@ export function useReadSync(): void {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
+}
+
+/** A stream (`"<kind>:<id>"`) finished: hand it to the active workspace. */
+export async function streamCompleted(key: string, ok: boolean): Promise<void> {
+  if (ok && settingsStore.current()?.completion_sound_enabled) {
+    playCompletionSound();
+  }
+  const [kind, rawId] = key.split(":");
+  const id = Number(rawId);
+  const conv = kind === "chat" ? "chat" : "topic";
+  await workspaceRegistry.dispatch((ws) => ws.streamComplete(conv, id));
+  if (conv === "topic") notifyTopicReply(id);
+}
+
+/** Mark the conversation on screen in the active workspace read. */
+export async function markViewedRead(): Promise<void> {
+  const v = workspaceRegistry.dispatch((ws) => ws.currentlyViewed());
+  if (v == null) return;
+  try {
+    if (v.kind === "chat") {
+      await api.chats.markRead(v.id);
+      chatListStore.refresh();
+    } else if (v.kind === "topic") {
+      await api.topics.markRead(v.id);
+      await topicTreeStore.load();
+    } else {
+      await api.agents.markRead(v.id);
+      await agentListStore.load().catch(() => undefined);
+    }
+  } catch {
+    // non-fatal
+  }
 }

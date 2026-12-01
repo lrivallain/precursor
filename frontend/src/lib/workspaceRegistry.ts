@@ -1,6 +1,7 @@
 import { VersionedStore } from "./externalStore";
 import type { SidebarMode } from "../components/Sidebar";
 import type { AgentSession, Chat, MeetingSession, SearchResult, Topic } from "./types";
+import type { OpenWorkspaceFileDetail } from "./workspaceLink";
 
 /**
  * The workspaces on screen (one per view, several once tabs land) and which one
@@ -52,6 +53,15 @@ export interface WorkspaceHandle {
   openAgentEvent: (detail: { id: number | null; topicId?: number }) => void;
   /** `precursor:message-jump`. */
   messageJump: () => void;
+  /** `OPEN_STEP_PLAN_EVENT`. */
+  openStepPlan: (planId: number) => void;
+  /** `OPEN_WORKSPACE_FILE_EVENT`. */
+  openWorkspaceFile: (detail: OpenWorkspaceFileDetail) => void;
+  /** The selected topic and agent, whatever section is on screen (notifications skip them). */
+  selectedTopicId: () => number | null;
+  selectedAgentId: () => number | null;
+  /** An agent's approval notification was clicked. */
+  showAgent: (id: number) => void;
 }
 
 /**

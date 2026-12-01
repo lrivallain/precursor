@@ -135,9 +135,11 @@ export interface SectionPlugin {
   /** `--section-accent` in light / dark, injected as a stylesheet on register. */
   accent: { light: string; dark: string };
   /**
-   * Optional wrapper mounted around the whole app shell while the section is
-   * active. Sections whose sidebar and main panes share state put their context
-   * provider here — the two are rendered into different subtrees.
+   * Optional wrapper mounted around the workspace showing the section: its
+   * sidebar, header title, main pane and the workspace's dialogs. Sections
+   * whose sidebar and main panes share state put their context provider here,
+   * since the two are rendered into different subtrees. App-wide surfaces (the
+   * command palette, settings and archive panels) are outside it.
    */
   Provider?: ComponentType<{ host: SectionHost; children: ReactNode }>;
   /** Rendered in the sidebar body (the section's own list / picker). */
