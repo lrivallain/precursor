@@ -46,9 +46,24 @@ async def _moved(conversation_id: str, name: str) -> canvas_moves.MovedCanvas | 
         return await canvas_moves.locate(session, conversation_id, name)
 
 
-def _written_moved(moved: canvas_moves.MovedCanvas) -> dict[str, Any]:
-    result = {**moved.as_dict(), "written": True, "created": False}
-    return with_open_link(result, moved.workspace.slug, moved.path)
+async def _read_moved(moved: canvas_moves.MovedCanvas) -> dict[str, Any]:
+    # Now an ordinary workspace file: the workspace read gate applies, not the canvas one.
+    if not await _section_enabled("workspaces", strict=True):
+        return {"error": _GATED.format(section="workspaces")}
+    return {**moved.as_dict(), "content": canvas_moves.read_moved(moved)}
+
+
+def _refuse_moved(moved: canvas_moves.MovedCanvas) -> dict[str, Any]:
+    """Writes to a moved canvas go through the workspace tools: their gate,
+    their approval and their protection of definition files apply."""
+    return {
+        **moved.as_dict(),
+        "error": (
+            f"{moved.name!r} was moved to the {moved.workspace.slug!r} workspace "
+            f"({moved.path}). Change it there with write_workspace_file "
+            f"(workspace_id {moved.workspace.id}); its embed block stays the same."
+        ),
+    }
 
 
 @mcp.tool()
@@ -89,7 +104,7 @@ async def read_canvas(conversation_id: str, name: str) -> dict[str, Any]:
         moved = await _moved(conversation_id, name)
         if moved is None:
             return {"error": f"No canvas named {name!r} in this conversation."}
-        return {**moved.as_dict(), "content": canvas_moves.read_moved(moved)}
+        return await _read_moved(moved)
     except CanvasError as exc:
         return {"error": str(exc)}
 
@@ -117,12 +132,7 @@ async def write_canvas(
         created = canvases.find_canvas(conversation_id, name) is None
         moved = await _moved(conversation_id, name) if created else None
         if moved is not None:
-            if moved.kind != kind:
-                return {
-                    "error": f"{name!r} was moved to {moved.ref}; it stays a {moved.kind} canvas."
-                }
-            canvas_moves.write_moved(moved, content)
-            return _written_moved(moved)
+            return _refuse_moved(moved)
         info = canvases.write_canvas(conversation_id, name, kind, content)
     except CanvasError as exc:
         return {"error": str(exc)}
@@ -147,9 +157,7 @@ async def edit_canvas(
             moved = await _moved(conversation_id, name)
             if moved is None:
                 return {"error": f"No canvas named {name!r} in this conversation."}
-            content = canvases.apply_edits(canvas_moves.read_moved(moved), edits)
-            canvas_moves.write_moved(moved, content)
-            return _written_moved(moved)
+            return _refuse_moved(moved)
         content = canvases.apply_edits(canvases.read_canvas(info), edits)
         info = canvases.write_canvas(conversation_id, info.name, info.kind, content)
     except CanvasError as exc:

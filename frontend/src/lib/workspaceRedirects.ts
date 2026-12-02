@@ -2,16 +2,21 @@
 // workspace leaves its old place mentioned in messages, canvas fences and
 // tool-call links; the backend answers where it went (`GET /api/workspaces/resolve`).
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { call } from "./apiClient";
+import { Emitter } from "./externalStore";
 import type * as Api from "./generated/apiTypes";
 import { useRouteSource } from "./useRoute";
-import { parseWsRoute } from "./routes";
-import { openWorkspaceFile, workspaceFileUrl } from "./workspaceLink";
+import { parseWsRoute, type WsDiscussionRef } from "./routes";
+import { followedPath } from "./fileTreePaths";
+import type { WorkspaceFileNode } from "./types";
+import { openWorkspaceFile, resolveLinkedFile, workspaceFileUrl } from "./workspaceLink";
 
 export type ResolvedPath = Api.ResolvedPath;
 
 const cache = new Map<string, Promise<ResolvedPath>>();
+// Bumped when resolutions are forgotten, so mounted readers ask again.
+const forgotten = new Emitter();
 
 /** Resolve once per page and path; a failed lookup is asked again next time. */
 export function resolveWorkspacePath(slug: string, path: string): Promise<ResolvedPath> {
@@ -25,9 +30,16 @@ export function resolveWorkspacePath(slug: string, path: string): Promise<Resolv
   return found;
 }
 
-/** Forget what was resolved (after a move made in this window). */
+/** Forget what was resolved (after a move or rename made in this window). */
 export function clearResolvedPaths(): void {
   cache.clear();
+  forgotten.emit();
+}
+
+/** Forget one path, so its readers resolve it again (a canvas's Reload). */
+export function forgetResolvedPath(slug: string, path: string): void {
+  cache.delete(`${slug}\n${path}`);
+  forgotten.emit();
 }
 
 /** What a moved or missing file says where its old place is shown. */
@@ -76,18 +88,74 @@ export function useFollowMovedFile(
   }, [slug, path, known]);
 }
 
-/** Where a canvas or file reference resolves now; null while asking. */
+/**
+ * Where a canvas or file reference resolves now; null while first asking. It
+ * asks again when resolutions are forgotten, keeping the last answer meanwhile.
+ */
 export function useResolvedPath(slug: string, path: string): ResolvedPath | null {
   const [found, setFound] = useState<ResolvedPath | null>(null);
+  const epoch = useSyncExternalStore(forgotten.subscribe, forgotten.getVersion);
+  useEffect(() => setFound(null), [slug, path]);
   useEffect(() => {
     let live = true;
-    setFound(null);
+    // A failed lookup leaves the workspace unknown (`workspace_id: null`):
+    // whoever writes resolves it again rather than guessing.
     resolveWorkspacePath(slug, path)
       .then((r) => live && setFound(r))
       .catch(() => live && setFound({ status: "here", slug, path, workspace_id: null }));
     return () => {
       live = false;
     };
-  }, [slug, path]);
+  }, [slug, path, epoch]);
   return found;
+}
+
+// The Files view's side of "Move to workspace…": the open file, and the
+// unsaved changes in its editor, must not be left pointing at the old place.
+export interface MoveAwayHandlers {
+  /** Whether `path` may move now; false (with the reason shown) holds it back. */
+  beforeMoveAway: (path: string) => boolean;
+  onMovedAway: (path: string, result: Api.FileMoveResult) => void;
+}
+
+/**
+ * Moves away from a workspace view: a deep link to a file that left follows
+ * it (or says it's missing), and the open file follows a move made here.
+ */
+export function useMoveAway({
+  slug,
+  linkedPath,
+  files,
+  activePath,
+  dirty,
+  discussion,
+  refreshFiles,
+  setError,
+}: {
+  slug: string;
+  /** The file the URL names; `files` is null until the tree has loaded. */
+  linkedPath: string | null;
+  files: readonly WorkspaceFileNode[] | null;
+  activePath: string | null;
+  dirty: boolean;
+  discussion: WsDiscussionRef | null;
+  refreshFiles: () => Promise<unknown>;
+  setError: (message: string | null) => void;
+}): MoveAwayHandlers {
+  // A loaded empty tree is an answer too (its last file moved away).
+  const known = !linkedPath || files === null || resolveLinkedFile([...files], linkedPath) !== null;
+  useFollowMovedFile(slug, linkedPath, known, (message) => setError(message));
+  return {
+    beforeMoveAway: (path) => {
+      if (!dirty || followedPath(activePath, path, path) === null) return true;
+      setError(`Save or discard your changes to ${activePath} before moving it.`);
+      return false;
+    },
+    onMovedAway: (path, result) => {
+      const moved = followedPath(activePath, path, result.node.path);
+      // The open file went: open it where it is now (its workspace's view).
+      if (moved !== null) openWorkspaceFile(result.slug, moved, discussion, true);
+      else void refreshFiles();
+    },
+  };
 }

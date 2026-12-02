@@ -10,6 +10,7 @@ import {
 } from "../lib/moveToWorkspace";
 import { useBusyAction } from "../lib/useBusyAction";
 import { clearResolvedPaths } from "../lib/workspaceRedirects";
+import type { FileMoveResult } from "../lib/generated/apiTypes";
 import type { Workspace, WorkspaceFileNode } from "../lib/types";
 import type { ContextMenuItem } from "./ContextMenu";
 import { Select } from "./Select";
@@ -35,7 +36,7 @@ export function MoveToWorkspaceDialog({
   fromId: number;
   node: WorkspaceFileNode;
   onClose: () => void;
-  onMoved: () => void;
+  onMoved: (result: FileMoveResult) => void;
 }) {
   const [targets, setTargets] = useState<Workspace[]>([]);
   const [targetId, setTargetId] = useState("");
@@ -71,9 +72,9 @@ export function MoveToWorkspaceDialog({
   const submit = () =>
     target &&
     void action.run(async () => {
-      await moveToWorkspace(fromId, node.path, Number(targetId), target);
+      const result = await moveToWorkspace(fromId, node.path, Number(targetId), target);
       clearResolvedPaths();
-      onMoved();
+      onMoved(result);
       onClose();
     });
 

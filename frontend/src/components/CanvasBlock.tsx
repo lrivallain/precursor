@@ -26,7 +26,7 @@ import { MermaidBlock } from "./MermaidBlock";
 import { SvgBlock } from "./SvgBlock";
 import { CANVAS_COLOR } from "./WorkspaceIcon";
 import { useIsActiveTab } from "../lib/tabContext";
-import { movedNotice, useResolvedPath } from "../lib/workspaceRedirects";
+import { forgetResolvedPath, movedNotice, useResolvedPath } from "../lib/workspaceRedirects";
 
 const KIND_LABEL: Record<CanvasKind, string> = {
   html: "Interactive",
@@ -63,7 +63,9 @@ export function CanvasBlock({ canvas: written }: { canvas: CanvasRef }) {
     );
   }
   const canvas = { ...written, slug: found.slug, path: found.path, workspaceId: found.workspace_id };
-  return <LocatedCanvas key={`${canvas.slug}/${canvas.path}`} canvas={canvas} />;
+  // Reload also asks again where the fence's file is: it may have moved since.
+  const relocate = () => forgetResolvedPath(written.slug, written.path);
+  return <LocatedCanvas key={`${canvas.slug}/${canvas.path}`} canvas={canvas} onRelocate={relocate} />;
 }
 
 const loading = (
@@ -74,11 +76,14 @@ function CanvasFrame({ children }: { children: ReactNode }) {
   return <div className="not-prose my-3 rounded-lg border border-border bg-bg">{children}</div>;
 }
 
-function LocatedCanvas({ canvas }: { canvas: CanvasRef }) {
+function LocatedCanvas({ canvas, onRelocate }: { canvas: CanvasRef; onRelocate: () => void }) {
   const [version, setVersion] = useState(() => Date.now());
   const [expanded, setExpanded] = useState(false);
   const [showSource, setShowSource] = useState(false);
-  const reload = useCallback(() => setVersion(Date.now()), []);
+  const reload = useCallback(() => {
+    onRelocate();
+    setVersion(Date.now());
+  }, [onRelocate]);
 
   // A hidden tab stays mounted: its keys belong to the tab on screen.
   const tabActive = useIsActiveTab();
@@ -275,10 +280,10 @@ function DrawioCanvas({ canvas, xml, expanded }: { canvas: CanvasRef; xml: strin
   const latest = useRef(xml);
   const save = useCallback(() => {
     window.clearTimeout(timer.current);
-    if (latest.current !== xml) void saveCanvasSource(canvas, latest.current);
+    if (latest.current !== xml) saveCanvasSource(canvas, latest.current).catch(console.error);
     // `canvas` changes identity each render; its place is in the deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, canvas.workspaceId, xml]);
+  }, [path, canvas.slug, canvas.workspaceId, xml]);
   useEffect(() => save, [save]);
   return (
     <div style={{ height: expanded ? "100%" : DRAWIO_HEIGHT }}>

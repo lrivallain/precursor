@@ -62,9 +62,11 @@ name). See [moving files](/features/workspaces#moving-a-file-to-another-workspac
 
 - The blocks already in the conversation keep showing it, from its new place,
   and an interactive canvas keeps its saved state.
-- The assistant still finds it by name: `read_canvas`, `edit_canvas` and
-  `write_canvas` act on the moved file, and new replies show it with a block
-  that names its workspace:
+- The assistant still finds it by name. `read_canvas` reads the moved file
+  when the workspace tools are on. To change it, the assistant uses the
+  workspace write tools (`write_workspace_file`), with their own switch and
+  approval, since it is an ordinary workspace file now. New replies show it
+  with a block that names its workspace:
 
   ````markdown
   ```canvas

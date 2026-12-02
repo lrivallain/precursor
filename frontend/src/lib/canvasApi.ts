@@ -1,16 +1,6 @@
 import { call, httpError } from "./apiClient";
 import { canvasRawUrl, type CanvasRef } from "./canvas";
-
-// The canvas workspace's id never changes once made; ask once per page.
-let workspaceId: Promise<number> | null = null;
-
-export function canvasWorkspaceId(): Promise<number> {
-  workspaceId ??= call("GET /api/canvas/workspace").then((ws) => ws.id);
-  workspaceId.catch(() => {
-    workspaceId = null;
-  });
-  return workspaceId;
-}
+import { movedNotice, resolveWorkspacePath } from "./workspaceRedirects";
 
 /** A canvas's source text, fresh from disk (`version` busts the HTTP cache). */
 export async function fetchCanvasSource(
@@ -22,15 +12,25 @@ export async function fetchCanvasSource(
   return res.text();
 }
 
-/** Save a canvas's source where it was found (its workspace, once moved). */
+/**
+ * Save a canvas's source where it was found. When its workspace isn't known
+ * (the lookup failed), ask where the path is now rather than guess.
+ */
 export async function saveCanvasSource(
-  ref: Pick<CanvasRef, "path" | "workspaceId">,
+  ref: Pick<CanvasRef, "slug" | "path" | "workspaceId">,
   content: string,
 ): Promise<void> {
-  const id = ref.workspaceId ?? (await canvasWorkspaceId());
+  let { workspaceId: id, path } = ref;
+  if (id == null) {
+    const found = await resolveWorkspacePath(ref.slug, ref.path);
+    if (found.status === "missing" || found.workspace_id == null) {
+      throw new Error(`Can't save ${ref.path}: ${movedNotice(found)}`);
+    }
+    [id, path] = [found.workspace_id, found.path];
+  }
   await call("PUT /api/workspaces/{workspace_id}/file", {
     path: { workspace_id: id },
-    query: { path: ref.path },
+    query: { path },
     body: { content },
   });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ancestorDirs, droppedPath, renamedPath, revealPath } from "./fileTreePaths";
+import { ancestorDirs, droppedPath, followedPath, renamedPath, revealPath } from "./fileTreePaths";
 
 describe("ancestorDirs", () => {
   it("lists the containing folders, outermost first", () => {
@@ -30,5 +30,14 @@ describe("renamedPath / droppedPath", () => {
     expect(renamedPath("a/b.md", "  ")).toBeNull();
     expect(droppedPath("a/b.md", "")).toBe("b.md");
     expect(droppedPath("b.md", "x/y")).toBe("x/y/b.md");
+  });
+});
+
+describe("followedPath", () => {
+  it("follows the file or a file inside the moved folder", () => {
+    expect(followedPath("a/b.md", "a/b.md", "c.md")).toBe("c.md");
+    expect(followedPath("a/b/c.md", "a/b", "x")).toBe("x/c.md");
+    expect(followedPath("a/bc.md", "a/b", "x")).toBeNull();
+    expect(followedPath(null, "a", "x")).toBeNull();
   });
 });

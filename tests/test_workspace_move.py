@@ -148,3 +148,40 @@ def test_a_real_file_at_the_old_place_wins(client: TestClient) -> None:
     (a_root / "a.md").write_text("second", encoding="utf-8")
     assert _resolve(client, a["slug"], "a.md")["status"] == "here"
     assert client.get(f"/raw/{a['slug']}/a.md").text == "second"
+
+
+def test_noncanonical_spellings_record_the_right_places(client: TestClient) -> None:
+    a, _ = local_workspace(client, **{"f__x.md": "x"})
+    b, b_root = local_workspace(client)
+    assert _move(client, a, "./f", b, "./g").status_code == 200
+    assert (b_root / "g/x.md").is_file()
+    assert _resolve(client, a["slug"], "f/x.md")["path"] == "g/x.md"
+
+
+def test_renaming_a_canvas_takes_its_state_along(client: TestClient) -> None:
+    a, root = local_workspace(
+        client, **{"sim.canvas.html": "<p/>", ".state__sim.json": "{}", ".state__busy.json": "{}"}
+    )
+    renamed = client.post(
+        f"/api/workspaces/{a['id']}/rename",
+        json={"path": "sim.canvas.html", "new_path": "kept.canvas.html"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert (root / ".state/kept.json").is_file() and not (root / ".state/sim.json").exists()
+    clash = client.post(
+        f"/api/workspaces/{a['id']}/rename",
+        json={"path": "kept.canvas.html", "new_path": "busy.canvas.html"},
+    )
+    assert clash.status_code == 409 and (root / "kept.canvas.html").is_file()
+
+
+def test_deleting_a_workspace_drops_its_redirects(client: TestClient) -> None:
+    a, _ = local_workspace(client, **{"a.md": "a"})
+    b, _ = local_workspace(client)
+    _move(client, a, "a.md", b, "a.md")
+    assert client.delete(f"/api/workspaces/{b['id']}").status_code == 204
+    assert _resolve(client, a["slug"], "a.md") == {
+        **_resolve(client, a["slug"], "a.md"),
+        "status": "missing",
+        "path": "a.md",
+    }

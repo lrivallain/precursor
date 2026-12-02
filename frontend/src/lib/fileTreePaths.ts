@@ -30,3 +30,10 @@ export function droppedPath(src: string, targetDir: string): string {
   const name = src.slice(src.lastIndexOf("/") + 1);
   return targetDir ? `${targetDir}/${name}` : name;
 }
+
+/** Where `active` is once `from` moved to `to`: null when the move didn't take it. */
+export function followedPath(active: string | null, from: string, to: string): string | null {
+  if (active === null) return null;
+  if (active === from) return to;
+  return active.startsWith(`${from}/`) ? to + active.slice(from.length) : null;
+}

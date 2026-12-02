@@ -48,17 +48,16 @@ async def move(
     src_path, dst_path = redirects.normalize(src_path), redirects.normalize(dst_path)
     src_root, dst_root = browse_root(src_ws), browse_root(dst_ws)
     files, is_dir = _check_paths(src_root, src_path, dst_ws, dst_root, dst_path)
+    # ``files`` are spelled canonically: so are the paths the pairs are cut from.
+    src_path = redirects.canonical(src_root, src_path)
+    dst_path = redirects.canonical(dst_root, dst_path)
     await _refuse_conflicts(dst_ws)
     await _refuse_running(session, src_ws, src_path, files)
-    pairs = [(f, dst_path + f[len(src_path) :]) for f in files]
+    pairs = redirects.moved_pairs(files, src_path, dst_path)
     state = None if is_dir else _state_pair(src_root, src_path, dst_root, dst_path)
     _disk_move(src_root, src_path, dst_root, dst_path)
     if state is not None:
-        try:
-            _disk_move(src_root, state[0], dst_root, state[1])
-        except MoveError:
-            fs.move_across(dst_root, dst_path, src_root, src_path)
-            raise
+        _move_state(src_root, src_path, dst_root, dst_path, state)
         pairs.append(state)
     try:
         await redirects.apply_moves(session, src_ws.id, dst_ws.id, pairs)
@@ -160,6 +159,35 @@ def _state_pair(
     except fs.UnsafePathError:
         return None
     return src_state, dst_state
+
+
+def _move_state(
+    src_root: Path, src_path: str, dst_root: Path, dst_path: str, state: tuple[str, str]
+) -> None:
+    """Move a canvas's state after the canvas; put the canvas back if that fails."""
+    try:
+        _disk_move(src_root, state[0], dst_root, state[1])
+    except (MoveError, OSError):
+        fs.move_across(dst_root, dst_path, src_root, src_path)
+        raise
+
+
+def rename_in_place(root: Path, src: str, dst: str) -> tuple[list[tuple[str, str]], bool]:
+    """Rename within one workspace; a single canvas's saved state follows it.
+
+    Returns the ``(old, new)`` file pairs and whether it's a folder. Raises
+    ``MoveError``, or the ``workspace_fs.rename`` errors.
+    """
+    files = fs.files_under(root, src)
+    src, dst = redirects.canonical(root, src), redirects.canonical(root, dst)
+    is_dir = fs.safe_join(root, src).is_dir()
+    state = None if is_dir else _state_pair(root, src, root, dst)
+    fs.rename(root, src, dst)
+    pairs = redirects.moved_pairs(files, src, dst)
+    if state is not None:
+        _move_state(root, src, root, dst, state)
+        pairs.append(state)
+    return pairs, is_dir
 
 
 def _disk_move(src_root: Path, src_path: str, dst_root: Path, dst_path: str) -> None:

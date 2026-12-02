@@ -12,6 +12,7 @@ Free of the git stack: the canvas MCP tools use it too.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from sqlalchemy import and_, delete, or_, select, update
@@ -25,8 +26,18 @@ ResolveStatus = Literal["here", "moved", "missing"]
 
 
 def normalize(path: str) -> str:
-    """``/a//b/`` → ``a/b``: the form redirects are stored and matched in."""
-    return "/".join(seg for seg in (path or "").strip().split("/") if seg)
+    """``/a//./b/`` → ``a/b``: the form redirects are stored and matched in."""
+    return "/".join(seg for seg in (path or "").strip().split("/") if seg and seg != ".")
+
+
+def canonical(root: Path, path: str) -> str:
+    """``path`` as ``files_under`` spells it (resolved, relative to ``root``)."""
+    return fs.safe_join(root, path).relative_to(root.resolve()).as_posix()
+
+
+def moved_pairs(files: list[str], src: str, dst: str) -> list[tuple[str, str]]:
+    """Where each of ``files`` (all under the canonical ``src``) lands under ``dst``."""
+    return [(f, dst + f[len(src) :]) for f in files]
 
 
 @dataclass(slots=True)
@@ -184,3 +195,18 @@ async def redirects_from_folder(
         .order_by(WorkspaceRedirect.id.desc())
     )
     return list(rows.scalars())
+
+
+async def forget_workspace(session: AsyncSession, workspace_id: int) -> None:
+    """A workspace is going: drop the redirects into and out of it. Doesn't commit.
+
+    SQLite doesn't enforce the foreign keys' cascades, and may reuse the id.
+    """
+    await session.execute(
+        delete(WorkspaceRedirect).where(
+            or_(
+                WorkspaceRedirect.src_workspace_id == workspace_id,
+                WorkspaceRedirect.dst_workspace_id == workspace_id,
+            )
+        )
+    )

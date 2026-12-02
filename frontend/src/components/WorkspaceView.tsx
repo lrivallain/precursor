@@ -59,8 +59,8 @@ import {
 import type { CodeEditorHandle, EditorMarker } from "./CodeEditor";
 import { lineChanges } from "../lib/diffGutter";
 import { resolveLinkedFile } from "../lib/workspaceLink";
-import { useFollowMovedFile } from "../lib/workspaceRedirects";
-import { droppedPath, renamedPath } from "../lib/fileTreePaths";
+import { clearResolvedPaths, useMoveAway } from "../lib/workspaceRedirects";
+import { droppedPath, followedPath, renamedPath } from "../lib/fileTreePaths";
 import type { LineChange } from "../lib/diffGutter";
 import { PlainTextEditor } from "./PlainTextEditor";
 import type {
@@ -107,6 +107,7 @@ function PaneTab({
 const LEFT_TAB_KEY = "precursor:workspace:leftTab";
 type LeftTab = "files" | "changes" | "history";
 const LEFT_TABS: LeftTab[] = ["files", "changes", "history"];
+const NO_FILES: WorkspaceFileNode[] = [];
 
 // --------------------------------------------------------------------------
 // Workspace: file tree + editor + chat for one workspace
@@ -130,7 +131,8 @@ export function WorkspaceView({
 }) {
   const confirmAction = useConfirm();
   const area = workspace;
-  const [files, setFiles] = useState<WorkspaceFileNode[]>([]);
+  const [loadedFiles, setFiles] = useState<WorkspaceFileNode[] | null>(null);
+  const files = loadedFiles ?? NO_FILES;
   const [activePath, setActivePath] = useState<string | null>(null);
   // The picker shows before a discussion is chosen, so the panel can be open
   // while the URL names nothing yet.
@@ -349,8 +351,8 @@ export function WorkspaceView({
     if (target && target !== activePath) void openFile(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files, initialPath]);
-  const linked = !initialPath || files.length === 0 || resolveLinkedFile(files, initialPath) !== null;
-  useFollowMovedFile(area.slug, initialPath, linked, setError);
+  const view = { activePath, dirty, discussion, refreshFiles, setError };
+  const moveAway = useMoveAway({ slug: area.slug, linkedPath: initialPath, files: loadedFiles, ...view });
 
   async function openFile(path: string, refresh = false): Promise<void> {
     if (refresh ? loadingFile || saving : path === activePath && !diff) return;
@@ -429,13 +431,11 @@ export function WorkspaceView({
       await api.workspaces.renameEntry(area.id, oldPath, newPath);
       await refreshFiles();
       await refreshStatus();
+      clearResolvedPaths();
       // Keep the editor pointed at the moved/renamed file (or a file inside a
       // moved/renamed folder), preserving any unsaved buffer.
-      if (activePath === oldPath) {
-        setActivePath(newPath);
-        onPathChange(newPath);
-      } else if (activePath && activePath.startsWith(`${oldPath}/`)) {
-        const moved = newPath + activePath.slice(oldPath.length);
+      const moved = followedPath(activePath, oldPath, newPath);
+      if (moved !== null) {
         setActivePath(moved);
         onPathChange(moved);
       }
@@ -979,7 +979,7 @@ export function WorkspaceView({
               onDeleteFolder={(path) => void deleteFolder(path)}
               onCanvasFolderNamed={area.hosts_canvases ? refreshFiles : undefined}
               workspaceId={area.id}
-              onMovedAway={() => void refreshFiles()}
+              moveAway={moveAway}
             />
           </div>
           )}

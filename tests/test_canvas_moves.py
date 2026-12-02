@@ -78,23 +78,24 @@ async def test_a_moved_canvas_keeps_its_state_fence_and_tools() -> None:
             == 400
         )
 
+    # Now a workspace file: reading it takes the workspace read gate.
+    gated = await ps.read_canvas(conversation_id=conv, name="sim")
+    assert "workspaces" in gated["error"]
+    await set_app_setting("mcp_expose", {"canvas": True, "workspaces": True})
     read = await ps.read_canvas(conversation_id=conv, name="sim")
     assert read["content"] == "<p>one</p>" and read["moved"] is True
     assert read["embed"] == f"```canvas\nws:{ws['slug']}/kept/sim.canvas.html\n```"
+    # Writes go through the workspace tools (their gate, approval, definitions guard).
     edited = await ps.edit_canvas(
         conversation_id=conv, name="sim", edits=[{"find": "one", "replace": "two"}]
     )
-    assert edited["workspace_slug"] == ws["slug"] and edited["path"] == "kept/sim.canvas.html"
-    assert (root / "kept/sim.canvas.html").read_text(encoding="utf-8") == "<p>two</p>"
+    assert "write_workspace_file" in edited["error"] and edited["path"] == "kept/sim.canvas.html"
     rewritten = await ps.write_canvas(
         conversation_id=conv, name="sim", kind="html", content="<p>3</p>"
     )
-    assert rewritten["path"] == "kept/sim.canvas.html"
+    assert "write_workspace_file" in rewritten["error"]
+    assert (root / "kept/sim.canvas.html").read_text(encoding="utf-8") == "<p>one</p>"
     assert not (canvases.canvas_root() / conv / "sim.canvas.html").exists()
-    other_kind = await ps.write_canvas(
-        conversation_id=conv, name="sim", kind="svg", content="<svg/>"
-    )
-    assert "moved" in other_kind["error"]
     listing = await ps.list_canvases(conversation_id=conv)
     assert [c["path"] for c in listing["canvases"]] == ["kept/sim.canvas.html"]
 

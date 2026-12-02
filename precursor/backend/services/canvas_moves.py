@@ -20,7 +20,7 @@ from precursor.backend.models import CanvasFolderName, Workspace
 from precursor.backend.services import canvases
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_redirects as redirects
-from precursor.backend.services.canvases import SUFFIXES, CanvasError, CanvasKind
+from precursor.backend.services.canvases import SUFFIXES, CanvasKind
 from precursor.backend.services.workspaces import browse_root
 
 
@@ -81,12 +81,6 @@ async def locate(session: AsyncSession, conversation_id: str, name: str) -> Move
 
 def read_moved(moved: MovedCanvas) -> str:
     return fs.read_text(browse_root(moved.workspace), moved.path)
-
-
-def write_moved(moved: MovedCanvas, content: str) -> None:
-    if len(content.encode("utf-8")) > canvases.MAX_CANVAS_BYTES:
-        raise CanvasError(f"A canvas is limited to {canvases.MAX_CANVAS_BYTES // 1_000_000} MB.")
-    fs.write_text(browse_root(moved.workspace), moved.path, content)
 
 
 async def state_location(session: AsyncSession, slug: str, path: str) -> tuple[Path, str] | None:

@@ -311,8 +311,8 @@ def canvas_prompt(conversation_id: str, moved: Sequence[tuple[str, str, str]] = 
     room = max(0, MAX_PROMPT_CANVASES - len(canvases))
     if moved and room:
         lines.append(
-            "Canvases moved out of this conversation to another workspace (the canvas tools "
-            "still take the name; embed them with the fence body shown):"
+            "Canvases moved out of this conversation to another workspace (read_canvas takes "
+            "the name, write_workspace_file changes them; embed them with the fence body shown):"
         )
         for name, kind, ref in moved[:room]:
             lines.append(f"- {name} ({kind}, embed path: {ref})")

@@ -26,9 +26,11 @@ architecture, a sequence of steps, a comparison.
   ```
 
   Never paste the canvas source into the reply as well: the block shows it.
-- The user may move a canvas to another workspace to keep it. It still answers
-  to its name in the canvas tools; its `embed` block then reads
+- The user may move a canvas to another workspace to keep it. `read_canvas`
+  and `list_canvases` still find it by name; its `embed` block then reads
   `ws:<workspace slug>/<path>`. Paste the block the tool returns, as above.
+  `edit_canvas` and `write_canvas` don't change a moved canvas: use
+  `write_workspace_file` on the workspace and path they report.
 
 Give canvases short, descriptive names (`tcp-slow-start`, `auth-flow`). Several
 canvases per conversation are fine; reusing a name replaces that canvas.

@@ -24,7 +24,9 @@ import {
   sortByTitle,
 } from "../lib/canvasFolders";
 import { revealPath } from "../lib/fileTreePaths";
+import type { FileMoveResult } from "../lib/generated/apiTypes";
 import type { WorkspaceFileNode } from "../lib/types";
+import type { MoveAwayHandlers } from "../lib/workspaceRedirects";
 
 // --------------------------------------------------------------------------
 // File tree (collapsible)
@@ -116,7 +118,7 @@ function RowContextMenu({
 }: {
   menu: RowMenu | null;
   onClose: () => void;
-  onMove: (node: WorkspaceFileNode) => void;
+  onMove: (node: WorkspaceFileNode) => unknown;
 }) {
   if (!menu) return null;
   const items = [moveToWorkspaceItem(() => onMove(menu.node))];
@@ -127,17 +129,16 @@ function MoveDialog({
   node,
   workspaceId,
   onClose,
-  onMoved,
+  moveAway,
 }: {
   node: WorkspaceFileNode | null;
   workspaceId: number | undefined;
   onClose: () => void;
-  onMoved?: () => void;
+  moveAway?: MoveAwayHandlers;
 }) {
   if (!node || workspaceId === undefined) return null;
-  return (
-    <MoveToWorkspaceDialog fromId={workspaceId} node={node} onClose={onClose} onMoved={() => onMoved?.()} />
-  );
+  const onMoved = (result: FileMoveResult) => moveAway?.onMovedAway(node.path, result);
+  return <MoveToWorkspaceDialog fromId={workspaceId} node={node} onClose={onClose} onMoved={onMoved} />;
 }
 
 export function FileTreeActions({
@@ -194,7 +195,7 @@ export function FileTree({
   onDeleteFolder,
   onCanvasFolderNamed,
   workspaceId,
-  onMovedAway,
+  moveAway,
 }: {
   files: WorkspaceFileNode[];
   activePath: string | null;
@@ -210,9 +211,9 @@ export function FileTree({
   // Set in the canvas workspace: its folders are named in the database, not
   // renamed on disk, and the tree can be searched. Reloads the tree.
   onCanvasFolderNamed?: () => Promise<unknown>;
-  // Set to offer "Move to workspace…" on each row; called after a move.
+  // Set to offer "Move to workspace…" on each row.
   workspaceId?: number;
-  onMovedAway?: () => void;
+  moveAway?: MoveAwayHandlers;
 }) {
   const [moving, setMoving] = useState<WorkspaceFileNode | null>(null);
   const [menu, setMenu] = useState<RowMenu | null>(null);
@@ -504,8 +505,12 @@ export function FileTree({
       {searching && tree.length === 0 && (
         <p className="px-3 py-2 text-xs text-muted">No canvas matches “{query.trim()}”.</p>
       )}
-      <RowContextMenu menu={menu} onClose={() => setMenu(null)} onMove={setMoving} />
-      <MoveDialog node={moving} workspaceId={workspaceId} onClose={() => setMoving(null)} onMoved={onMovedAway} />
+      <RowContextMenu
+        menu={menu}
+        onClose={() => setMenu(null)}
+        onMove={(node) => moveAway?.beforeMoveAway(node.path) !== false && setMoving(node)}
+      />
+      <MoveDialog node={moving} workspaceId={workspaceId} onClose={() => setMoving(null)} moveAway={moveAway} />
     </div>
   );
 }
