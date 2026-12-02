@@ -9,6 +9,7 @@ a file renamed or deleted outside the app reads as missing, nothing follows it.
 from __future__ import annotations
 
 import logging
+import posixpath
 from datetime import datetime
 from typing import Any, Literal
 
@@ -43,8 +44,9 @@ OPEN_FILE_MAX_CHARS = 60_000
 
 
 def normalize_path(path: str) -> str:
-    """``a//b/`` → ``a/b``: the form artifacts are stored and matched in."""
-    return "/".join(seg for seg in (path or "").strip().split("/") if seg)
+    """``./a//b/`` → ``a/b``: the form moves match artifacts in (``workspace_redirects``)."""
+    cleaned = posixpath.normpath((path or "").strip() or ".").lstrip("/")
+    return "" if cleaned == "." else cleaned
 
 
 def _container_column(kind: ContainerKind):  # type: ignore[no-untyped-def]

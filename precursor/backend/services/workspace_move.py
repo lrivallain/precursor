@@ -87,6 +87,7 @@ def _check_paths(
         raise MoveError(400, str(exc)) from exc
     if not src.exists():
         raise MoveError(404, "File not found")
+    _refuse_link(src_root, src_path)
     if dst.exists():
         raise MoveError(409, "A file or folder already exists at the destination")
     if _touches_definitions(src) or _touches_definitions(dst):
@@ -95,6 +96,13 @@ def _check_paths(
     if len(files) > MAX_MOVE_FILES:
         raise MoveError(400, f"A move is limited to {MAX_MOVE_FILES} files.")
     return files, src.is_dir()
+
+
+def _refuse_link(root: Path, path: str) -> None:
+    """A symlink stands for its target: moving it would move the target and leave
+    the link dangling, so it isn't moved at all."""
+    if (root / redirects.normalize(path)).is_symlink():
+        raise MoveError(400, "A link can't be moved; move the file it points to.")
 
 
 def _touches_definitions(path: Path) -> bool:
@@ -178,6 +186,7 @@ def rename_in_place(root: Path, src: str, dst: str) -> tuple[list[tuple[str, str
     Returns the ``(old, new)`` file pairs and whether it's a folder. Raises
     ``MoveError``, or the ``workspace_fs.rename`` errors.
     """
+    _refuse_link(root, src)
     files = fs.files_under(root, src)
     src, dst = redirects.canonical(root, src), redirects.canonical(root, dst)
     is_dir = fs.safe_join(root, src).is_dir()

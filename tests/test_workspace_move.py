@@ -202,3 +202,23 @@ def test_deleting_a_workspace_drops_its_redirects(client: TestClient) -> None:
         "status": "missing",
         "path": "a.md",
     }
+
+
+def test_a_link_isnt_moved_and_attachments_match_however_spelled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, a_root = local_workspace(client, **{"real.md": "r"})
+    b, _ = local_workspace(client)
+    (a_root / "link.md").symlink_to(a_root / "real.md")
+    assert _move(client, a, "link.md", b, "link.md").status_code == 400
+    assert (a_root / "real.md").is_file() and (a_root / "link.md").is_symlink()
+    chat_id = client.post("/api/chats", json={"title": "Dot"}).json()["id"]
+    url = f"/api/chats/{chat_id}/artifacts"
+    client.post(url, json={"workspace_id": a["id"], "path": "./real.md"})
+    monkeypatch.setattr(workspace_move, "running_turns", lambda: [("chat", chat_id)])
+    assert _move(client, a, "real.md", b, "real.md").status_code == 409
+    monkeypatch.setattr(workspace_move, "running_turns", lambda: [])
+    assert _move(client, a, "real.md", b, "real.md").status_code == 200
+    assert [(x["workspace_slug"], x["path"]) for x in client.get(url).json()] == [
+        (b["slug"], "real.md")
+    ]

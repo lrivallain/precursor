@@ -11,6 +11,7 @@ Free of the git stack: the canvas MCP tools use it too.
 
 from __future__ import annotations
 
+import posixpath
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -26,8 +27,13 @@ ResolveStatus = Literal["here", "moved", "missing"]
 
 
 def normalize(path: str) -> str:
-    """``/a//./b/`` → ``a/b``: the form redirects are stored and matched in."""
-    return "/".join(seg for seg in (path or "").strip().split("/") if seg and seg != ".")
+    """``/a//./b/`` → ``a/b``: the form redirects and artifacts are stored and matched in.
+
+    Lexical only (``a/../b`` → ``b``); a path that escapes (``../x``) keeps its
+    ``..`` for ``safe_join`` to refuse.
+    """
+    cleaned = posixpath.normpath((path or "").strip() or ".").lstrip("/")
+    return "" if cleaned in (".", "") else cleaned
 
 
 def canonical(root: Path, path: str) -> str:
