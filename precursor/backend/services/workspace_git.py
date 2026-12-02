@@ -600,13 +600,15 @@ async def merge(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
     fetched, detail = await fetch(path, branch, token)
     if not fetched:
         raise GitError(f"Fetch failed: {detail}")
-    theirs = "/".join(await upstream(path, branch))
+    remote, theirs = await upstream(path, branch)
+    # The full ref: a local branch named ``origin/main`` must not shadow it.
+    ref = _tracking_ref(theirs, remote)
     code, out, err = await _run_git(
-        [*_MERGE_CONFIG, "merge", "--no-ff", "--no-edit", "--no-autostash", theirs], cwd=path
+        [*_MERGE_CONFIG, "merge", "--no-ff", "--no-edit", "--no-autostash", ref], cwd=path
     )
     detail = (out + err).strip()
     if code == 0:
-        return True, detail or f"Merged {theirs}."
+        return True, detail or f"Merged {remote}/{theirs}."
     if (await status(path)).merging:
         conflicted = [f.path for f in (await status(path)).files if f.conflicted]
         return False, f"{len(conflicted)} file(s) conflict: {_names(conflicted)}."

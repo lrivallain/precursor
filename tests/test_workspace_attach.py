@@ -296,3 +296,33 @@ def test_the_github_token_only_goes_to_github() -> None:
     args = git._auth_args("secret")
     assert args[0] == "-c" and args[1].startswith("http.https://github.com/.extraheader=")
     assert git._auth_args(None) == []
+
+
+@needs_git
+async def test_a_branch_named_like_the_upstream_does_not_shadow_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    isolate_git(monkeypatch, tmp_path / "gitconfig")
+    remote = _remote(tmp_path)
+    repo = _tracking_main(remote, tmp_path)
+    run(repo, "branch", "origin/main", "HEAD")  # a stale local branch, same short name
+    _push_theirs(remote, tmp_path)
+    write_text(repo / "a.md", "a\n")
+    await git.commit_all(repo, "Ours")
+    clean, _ = await git.merge(repo, "work", None)
+    assert clean and (repo / "b.md").is_file()
+
+
+def test_evidence_in_a_nested_attached_folder_is_judged_from_the_deepest_root(
+    tmp_path: Path,
+) -> None:
+    from precursor.backend.services import step_evidence
+
+    outer = tmp_path / "outer"
+    inner = outer / ".cache" / "inner"
+    inner.mkdir(parents=True)
+    page = inner / "brief.md"
+    page.write_text("# Brief\n", encoding="utf-8")
+    roots = {"outer": outer, "inner": inner}
+    ev = step_evidence.inspect_file(str(page), produced=True, asked=None, roots=roots)
+    assert ev.files == [str(page.resolve())]

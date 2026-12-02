@@ -169,10 +169,11 @@ def _local_path(raw: str, roots: Roots | None = None) -> Path:
 def _visible(path: Path, roots: Roots | None = None) -> bool:
     # The app's own workspaces live under a data dir that may itself be hidden,
     # and an attached folder may sit in a hidden one: only the part inside counts.
-    for root in (Path(get_settings().workspaces_dir), *(roots or {}).values()):
-        if path.is_relative_to(root.resolve()):
-            path = Path("/", *path.relative_to(root.resolve()).parts)
-            break
+    # The deepest root holding it: attached folders may nest.
+    candidates = (Path(get_settings().workspaces_dir), *(roots or {}).values())
+    holding = [r.resolve() for r in candidates if path.is_relative_to(r.resolve())]
+    if holding:
+        path = Path("/", *path.relative_to(max(holding, key=lambda r: len(r.parts))).parts)
     return not any(part.startswith(".") for part in path.parts[1:])
 
 
