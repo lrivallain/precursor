@@ -9,12 +9,12 @@ import {
   FolderOpen,
   FolderPlus,
   RefreshCw,
-  Trash2,
 } from "lucide-react";
-import { CanvasFolderActions, CanvasSearch } from "./CanvasFolderActions";
+import { CanvasSearch } from "./CanvasSearch";
 import { InlineTitle } from "./InlineTitle";
-import { ContextMenu } from "./ContextMenu";
-import { MoveToWorkspaceDialog, moveToWorkspaceItem } from "./MoveToWorkspaceDialog";
+import { RowContextMenu, RowMenuButton, rowMenuProps, useRowMenu } from "./FileTreeMenu";
+import type { RowMenuSource } from "./FileTreeMenu";
+import { MoveToWorkspaceDialog } from "./MoveToWorkspaceDialog";
 import { setCanvasFolderName } from "../lib/canvasApi";
 import {
   filterByQuery,
@@ -103,28 +103,6 @@ function CreateRow({
 
 const headerButton = "p-1 rounded hover:bg-surface text-muted hover:text-text";
 
-// A row's right-click menu. It holds "Move to workspace…" (#557); #559 adds the
-// row's other actions to `items`.
-interface RowMenu {
-  node: WorkspaceFileNode;
-  x: number;
-  y: number;
-}
-
-function RowContextMenu({
-  menu,
-  onClose,
-  onMove,
-}: {
-  menu: RowMenu | null;
-  onClose: () => void;
-  onMove: (node: WorkspaceFileNode) => unknown;
-}) {
-  if (!menu) return null;
-  const items = [moveToWorkspaceItem(() => onMove(menu.node))];
-  return <ContextMenu x={menu.x} y={menu.y} label={nodeTitle(menu.node)} items={items} onClose={onClose} />;
-}
-
 function MoveDialog({
   node,
   workspaceId,
@@ -192,9 +170,11 @@ export function FileTree({
   onCancelCreate,
   onRename,
   onMove,
+  onDeleteFile,
   onDeleteFolder,
-  onCanvasFolderNamed,
-  workspaceId,
+  onCopyPath,
+  onReload,
+  workspace,
   moveAway,
 }: {
   files: WorkspaceFileNode[];
@@ -207,35 +187,31 @@ export function FileTree({
   onCancelCreate: () => void;
   onRename: (path: string, newName: string) => Promise<void>;
   onMove: (src: string, targetDir: string) => Promise<void>;
-  onDeleteFolder?: (path: string) => void;
-  // Set in the canvas workspace: its folders are named in the database, not
-  // renamed on disk, and the tree can be searched. Reloads the tree.
-  onCanvasFolderNamed?: () => Promise<unknown>;
-  // Set to offer "Move to workspace…" on each row.
-  workspaceId?: number;
+  onDeleteFile: RowMenuSource["onDeleteFile"];
+  onDeleteFolder: RowMenuSource["onDeleteFolder"];
+  onCopyPath?: RowMenuSource["onCopyPath"];
+  // Reloads the tree (after a canvas folder is named).
+  onReload?: () => Promise<unknown>;
+  // The workspace shown: its canvas folders are named in the database, not
+  // renamed on disk, and searched; rows offer "Move to workspace…".
+  workspace?: RowMenuSource["workspace"];
   moveAway?: MoveAwayHandlers;
 }) {
-  const [moving, setMoving] = useState<WorkspaceFileNode | null>(null);
-  const [menu, setMenu] = useState<RowMenu | null>(null);
-  // Rows open their menu only where it has something to offer.
-  const rowMenu = (node: WorkspaceFileNode) =>
-    workspaceId === undefined
-      ? undefined
-      : (e: React.MouseEvent) => {
-          e.preventDefault();
-          setMenu({ node, x: e.clientX, y: e.clientY });
-        };
-  const canvas = onCanvasFolderNamed !== undefined;
+  const nameFolder = async (path: string, name: string | null): Promise<void> => {
+    await setCanvasFolderName(path, name);
+    await onReload?.();
+  };
+  const rows = useRowMenu({
+    workspace, moveAway, onOpen, onStartCreate, onDeleteFile, onDeleteFolder, onCopyPath, nameFolder,
+  });
+  const { openMenu, editRequest } = rows;
+  const canvas = rows.scope.canvas;
   const [query, setQuery] = useState("");
   const searching = canvas && query.trim() !== "";
   const tree = useMemo(
     () => buildTree(searching ? filterByQuery(files, query) : files, canvas),
     [files, query, searching, canvas],
   );
-  const nameFolder = async (path: string, name: string | null): Promise<void> => {
-    await setCanvasFolderName(path, name);
-    await onCanvasFolderNamed?.();
-  };
   const isFolderCollapsed = (path: string) => !searching && collapsed.has(path);
   const renameFolder = (node: WorkspaceFileNode, name: string) =>
     canvas && isCanvasFolder(node) ? nameFolder(node.path, name) : onRename(node.path, name);
@@ -374,18 +350,17 @@ export function FileTree({
       const indent = { paddingLeft: `${depth * 12 + 8}px` };
       if (node.type === "dir") {
         const isCollapsed = isFolderCollapsed(node.path);
-        const named = canvas && isCanvasFolder(node);
         const isDropHere = dropTarget === node.path;
         return (
           <div key={node.path}>
             <div
-              className={`group flex items-center gap-1 pr-1 text-sm text-muted cursor-pointer ${
+              className={`group flex items-center gap-1 pr-1 text-sm text-muted cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent ${
                 isDropHere ? "bg-accent/15 ring-1 ring-inset ring-accent/50" : "hover:bg-surface"
               }`}
               style={indent}
               data-tooltip={folderHint(node)}
               onClick={() => toggle(node.path)}
-              onContextMenu={rowMenu(node)}
+              {...rowMenuProps(node, openMenu, () => toggle(node.path))}
               {...dragProps(node.path)}
               {...dropProps(node.path)}
             >
@@ -402,48 +377,10 @@ export function FileTree({
               <InlineTitle
                 title={nodeTitle(node)}
                 onRename={(name) => renameFolder(node, name)}
+                editRequest={editRequest(node.path)}
                 className="flex-1 truncate py-1"
               />
-              <div className="hover-reveal flex items-center gap-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                {named && (
-                  <CanvasFolderActions node={node} onResetName={() => void nameFolder(node.path, null)} />
-                )}
-                <button
-                  className="p-0.5 rounded hover:bg-bg text-muted hover:text-text"
-                  aria-label={`New file in ${node.name}`}
-                  data-tooltip="New file here"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStartCreate("file", node.path);
-                  }}
-                >
-                  <FilePlus2 size={13} />
-                </button>
-                <button
-                  className="p-0.5 rounded hover:bg-bg text-muted hover:text-text"
-                  aria-label={`New folder in ${node.name}`}
-                  data-tooltip="New folder here"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStartCreate("folder", node.path);
-                  }}
-                >
-                  <FolderPlus size={13} />
-                </button>
-                {onDeleteFolder && (
-                  <button
-                    className="p-0.5 rounded hover:bg-bg text-muted hover:text-red-500"
-                    aria-label={`Delete folder ${node.name}`}
-                    data-tooltip="Delete folder"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteFolder(node.path);
-                    }}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                )}
-              </div>
+              <RowMenuButton node={node} open={openMenu} />
             </div>
             {!isCollapsed && (
               <>
@@ -460,7 +397,7 @@ export function FileTree({
         <div
           key={node.path}
           ref={active ? activeRow : undefined}
-          className={`group flex items-center gap-1.5 pr-2 py-1 text-sm cursor-pointer ${
+          className={`group flex items-center gap-1.5 pr-1 py-1 text-sm cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent ${
             active ? "bg-surface" : "hover:bg-surface/60"
           }`}
           style={indent}
@@ -470,13 +407,14 @@ export function FileTree({
           onClick={(e) => {
             if (e.detail <= 1) onOpen(node.path);
           }}
-          onContextMenu={rowMenu(node)}
+          {...rowMenuProps(node, openMenu, () => onOpen(node.path))}
           {...dragProps(node.path)}
         >
           <FileText size={14} className="shrink-0 text-muted" />
           <InlineTitle
             title={node.name}
             onRename={(name) => onRename(node.path, name)}
+            editRequest={editRequest(node.path)}
             className="flex-1 truncate"
           />
           {code && (
@@ -487,6 +425,7 @@ export function FileTree({
               {code.trim() === "??" ? "U" : code.trim() || "M"}
             </span>
           )}
+          <RowMenuButton node={node} open={openMenu} />
         </div>
       );
     });
@@ -505,12 +444,8 @@ export function FileTree({
       {searching && tree.length === 0 && (
         <p className="px-3 py-2 text-xs text-muted">No canvas matches “{query.trim()}”.</p>
       )}
-      <RowContextMenu
-        menu={menu}
-        onClose={() => setMenu(null)}
-        onMove={(node) => moveAway?.beforeMoveAway(node.path) !== false && setMoving(node)}
-      />
-      <MoveDialog node={moving} workspaceId={workspaceId} onClose={() => setMoving(null)} moveAway={moveAway} />
+      <RowContextMenu menu={rows.menu} scope={rows.scope} handlers={rows.handlers} onClose={rows.closeMenu} />
+      <MoveDialog node={rows.moving} workspaceId={workspace?.id} onClose={rows.closeMove} moveAway={moveAway} />
     </div>
   );
 }

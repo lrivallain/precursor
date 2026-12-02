@@ -976,9 +976,9 @@ export function WorkspaceView({
               onCancelCreate={() => setPendingCreate(null)}
               onRename={handleRename}
               onMove={handleMove}
-              onDeleteFolder={(path) => void deleteFolder(path)}
-              onCanvasFolderNamed={area.hosts_canvases ? refreshFiles : undefined}
-              workspaceId={area.id}
+              onDeleteFile={deleteFile} onDeleteFolder={deleteFolder}
+              onCopyPath={copyFilePath} onReload={refreshFiles}
+              workspace={area}
               moveAway={moveAway}
             />
           </div>

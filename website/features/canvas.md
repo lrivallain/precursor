@@ -30,11 +30,13 @@ Each canvas has a header to **reload** it, **download** it, open it in the
   files get a rendered preview too.
 - Each folder is named after its conversation's id on disk, but the tree shows
   it under the conversation's title, sorted by that name, and follows a rename
-  of the conversation. Double-click a folder to give it a name of your own
-  (grouping a project's canvases, say); the reset button next to it goes back
-  to the title. Only the name shown changes: the folder keeps its id, so canvas
-  blocks and the canvas tools keep working. Hover a folder to see its topic or
-  chat and its id; its chat-bubble button opens the conversation.
+  of the conversation. **Rename display name** in a folder's menu (right-click
+  or **⋯**), or a double-click, gives it a name of your own (grouping a
+  project's canvases, say); **Use the conversation's title** in the same menu
+  goes back to the title. Only the name shown changes: the folder keeps its id,
+  so canvas blocks and the canvas tools keep working. Hover a folder to see its
+  topic or chat and its id; **Open the topic** (or chat) in its menu opens the
+  conversation.
 - The search field above the tree finds a canvas by folder name, conversation
   title or file name; click a result to open it.
 - A canvas the assistant writes is attached to the conversation as an
@@ -57,7 +59,7 @@ Each canvas has a header to **reload** it, **download** it, open it in the
 
 Canvases live with their conversation. To keep one for good, named and
 versioned, move it to another workspace: right-click the canvas
-in **Files**, then **Move to workspace…** (or on its whole folder, which then takes the folder's display
+in **Files** (or use its **⋯** button), then **Move to workspace…** (or on its whole folder, which then takes the folder's display
 name). See [moving files](/features/workspaces#moving-a-file-to-another-workspace).
 
 - The blocks already in the conversation keep showing it, from its new place,

@@ -33,6 +33,9 @@ export function ContextMenu({ x, y, label, items, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: x, top: y });
   const [openSub, setOpenSub] = useState<string | null>(null);
+  // What had focus when the menu opened (a row opened with Shift+F10, a "⋯"
+  // button): Escape gives it back, so the keyboard carries on from there.
+  const opener = useRef(document.activeElement);
 
   useLayoutEffect(() => {
     const menu = menuRef.current;
@@ -50,6 +53,8 @@ export function ContextMenu({ x, y, label, items, onClose }: Props) {
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
+        const el = opener.current;
+        if (el instanceof HTMLElement && el.isConnected) el.focus();
       }
     };
     window.addEventListener("resize", close);
