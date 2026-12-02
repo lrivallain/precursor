@@ -22,8 +22,9 @@ confined to it.
 - **Existing folder** — a folder already on this machine, opened in place: give
   its absolute path (`~` works). Files are read and edited where they are, and
   removing the workspace only forgets it: the folder and its files stay on
-  disk. A folder holding a git repository gets the git tools on its current
-  branch. The name defaults to the folder's name. A folder can be attached
+  disk. A folder inside a git repository gets the git tools on its current
+  branch: the workspace sits on the repository and shows only that folder. The
+  name defaults to the folder's name. A folder can be attached
   once, and never one overlapping Precursor's data directory. Only someone at
   this machine can attach a folder: a paired phone can't.
 

@@ -3532,7 +3532,6 @@ export interface WorkiqPreviewToggle {
 export interface WorkspaceAttach {
   path: string;
   name?: string | null;
-  subdir?: string | null;
 }
 
 export interface WorkspaceCreate {

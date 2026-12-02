@@ -150,9 +150,7 @@ async def attach_workspace(
     session: AsyncSession = Depends(get_session),
 ) -> Workspace:
     try:
-        return await attach_folder(
-            session, path=payload.path, name=payload.name, subdir=payload.subdir
-        )
+        return await attach_folder(session, path=payload.path, name=payload.name)
     except WorkspaceError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 

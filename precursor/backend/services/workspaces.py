@@ -6,6 +6,7 @@ without pulling in the LLM stack.
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from pathlib import Path
 from typing import Literal
@@ -110,6 +111,11 @@ async def create_workspace(
     return ws
 
 
+def _overlaps_data_dir(folder: Path) -> bool:
+    data = Path(get_settings().data_dir).resolve()
+    return folder == data or data in folder.parents or folder in data.parents
+
+
 def check_attachable(raw: str) -> Path:
     """The folder ``raw`` names, if it may become a workspace; else ``WorkspaceError``.
 
@@ -127,41 +133,63 @@ def check_attachable(raw: str) -> Path:
         raise WorkspaceError(f"No folder at {folder}.")
     if folder == Path(folder.anchor):
         raise WorkspaceError("The filesystem root can't be a workspace.")
-    data = Path(get_settings().data_dir).resolve()
-    if folder == data or data in folder.parents or folder in data.parents:
+    if _overlaps_data_dir(folder):
         raise WorkspaceError("This folder overlaps Precursor's data directory.")
     return folder
 
 
-async def attach_folder(
-    session: AsyncSession,
-    *,
-    path: str,
-    name: str | None = None,
-    subdir: str | None = None,
-) -> Workspace:
+async def _toplevel(folder: Path) -> Path | None:
+    """Root of the git repository holding ``folder``; None outside one."""
+    proc = await asyncio.create_subprocess_exec(
+        "git", "rev-parse", "--show-toplevel", cwd=folder, env=git.git_env(),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )  # fmt: skip
+    out, _ = await proc.communicate()
+    text = out.decode(errors="replace").strip()
+    return Path(text).resolve() if proc.returncode == 0 and text else None
+
+
+async def _repo_of(folder: Path) -> tuple[Path, str | None] | None:
+    """The git repository holding ``folder``: its root and the folder within it.
+
+    None when ``folder`` is in no repository (or git is missing), and when the
+    repository's root would reach into Precursor's data directory.
+    """
+    if not git.git_available():
+        return None
+    root = await _toplevel(folder)
+    if root is None or _overlaps_data_dir(root):
+        return None
+    inside = folder.relative_to(root).as_posix()
+    return root, (None if inside == "." else inside)
+
+
+async def attach_folder(session: AsyncSession, *, path: str, name: str | None = None) -> Workspace:
     """Make an existing folder a workspace, in place. Its files are never moved or deleted.
 
-    A folder holding a git repository becomes a git workspace on its checked-out
-    branch; any other folder a local one.
+    A folder inside a git repository becomes a git workspace on its checked-out
+    branch, rooted at the repository and scoped to the folder; any other folder
+    a local one.
     """
     folder = check_attachable(path)
+    repo = await _repo_of(folder)
+    root, subdir = repo if repo else (folder, None)
+    same_scope = Workspace.subdir == subdir if subdir else Workspace.subdir.is_(None)
     taken = (
-        await session.execute(select(Workspace.id).where(Workspace.path == str(folder)))
+        await session.execute(select(Workspace.id).where(Workspace.path == str(root), same_scope))
     ).first()
     if taken is not None:
         raise WorkspaceError("This folder is already a workspace.")
-    is_git = (folder / ".git").exists() and git.git_available()
-    branch = (await git.current_branch(folder) if is_git else None) or "main"
+    branch = (await git.current_branch(root) if repo else None) or "main"
     label = (name or "").strip() or folder.name
     now = utcnow()
     ws = Workspace(
         name=label,
         slug=await allocate_slug(session, slugify(label)),
-        kind="git" if is_git else "local",
+        kind="git" if repo else "local",
         branch=branch,
-        subdir=(subdir or "").strip() or None,
-        path=str(folder),
+        subdir=subdir,
+        path=str(root),
         cloned_at=now,
         last_synced_at=now,
     )

@@ -24,9 +24,9 @@ class WorkspaceAttach(BaseModel):
 
     # Absolute path of the folder; ``~`` is expanded.
     path: str = Field(min_length=1, max_length=4096)
-    # Defaults to the folder's name.
+    # Defaults to the folder's name. A folder inside a git repository is scoped
+    # to itself within that repository; no subdir to give.
     name: str | None = Field(default=None, max_length=255)
-    subdir: str | None = None
 
 
 class WorkspaceRead(BaseModel):

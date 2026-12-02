@@ -27,8 +27,8 @@ const KINDS: { kind: NewWorkspaceKind; label: string; help: string }[] = [
     label: "Existing folder",
     help:
       "Opens a folder already on this machine, in place: files are edited where they are, " +
-      "and removing the workspace leaves the folder on disk. A git repository gets the " +
-      "git tools on its current branch.",
+      "and removing the workspace leaves the folder on disk. A folder inside a git " +
+      "repository gets the git tools on its current branch.",
   },
 ];
 
@@ -104,9 +104,8 @@ function useCreateWorkspaceForm(onCreated: (workspace: Workspace) => void) {
       : name.trim().length > 0 && (kind !== "git" || repoUrl.trim().length > 0);
 
   function request(): Promise<Workspace> {
-    const sub = subdir.trim() || null;
     if (kind === "folder") {
-      return api.workspaces.attach({ path: folder.trim(), name: name.trim() || null, subdir: sub });
+      return api.workspaces.attach({ path: folder.trim(), name: name.trim() || null });
     }
     if (kind === "git") {
       return api.workspaces.create({
@@ -114,7 +113,7 @@ function useCreateWorkspaceForm(onCreated: (workspace: Workspace) => void) {
         kind: "git",
         repo_url: repoUrl.trim(),
         branch: branch.trim() || "main",
-        subdir: sub,
+        subdir: subdir.trim() || null,
       });
     }
     return api.workspaces.create({ name: name.trim(), kind: "local" });
@@ -192,7 +191,7 @@ export function CreateWorkspaceModal({
             setBranch={f.setBranch}
           />
         )}
-        {f.kind !== "local" && (
+        {f.kind === "git" && (
           <label className="block text-sm">
             <span className="text-muted">Subdirectory (optional)</span>
             <input

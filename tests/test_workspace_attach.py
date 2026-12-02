@@ -76,6 +76,30 @@ def test_a_git_repository_becomes_a_git_workspace(client: TestClient, tmp_path: 
     assert (folder / ".git").is_dir()
 
 
+@pytest.mark.skipif(not git.git_available(), reason="git not installed")
+def test_a_folder_inside_a_repository_is_scoped_within_it(
+    client: TestClient, tmp_path: Path
+) -> None:
+    repo = _folder(tmp_path)
+    subprocess.run(["git", "init", "-q", "-b", "trunk", str(repo)], check=True)
+    (repo / "sub" / "b.md").write_text("b", encoding="utf-8")
+    body = client.post("/api/workspaces/attach", json={"path": str(repo / "sub")}).json()
+    assert body["kind"] == "git" and body["branch"] == "trunk"
+    assert body["path"] == str(repo.resolve()) and body["subdir"] == "sub"
+    assert body["name"] == "sub"
+    files = client.get(f"/api/workspaces/{body['id']}/files").json()
+    assert [f["path"] for f in files] == ["b.md"]
+
+    # The repository itself and the same folder again are different scopes.
+    again = client.post("/api/workspaces/attach", json={"path": str(repo / "sub")})
+    assert again.status_code == 400
+    whole = client.post("/api/workspaces/attach", json={"path": str(repo)})
+    assert whole.status_code == 201 and whole.json()["subdir"] is None
+    for ws_id in (body["id"], whole.json()["id"]):
+        client.delete(f"/api/workspaces/{ws_id}")
+    assert (repo / "sub" / "b.md").is_file()
+
+
 def test_a_paired_phone_cannot_attach(client: TestClient, tmp_path: Path) -> None:
     folder = _folder(tmp_path)
     resp = client.post(
