@@ -3616,6 +3616,9 @@ export interface Operations {
   "POST /api/agents/runtime/restart": {
     response: unknown;
   };
+  "POST /api/agents/runtime/start": {
+    response: AgentRuntimeStatus;
+  };
   "GET /api/agents/{agent_id}": {
     path: {
       agent_id: string;

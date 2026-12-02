@@ -34,6 +34,7 @@ from precursor.backend.config import get_settings
 from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.plugins import discover
 from precursor.backend.routers import (
+    agent_runtime,
     agents,
     approval_rules,
     approvals,
@@ -473,6 +474,7 @@ def create_app() -> FastAPI:
         canvas.router,
         reminders.router,
         wakeups.router,
+        agent_runtime.router,
         agents.router,
         workflows.router,
         steps.router,

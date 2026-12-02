@@ -53,6 +53,18 @@ export function AgentsRuntimeCard({
     }
   }
 
+  async function retryStart(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      await onUpdate(await api.agents.startRuntime());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function restart(): Promise<void> {
     if (
       !(await confirmAction({
@@ -119,7 +131,7 @@ export function AgentsRuntimeCard({
       {needsRestart && (
         <p className="text-[12px] text-amber-700 dark:text-amber-300">
           The Copilot runtime is installed but didn&apos;t start in this process.
-          Restart Precursor to start the runtime; no download is needed.
+          Try again once the cause is fixed, or restart Precursor; no download is needed.
           Interrupted agents can then be resumed.
         </p>
       )}
@@ -161,6 +173,16 @@ export function AgentsRuntimeCard({
           >
             {running ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
             Install the Copilot CLI (~100 MB)
+          </button>
+        )}
+        {(needsRestart || outdated) && (
+          <button
+            type="button"
+            onClick={() => void retryStart()}
+            disabled={busy || loading || !!statusError}
+            className="flex items-center gap-1.5 rounded border border-border px-2.5 py-1.5 text-[12px] disabled:opacity-40"
+          >
+            <RefreshCw size={13} /> Try again
           </button>
         )}
         {(needsRestart || awaitingRestart) && status?.can_restart && (

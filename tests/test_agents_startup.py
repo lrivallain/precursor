@@ -172,3 +172,53 @@ async def test_concurrent_turns_share_one_retry(monkeypatch: pytest.MonkeyPatch)
     await asyncio.gather(*turns)
 
     assert starts == [True]
+
+
+async def test_stopping_rearms_the_boot_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Disabling Agents leaves cut-off runs ``running``; re-enabling must sweep them."""
+    mgr = AgentManager()
+    boots: list[bool] = []
+
+    async def _boot() -> None:
+        boots.append(True)
+
+    async def _enabled(_session: Any) -> bool:
+        return True
+
+    async def _started() -> bool:
+        mgr._client = _Client(None)
+        return True
+
+    mgr._mark_interrupted_on_boot = _boot  # type: ignore[method-assign]
+    mgr._start_client = _started  # type: ignore[method-assign]
+    monkeypatch.setattr(
+        "precursor.backend.services.agents.manager.resolve_agents_enabled", _enabled
+    )
+    monkeypatch.setattr(runtime, "agents_available", lambda: (True, "ready"))
+
+    await mgr.start()
+    await mgr.stop()
+    await mgr.start()
+    await mgr.stop()
+
+    assert boots == [True, True]
+
+
+def test_the_start_route_retries_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Settings' "Try again" starts the runtime without restarting Precursor."""
+    from fastapi.testclient import TestClient
+
+    from precursor.backend.main import create_app
+    from precursor.backend.services.agents.manager import get_agent_manager
+
+    calls: list[bool] = []
+
+    async def _start() -> None:
+        calls.append(True)
+
+    with TestClient(create_app()) as client:
+        monkeypatch.setattr(get_agent_manager(), "start", _start)
+        body = client.post("/api/agents/runtime/start").json()
+
+    assert calls == [True]
+    assert "runtime_started" in body

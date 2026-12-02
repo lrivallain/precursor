@@ -37,8 +37,9 @@ How the on/off switch behaves:
 - If you explicitly turned it **off**, installing doesn't turn it back on.
 - **Enable Agents mode** can't be ticked until a runtime resolves. A saved *on*
   is never revoked by an outage; it works again once the runtime returns.
-- If the runtime is installed but failed to start, setup shows why and offers a
-  restart (confirmed separately) instead of another download. Precursor also
+- If the runtime is installed but failed to start, setup shows why and offers
+  **Try again** (starts it in this process) or a restart (confirmed
+  separately) instead of another download. Precursor also
   tries the start again on the next agent turn, at most once a minute.
 - If the CLI it found is older than Precursor's Copilot SDK expects (a
   "protocol version mismatch", e.g. a Homebrew `copilot` that lags an

@@ -250,7 +250,7 @@ session handles, which belong to a
 | `/{id}/artifacts` | list (`?runId=`), create, `GET /{aid}`, `GET /{aid}/raw` (a `link` redirects) |
 | `/{id}/state` | [scratchpad](/features/agents-mode/artifacts-state#durable-state-the-private-scratchpad): `GET`, `PUT` by key, `DELETE /state/{key}`, `DELETE /state` |
 | `/{id}/triggers`, `POST /hooks/{token}` | triggers and the public webhook |
-| `GET /runtime`, `POST /runtime/cli`, `POST /runtime/restart` | reachable with Agents mode **off**: capability probe, Copilot CLI download (poll `/runtime`), supervisor restart (`409` if unsupervised) |
+| `GET /runtime`, `POST /runtime/cli`, `POST /runtime/start`, `POST /runtime/restart` | reachable with Agents mode **off**: capability probe (with the last start error), Copilot CLI download (poll `/runtime`), in-process start retry, supervisor restart (`409` if unsupervised) |
 
 ## Workspaces
 

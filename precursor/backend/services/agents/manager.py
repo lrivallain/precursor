@@ -314,6 +314,9 @@ class AgentManager:
             if not self._ready:
                 return
             self._ready = False
+            # Runs cut off by this teardown keep their stored ``running`` status:
+            # the next start sweeps them to ``interrupted`` like a fresh boot.
+            self._booted = False
             # Quiet the SDK's expected broken-pipe tracebacks: on Ctrl+C the CLI
             # child shares our process group and may die before these graceful
             # calls finish writing to it (see ``_quiet_sdk_teardown_pipe_noise``).
