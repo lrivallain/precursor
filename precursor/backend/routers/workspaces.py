@@ -47,6 +47,7 @@ from precursor.backend.schemas import (
 from precursor.backend.services import canvas_folders, workspace_move
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_git as git
+from precursor.backend.services import workspace_git_history as git_history
 from precursor.backend.services import workspace_redirects as redirects
 from precursor.backend.services.definitions import anchors as definition_anchors
 from precursor.backend.services.definitions import home as definitions_home
@@ -758,7 +759,7 @@ async def git_merge_abort(
 @router.get("/{workspace_id}/git/log", response_model=GitLog)
 async def git_log(
     workspace_id: int,
-    limit: int = Query(50, ge=1, le=git.MAX_LOG_PAGE),
+    limit: int = Query(50, ge=1, le=git_history.MAX_LOG_PAGE),
     skip: int = Query(0, ge=0),
     path: str | None = Query(None),
     session: AsyncSession = Depends(get_session),
@@ -766,7 +767,7 @@ async def git_log(
     """A page of the checked-out branch's history; with ``path``, that file's."""
     ws = await _get_git_workspace(workspace_id, session)
     try:
-        return await git.log(workspace_root(ws), limit=limit, skip=skip, rel=path)
+        return await git_history.log(workspace_root(ws), limit=limit, skip=skip, rel=path)
     except git.GitError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
@@ -778,7 +779,7 @@ async def git_commit_detail(
     """One commit: message, first parent (null for a root commit) and changed files."""
     ws = await _get_git_workspace(workspace_id, session)
     try:
-        return await git.commit_detail(workspace_root(ws), sha)
+        return await git_history.commit_detail(workspace_root(ws), sha)
     except git.GitNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except git.GitError as exc:

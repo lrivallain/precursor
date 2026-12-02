@@ -6,6 +6,7 @@ import contextlib
 import json
 import re
 import zipfile
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from html.parser import HTMLParser
@@ -16,7 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.config import get_settings
-from precursor.backend.models import Message, MessageRole
+from precursor.backend.models import Message, MessageRole, Workspace
+from precursor.backend.services.workspace_paths import browse_root
 
 # POSIX (``/a/b.html``, ``~/b.html``) or Windows drive (``C:\a\b.html``, ``C:/a/b.html``).
 PATH_RE = re.compile(
@@ -141,22 +143,36 @@ class _Page(HTMLParser):
             self.titles.append(data.strip())
 
 
-def _local_path(raw: str) -> Path:
+Roots = Mapping[str, Path]
+
+
+async def workspace_roots(session: AsyncSession) -> dict[str, Path]:
+    """Each workspace's file root by slug: where its ``/ws/<slug>/<file>`` links point."""
+    rows = (await session.execute(select(Workspace))).scalars().all()
+    return {ws.slug: browse_root(ws) for ws in rows}
+
+
+def _local_path(raw: str, roots: Roots | None = None) -> Path:
     """The file a claimed path names, reading the app's ``/ws/<slug>/<file>`` link as
-    that workspace's file: a step that wrote into a workspace cites the link tools return."""
+    that workspace's file: a step that wrote into a workspace cites the link tools return.
+    ``roots`` places an attached folder or a subdir; without it, ``workspaces_dir/<slug>``."""
     path = Path(raw).expanduser()
     if raw.startswith("/ws/") and not path.exists():
-        linked = Path(get_settings().workspaces_dir, *Path(raw).parts[2:])
-        if linked.is_file():
+        slug, *rest = Path(raw).parts[2:] or ("",)
+        root = (roots or {}).get(slug) or Path(get_settings().workspaces_dir, slug)
+        linked = root.joinpath(*rest)
+        if linked.is_file() and linked.resolve().is_relative_to(root.resolve()):
             return linked
     return path
 
 
-def _visible(path: Path) -> bool:
-    # The app's own workspaces live under a data dir that may itself be hidden.
-    workspaces = Path(get_settings().workspaces_dir)
-    if path.is_relative_to(workspaces):
-        path = Path("/", *path.relative_to(workspaces).parts)
+def _visible(path: Path, roots: Roots | None = None) -> bool:
+    # The app's own workspaces live under a data dir that may itself be hidden,
+    # and an attached folder may sit in a hidden one: only the part inside counts.
+    for root in (Path(get_settings().workspaces_dir), *(roots or {}).values()):
+        if path.is_relative_to(root.resolve()):
+            path = Path("/", *path.relative_to(root.resolve()).parts)
+            break
     return not any(part.startswith(".") for part in path.parts[1:])
 
 
@@ -232,14 +248,16 @@ def _inspect_office(path: Path, ev: Evidence, asked: int | None) -> None:
             ev.fail(f"The ask wants {asked} slide(s) but the file holds {count}", CAP_COUNT)
 
 
-def inspect_file(raw: str, *, produced: bool, asked: int | None, claimed: bool = True) -> Evidence:
+def inspect_file(
+    raw: str, *, produced: bool, asked: int | None, claimed: bool = True, roots: Roots | None = None
+) -> Evidence:
     """What can be checked about one file named in an artifact.
 
     Contents are only read for a visible path a tool of this plan mentioned, so a
     model-supplied path can't make the app send an unrelated file to the provider.
     """
     ev = Evidence()
-    path = _local_path(raw)
+    path = _local_path(raw, roots)
     try:
         info = path.stat() if path.is_file() else None
     except OSError:
@@ -255,7 +273,7 @@ def inspect_file(raw: str, *, produced: bool, asked: int | None, claimed: bool =
     if info.st_size == 0:
         ev.fail(f"{path.name} is empty", CAP_MISSING)
         return ev
-    if not (produced and _visible(path.resolve())):
+    if not (produced and _visible(path.resolve(), roots)):
         return ev
     ev.files.append(str(path.resolve()))
     suffix = path.suffix.lower()
@@ -276,13 +294,18 @@ def _first_line(text: str) -> str:
     return ""
 
 
-def existing_paths(texts: list[str]) -> list[str]:
+async def on_disk(session: AsyncSession, texts: list[str]) -> list[str]:
+    """``existing_paths``, reading each ``/ws/`` link through its workspace's root."""
+    return existing_paths(texts, await workspace_roots(session))
+
+
+def existing_paths(texts: list[str], roots: Roots | None = None) -> list[str]:
     """The files named in ``texts`` that exist on this machine."""
     found: list[str] = []
     for text in texts:
         for match in PATH_RE.finditer(text):
             raw = match.group(1)
-            if raw not in found and _local_path(raw).is_file():
+            if raw not in found and _local_path(raw, roots).is_file():
                 found.append(raw)
     return found[:_MAX_PATHS]
 
@@ -358,6 +381,7 @@ async def collect(
             ev.trace.extend(reversed(lines))
             ev.outputs.extend(reversed(outputs))
     corpus = "\n".join(known)
+    roots = await workspace_roots(session)
     asked = _asked_count(ask)
     seen: list[str] = []
     for text in texts:
@@ -370,6 +394,7 @@ async def collect(
             produced=raw in corpus,
             asked=asked,
             claimed=expect_files or raw in corpus or any(_first_line(t) == raw for t in texts),
+            roots=roots,
         )
         ev.checks.extend(one.checks)
         ev.excerpts.extend(one.excerpts)

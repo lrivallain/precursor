@@ -28,12 +28,8 @@ from precursor.backend.schemas.workspace import (
     FileVersions,
     GitBranch,
     GitBranches,
-    GitCommit,
-    GitCommitDetail,
-    GitCommitFile,
     GitConflict,
     GitFileStatus,
-    GitLog,
     GitStatus,
 )
 from precursor.backend.services import workspace_fs as fs
@@ -236,8 +232,22 @@ async def current_branch(path: Path) -> str | None:
     return (out.strip() or None) if code == 0 else None
 
 
-def _tracking_ref(branch: str) -> str:
-    return f"refs/remotes/origin/{branch}"
+def _tracking_ref(branch: str, remote: str = "origin") -> str:
+    return f"refs/remotes/{remote}/{branch}"
+
+
+async def upstream(path: Path, branch: str) -> tuple[str, str]:
+    """The remote and remote branch ``branch`` syncs with.
+
+    Its configured upstream when it has one on a remote (an existing checkout
+    may have ``work`` follow ``origin/main``); else ``origin/<branch>``.
+    """
+    _code, remote, _err = await _run_git(["config", f"branch.{branch}.remote"], cwd=path)
+    _code, merge, _err = await _run_git(["config", f"branch.{branch}.merge"], cwd=path)
+    remote, merge = remote.strip(), merge.strip().removeprefix("refs/heads/")
+    if remote and remote != "." and merge:
+        return remote, check_branch(merge)
+    return "origin", branch
 
 
 async def _track(path: Path, branch: str) -> None:
@@ -260,16 +270,17 @@ async def _track(path: Path, branch: str) -> None:
 
 
 async def fetch(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
-    """Update ``origin/<branch>`` from the remote.
+    """Update the remote-tracking ref of ``branch``'s upstream (``origin/<branch>``).
 
     The refspec is explicit because a single-branch clone only maps the branch
     it was cloned with: fetching any other one would leave its remote-tracking
     ref stale, and ahead/behind with it.
     """
-    branch = check_branch(branch)
-    await _track(path, branch)
+    remote, theirs = await upstream(path, check_branch(branch))
+    if (remote, theirs) == ("origin", branch):
+        await _track(path, branch)
     code, out, err = await _run_git(
-        ["fetch", "origin", f"+refs/heads/{branch}:{_tracking_ref(branch)}"],
+        ["fetch", remote, f"+refs/heads/{theirs}:{_tracking_ref(theirs, remote)}"],
         cwd=path,
         token=token,
     )
@@ -288,7 +299,8 @@ async def pull(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
     fetched, detail = await fetch(path, branch, token)
     if not fetched:
         raise GitError(f"Fetch failed: {detail}")
-    code, out, err = await _run_git(["merge", "--ff-only", _tracking_ref(branch)], cwd=path)
+    remote, theirs = await upstream(path, branch)
+    code, out, err = await _run_git(["merge", "--ff-only", _tracking_ref(theirs, remote)], cwd=path)
     if code == 0:
         return True, (out or err).strip() or "Up to date."
     return False, (err or out).strip()
@@ -423,81 +435,6 @@ async def file_versions(
         return FileVersions(path=rel, original=_text(before), modified=_text(after))
     except UnicodeDecodeError:
         return FileVersions(path=rel, binary=True)
-
-
-# --- History ------------------------------------------------------------------------
-
-MAX_LOG_PAGE = 100
-# Fields of one commit, split on the unit separator (never in names/subjects).
-_LOG_FORMAT = "%H%x1f%h%x1f%an%x1f%aI%x1f%P%x1f%s"
-
-
-def _commit(fields: list[str]) -> GitCommit:
-    sha, short, author, date, parents, subject = fields[:6]
-    return GitCommit(
-        sha=sha,
-        short_sha=short,
-        author=author,
-        date=date,
-        subject=subject,
-        parents=parents.split(),
-    )
-
-
-async def log(path: Path, *, limit: int = 50, skip: int = 0, rel: str | None = None) -> GitLog:
-    """A page of the checked-out branch's history, newest first.
-
-    With ``rel``, only the commits that touched that file, following it across
-    renames.
-    """
-    limit = max(1, min(limit, MAX_LOG_PAGE))
-    skip = max(0, skip)
-    args = ["log", f"--format={_LOG_FORMAT}", "-z", f"--max-count={limit + 1}", f"--skip={skip}"]
-    if rel:
-        args += ["--follow", "--", check_path(rel)]
-    code, out, err = await _run_git(args, cwd=path)
-    if code != 0:
-        if "does not have any commits" in err:
-            return GitLog()
-        raise GitError(f"git log failed: {err.strip()}", stderr=err)
-    commits = [_commit(entry.split("\x1f")) for entry in out.split("\0") if entry.strip()]
-    return GitLog(commits=commits[:limit], has_more=len(commits) > limit)
-
-
-async def commit_detail(path: Path, rev: str) -> GitCommitDetail:
-    """One commit: its message and the files it changed against its first parent."""
-    rev = check_rev(rev)
-    code, sha, _err = await _run_git(
-        ["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], cwd=path
-    )
-    if code != 0 or not sha.strip():
-        raise GitNotFound(f"No commit {rev!r} in this repository")
-    sha = sha.strip()
-    out = await _git(
-        ["show", "-s", "-z", f"--format={_LOG_FORMAT}%x1f%b", sha],
-        cwd=path,
-        what="git show failed",
-    )
-    fields = out.rstrip("\0").split("\x1f")
-    commit = _commit(fields)
-    body = fields[6].strip() if len(fields) > 6 else ""
-    parent = commit.parents[0] if commit.parents else None
-    # A merge is compared with its first parent, like `git show --first-parent`;
-    # a root commit with nothing (every file added).
-    args = ["diff-tree", "-r", "-z", "-M", "--name-status", "--no-commit-id"]
-    args += [parent, sha] if parent else ["--root", sha]
-    raw = (await _git(args, cwd=path, what="git diff-tree failed")).split("\0")
-    files: list[GitCommitFile] = []
-    i = 0
-    while i < len(raw) and raw[i]:
-        status = raw[i]
-        if status[0] in "RC":
-            files.append(GitCommitFile(status=status[0], orig_path=raw[i + 1], path=raw[i + 2]))
-            i += 3
-        else:
-            files.append(GitCommitFile(status=status[0], path=raw[i + 1]))
-            i += 2
-    return GitCommitDetail(**commit.model_dump(), body=body, parent=parent, files=files)
 
 
 # --- Branches -------------------------------------------------------------------------
@@ -883,11 +820,13 @@ def push_rejected(detail: str) -> bool:
 
 
 async def push(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
-    """Push ``branch`` to ``origin``; publish it (``-u``) when it has no upstream."""
+    """Push ``branch`` to its upstream; publish it to ``origin`` (``-u``) when it has none."""
     branch = check_branch(branch)
     published = (await status(path)).upstream is not None
-    await _track(path, branch)
-    args = ["push", "origin", f"refs/heads/{branch}:refs/heads/{branch}"]
+    remote, theirs = await upstream(path, branch)
+    if (remote, theirs) == ("origin", branch):
+        await _track(path, branch)
+    args = ["push", remote, f"refs/heads/{branch}:refs/heads/{theirs}"]
     if not published:
         args.insert(1, "--set-upstream")
     code, out, err = await _run_git(args, cwd=path, token=token)

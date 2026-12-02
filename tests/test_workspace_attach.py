@@ -119,3 +119,31 @@ def test_bad_folders_are_refused(tmp_path: Path) -> None:
     with pytest.raises(WorkspaceError):
         check_attachable(str(tmp_path / "file.txt"))
     assert check_attachable(str(tmp_path)) == tmp_path.resolve()
+
+
+async def test_a_deliverable_in_an_attached_folder_is_found(tmp_path: Path) -> None:
+    from precursor.backend.db import SessionLocal, init_db
+    from precursor.backend.services import step_evidence
+    from precursor.backend.services.workspaces import attach_folder
+
+    # Inside a hidden folder, scoped to a repository's subfolder: the link is
+    # relative to that subfolder, and only the part inside the root is judged.
+    repo = tmp_path / ".hidden" / "repo"
+    (repo / "docs").mkdir(parents=True)
+    page = repo / "docs" / "brief.html"
+    page.write_text("<html><body><h1>Brief</h1></body></html>", encoding="utf-8")
+    if git.git_available():
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    await init_db()
+    async with SessionLocal() as session:
+        ws = await attach_folder(session, path=str(repo / "docs"))
+        link = f"/ws/{ws.slug}/brief.html"
+        assert await step_evidence.on_disk(session, [f"Saved to {link}"]) == [link]
+        ev = await step_evidence.collect(
+            session, texts=[link], chat_ids=[], ask="", with_trace=False
+        )
+        await session.delete(ws)
+        await session.commit()
+    assert ev.cap is None
+    assert any("File exists" in c.label for c in ev.checks)
+    assert page.is_file()
