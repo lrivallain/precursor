@@ -187,9 +187,18 @@ review a repository inside a conversation.
   disk, keeping edit/preview mode; it asks before dropping unsaved edits.
 - **Refresh files** (circular arrow in the Files header) reloads the tree and
   git status after an assistant, command or other app changed files.
-- Double-click a name to rename it. Hover a folder for **New file**, **New
-  folder** and **Delete folder**. Right-click a file or a folder for
-  **Move to workspace…**.
+- Every action on a file or a folder is in its menu: right-click the row, press
+  **Shift+F10** (or the menu key) on a focused row, or use its **⋯** button
+  (shown on hover, always on phones).
+  - A folder: **New file here**, **New folder here**, **Rename**,
+    **Move to workspace…** and **Delete**.
+  - A file: **Open**, **Open in new tab** (and **Open to the side** when there
+    is room), **Rename**, **Move to workspace…**, **Download**, **Copy path**
+    (its full path on disk) and **Delete**.
+  - Only what applies is listed: nothing moves out of the **Definitions**
+    workspace, so it has no **Move to workspace…**. Double-clicking a name
+    still renames it, and the header's buttons create a file or folder at the
+    root.
 - Deleting a folder or a whole workspace (trash icon in its header) needs you to
   type its name (a **Copy** button helps). The dialog says how many files go and
   whether they can come back (in git, committed files are restorable from
@@ -271,7 +280,7 @@ rail).
 
 ## Moving a file to another workspace
 
-**Move to workspace…** (right-click a row in **Files**) moves a file or a
+**Move to workspace…** (in a row's menu in **Files**) moves a file or a
 folder to another workspace, into the folder and under the name you pick. It is
 a move, not a copy: the file leaves its old place. A
 [canvas](/features/canvas#keeping-a-canvas) you want to keep, for instance,
