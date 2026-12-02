@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -59,3 +60,20 @@ def create_chat(client: TestClient, title: str = "Test chat", **fields: Any) -> 
     assert res.status_code == 201, res.text
     data: dict[str, Any] = res.json()
     return data
+
+
+def local_workspace(client: TestClient, **files: str) -> tuple[dict[str, Any], Path]:
+    """Create a local workspace holding ``files`` (``a__b.md`` → ``a/b.md``)."""
+    from precursor.backend.config import get_settings
+
+    resp = client.post(
+        "/api/workspaces", json={"name": f"Test {uuid.uuid4().hex[:8]}", "kind": "local"}
+    )
+    assert resp.status_code == 201, resp.text
+    ws = resp.json()
+    root = Path(get_settings().workspaces_dir) / ws["slug"]
+    for name, body in files.items():
+        target = root / name.replace("__", "/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8")
+    return ws, root

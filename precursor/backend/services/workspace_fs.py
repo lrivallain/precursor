@@ -234,3 +234,33 @@ def rename(root: Path, src_rel: str, dst_rel: str) -> None:
         raise FileExistsError(dst_rel)
     dst.parent.mkdir(parents=True, exist_ok=True)
     src.rename(dst)
+
+
+def files_under(root: Path, rel: str) -> list[str]:
+    """The files ``rel`` stands for, relative to ``root``: itself, or all under it."""
+    target = safe_join(root, rel)
+    base = root.resolve()
+    if not target.is_dir():
+        return [target.relative_to(base).as_posix()] if target.exists() else []
+    return sorted(
+        p.relative_to(base).as_posix() for p in target.rglob("*") if p.is_file() or p.is_symlink()
+    )
+
+
+def move_across(src_root: Path, src_rel: str, dst_root: Path, dst_rel: str) -> None:
+    """Move a file or folder from one workspace to another (or within one).
+
+    Same checks as ``rename``; the two roots may sit on different filesystems.
+    """
+    src = safe_join(src_root, src_rel)
+    dst = safe_join(dst_root, dst_rel)
+    if src == src_root.resolve() or dst == dst_root.resolve():
+        raise UnsafePathError("A workspace's own folder can't be moved")
+    if not src.exists():
+        raise FileNotFoundError(src_rel)
+    if src == dst or src in dst.parents:
+        raise UnsafePathError(f"Cannot move '{src_rel}' into itself")
+    if dst.exists():
+        raise FileExistsError(dst_rel)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(src, dst)

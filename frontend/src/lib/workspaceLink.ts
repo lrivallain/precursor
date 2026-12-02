@@ -92,9 +92,12 @@ export function openWorkspaceFile(
   slug: string,
   path: string,
   discussion: WsDiscussionRef | null = null,
+  replace = false,
 ): void {
   window.dispatchEvent(
-    new CustomEvent(OPEN_WORKSPACE_FILE_EVENT, { detail: { slug, path, discussion } }),
+    new CustomEvent(OPEN_WORKSPACE_FILE_EVENT, {
+      detail: replace ? { slug, path, discussion, replace } : { slug, path, discussion },
+    }),
   );
 }
 
@@ -103,6 +106,8 @@ export interface OpenWorkspaceFileDetail {
   path: string;
   /** The chat or topic to show beside the file. */
   discussion: WsDiscussionRef | null;
+  /** Replace the current history entry (a link followed to where its file moved). */
+  replace?: boolean;
 }
 
 export function subscribeOpenWorkspaceFile(

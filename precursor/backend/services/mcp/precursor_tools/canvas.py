@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from precursor.backend.config import CANVAS_WORKSPACE_SLUG
 from precursor.backend.db import SessionLocal
-from precursor.backend.services import canvases, skills
+from precursor.backend.services import canvas_moves, canvases, skills
 from precursor.backend.services.canvases import CanvasError
 from precursor.backend.services.mcp.precursor_tools._core import _GATED, _section_enabled, mcp
 from precursor.backend.services.mcp.workspace_links import with_open_link
@@ -40,6 +40,32 @@ def _written(info: canvases.CanvasInfo, created: bool) -> dict[str, Any]:
     return with_open_link(result, CANVAS_WORKSPACE_SLUG, info.path)
 
 
+async def _moved(conversation_id: str, name: str) -> canvas_moves.MovedCanvas | None:
+    """The canvas ``name`` of this conversation, when it was moved to another workspace."""
+    async with SessionLocal() as session:
+        return await canvas_moves.locate(session, conversation_id, name)
+
+
+async def _read_moved(moved: canvas_moves.MovedCanvas) -> dict[str, Any]:
+    # Now an ordinary workspace file: the workspace read gate applies, not the canvas one.
+    if not await _section_enabled("workspaces", strict=True):
+        return {"error": _GATED.format(section="workspaces")}
+    return {**moved.as_dict(), "content": canvas_moves.read_moved(moved)}
+
+
+def _refuse_moved(moved: canvas_moves.MovedCanvas) -> dict[str, Any]:
+    """Writes to a moved canvas go through the workspace tools: their gate,
+    their approval and their protection of definition files apply."""
+    return {
+        **moved.as_dict(),
+        "error": (
+            f"{moved.name!r} was moved to the {moved.workspace.slug!r} workspace "
+            f"({moved.path}). Change it there with write_workspace_file "
+            f"(workspace_id {moved.workspace.id}); its embed block stays the same."
+        ),
+    }
+
+
 @mcp.tool()
 async def canvas_guide() -> dict[str, Any]:
     """How to make a good canvas: which kind to pick, the rules each kind follows,
@@ -57,7 +83,10 @@ async def list_canvases(conversation_id: str) -> dict[str, Any]:
         return gated
     try:
         conversation_id = canvases.check_conversation_id(conversation_id)
-        return {"canvases": [c.as_dict() for c in canvases.list_canvases(conversation_id)]}
+        listed = [c.as_dict() for c in canvases.list_canvases(conversation_id)]
+        async with SessionLocal() as session:
+            moved = await canvas_moves.moved_canvases(session, conversation_id)
+        return {"canvases": listed + [m.as_dict() for m in moved]}
     except CanvasError as exc:
         return {"error": str(exc)}
 
@@ -68,10 +97,14 @@ async def read_canvas(conversation_id: str, name: str) -> dict[str, Any]:
     if (gated := await _gate()) is not None:
         return gated
     try:
-        info = canvases.find_canvas(canvases.check_conversation_id(conversation_id), name)
-        if info is None:
+        conversation_id = canvases.check_conversation_id(conversation_id)
+        info = canvases.find_canvas(conversation_id, name)
+        if info is not None:
+            return {**info.as_dict(), "content": canvases.read_canvas(info)}
+        moved = await _moved(conversation_id, name)
+        if moved is None:
             return {"error": f"No canvas named {name!r} in this conversation."}
-        return {**info.as_dict(), "content": canvases.read_canvas(info)}
+        return await _read_moved(moved)
     except CanvasError as exc:
         return {"error": str(exc)}
 
@@ -97,6 +130,9 @@ async def write_canvas(
     try:
         conversation_id = await _conversation(conversation_id)
         created = canvases.find_canvas(conversation_id, name) is None
+        moved = await _moved(conversation_id, name) if created else None
+        if moved is not None:
+            return _refuse_moved(moved)
         info = canvases.write_canvas(conversation_id, name, kind, content)
     except CanvasError as exc:
         return {"error": str(exc)}
@@ -118,7 +154,10 @@ async def edit_canvas(
         conversation_id = await _conversation(conversation_id)
         info = canvases.find_canvas(conversation_id, name)
         if info is None:
-            return {"error": f"No canvas named {name!r} in this conversation."}
+            moved = await _moved(conversation_id, name)
+            if moved is None:
+                return {"error": f"No canvas named {name!r} in this conversation."}
+            return _refuse_moved(moved)
         content = canvases.apply_edits(canvases.read_canvas(info), edits)
         info = canvases.write_canvas(conversation_id, info.name, info.kind, content)
     except CanvasError as exc:

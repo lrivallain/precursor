@@ -80,6 +80,7 @@ from precursor.backend.routers import (
     version,
     wakeups,
     workflows,
+    workspace_moves,
     workspaces,
 )
 from precursor.backend.services.definitions import overlay as definition_overlay
@@ -469,6 +470,7 @@ def create_app() -> FastAPI:
         collections.router,
         memories.router,
         events.router,
+        workspace_moves.router,
         workspaces.router,
         artifacts.router,
         canvas.router,

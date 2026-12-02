@@ -26,6 +26,11 @@ architecture, a sequence of steps, a comparison.
   ```
 
   Never paste the canvas source into the reply as well: the block shows it.
+- The user may move a canvas to another workspace to keep it. `read_canvas`
+  and `list_canvases` still find it by name; its `embed` block then reads
+  `ws:<workspace slug>/<path>`. Paste the block the tool returns, as above.
+  `edit_canvas` and `write_canvas` don't change a moved canvas: use
+  `write_workspace_file` on the workspace and path they report.
 
 Give canvases short, descriptive names (`tcp-slow-start`, `auth-flow`). Several
 canvases per conversation are fine; reusing a name replaces that canvas.
@@ -67,7 +72,7 @@ A complete, self-contained HTML document (`<!doctype html>` ... `</html>`).
 
 | Call | What it does |
 | --- | --- |
-| `precursor.canvas` | `{ conversationId, name, path, kind }` of this canvas |
+| `precursor.canvas` | `{ slug, conversationId, name, path, kind }` of this canvas (`conversationId` is null once moved to another workspace) |
 | `precursor.theme` / `precursor.onThemeChange(fn)` | `"light"` or `"dark"`, and a callback when it changes |
 | `await precursor.state.load()` / `await precursor.state.save(obj)` | keep JSON between visits (positions, answers, settings) |
 | `precursor.ask(text)` | put a question in the conversation's message box for the user to send |

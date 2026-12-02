@@ -29,7 +29,7 @@ from precursor.backend.schemas.schedule import (
     TopicScheduleCreate,
 )
 from precursor.backend.services import approvals as approval_service
-from precursor.backend.services import canvases, side_chats, step_plans
+from precursor.backend.services import canvas_moves, canvases, side_chats, step_plans
 from precursor.backend.services import roles as roles_service
 from precursor.backend.services.collections import (
     move_subtree_to_collection,
@@ -345,6 +345,7 @@ async def delete_topic(topic_id: int, session: AsyncSession = Depends(get_sessio
     await session.delete(topic)
     await session.commit()
     canvases.remove_conversation_canvases(public_id)
+    await canvas_moves.forget_conversation(session, public_id)
     await publish_topic_changed(topic_id)
     for plan_id in detached_plans:
         await publish_step_plan_changed(plan_id)

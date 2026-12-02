@@ -260,6 +260,19 @@ first), `DELETE /{id}/folder?path=` (`400` root/outside, `409` for the
 definitions folder). The workspace holding definition files is listed first
 (`hosts_definitions: true`) and can't be deleted while it holds any.
 
+Moving files ([move to workspace](/features/workspaces#moving-a-file-to-another-workspace)):
+`POST /{id}/move` `{path, target_workspace_id, target_path}` moves a file or
+folder to another workspace and returns `{node, workspace_id, slug, moved}`
+(`moved` counts files, a canvas's saved state included). `409` for a name clash,
+definition files, unresolved conflicts in a git target or a reply being written
+in a conversation using the file; `400` for an unsafe path, the Canvas
+workspace as target or more than 500 files; `404` for a missing source.
+`ConversationArtifact` rows follow the file; everything else that names its old
+place resolves through a redirect. `GET /resolve?slug=&path=` says where a path
+is now: `{status: "here" | "moved" | "missing", workspace_id, slug, path}` (for
+`missing`, the last known place). `POST /{id}/rename` records the same redirect.
+`GET /raw/{slug}/{path}` answers a moved file with a `307` to its new place.
+
 Git, under `/{id}/git/`:
 
 | Route | Behaviour |
@@ -281,7 +294,10 @@ with surrounding whitespace, control characters or ref-like prefixes
 `/api/canvas` ([canvases](/features/canvas)): `GET workspace` (the built-in
 Canvas workspace, created on first call), `GET /{conversation_id}` (a
 conversation's canvases, newest first), `GET`/`PUT /{conversation_id}/{name}/state`
-(`{state}`, the JSON a canvas page saves; `404` for an unknown canvas),
+(`{state}`, the JSON a canvas page saves; `404` for an unknown canvas; a canvas
+moved to another workspace is followed), `GET`/`PUT /state?slug=&path=` (the
+same, by where the canvas is, in any workspace; `400` for a path that isn't a
+canvas),
 `PUT /folders/{folder}/name` (`{name}`: the name the Files tree shows for a
 canvas folder; `null` or blank goes back to its conversation's title; returns
 the folder's file node). An invalid conversation id → `400`. In the Canvas

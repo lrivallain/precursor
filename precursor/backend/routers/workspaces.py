@@ -42,9 +42,10 @@ from precursor.backend.schemas import (
     WorkspaceCreate,
     WorkspaceRead,
 )
-from precursor.backend.services import canvas_folders
+from precursor.backend.services import canvas_folders, workspace_move
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_git as git
+from precursor.backend.services import workspace_redirects as redirects
 from precursor.backend.services.definitions import anchors as definition_anchors
 from precursor.backend.services.definitions import home as definitions_home
 from precursor.backend.services.definitions import overlay as definition_overlay
@@ -143,6 +144,7 @@ async def delete_workspace(workspace_id: int, session: AsyncSession = Depends(ge
             status.HTTP_409_CONFLICT,
             "This workspace holds your agent and workflow definition files; it can't be removed.",
         )
+    await redirects.forget_workspace(session, ws.id)
     await session.delete(ws)
     await session.commit()
     # Remove the working copy from disk after the row is gone.
@@ -308,8 +310,9 @@ async def rename_endpoint(
     dst = payload.new_path.strip().strip("/")
     root = browse_root(ws)
     try:
-        fs.rename(root, src, dst)
-        node_type = "dir" if fs.safe_join(root, dst).is_dir() else "file"
+        pairs, is_dir = workspace_move.rename_in_place(root, src, dst)
+    except workspace_move.MoveError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
     except fs.UnsafePathError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except FileNotFoundError as exc:
@@ -318,7 +321,10 @@ async def rename_endpoint(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A file or folder already exists at the destination"
         ) from exc
-    return FileNode(path=dst, name=dst.rsplit("/", 1)[-1], type=node_type)
+    # Links to the old name follow it (as after a move to another workspace).
+    await redirects.apply_moves(session, ws.id, ws.id, pairs)
+    await session.commit()
+    return FileNode(path=dst, name=dst.rsplit("/", 1)[-1], type="dir" if is_dir else "file")
 
 
 # --------------------------------------------------------------------------

@@ -9,6 +9,7 @@ a file renamed or deleted outside the app reads as missing, nothing follows it.
 from __future__ import annotations
 
 import logging
+import posixpath
 from datetime import datetime
 from typing import Any, Literal
 
@@ -28,7 +29,7 @@ from precursor.backend.models import (
     Workspace,
 )
 from precursor.backend.schemas.artifact import ArtifactRead, DiscussionItem, WorkspaceTurnContext
-from precursor.backend.services import canvases
+from precursor.backend.services import canvas_moves, canvases
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services.app_settings import resolve_mcp_expose
 from precursor.backend.services.workspaces import browse_root
@@ -43,8 +44,9 @@ OPEN_FILE_MAX_CHARS = 60_000
 
 
 def normalize_path(path: str) -> str:
-    """``a//b/`` → ``a/b``: the form artifacts are stored and matched in."""
-    return "/".join(seg for seg in (path or "").strip().split("/") if seg)
+    """``./a//b/`` → ``a/b``: the form moves match artifacts in (``workspace_redirects``)."""
+    cleaned = posixpath.normpath((path or "").strip() or ".").lstrip("/")
+    return "" if cleaned == "." else cleaned
 
 
 def _container_column(kind: ContainerKind):  # type: ignore[no-untyped-def]
@@ -293,7 +295,9 @@ async def artifacts_prompt(session: AsyncSession, kind: ContainerKind, container
     if (await resolve_mcp_expose(session)).get("canvas"):
         conversation_id = await canvases.conversation_public_id(session, kind, container_id)
         if conversation_id:
-            blocks.append(canvases.canvas_prompt(conversation_id))
+            moved = await canvas_moves.moved_canvases(session, conversation_id)
+            refs = [(m.name, m.kind, m.ref) for m in moved]
+            blocks.append(canvases.canvas_prompt(conversation_id, refs))
     return "\n\n".join(b for b in blocks if b)
 
 

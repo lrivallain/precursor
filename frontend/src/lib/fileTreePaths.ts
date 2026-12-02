@@ -16,3 +16,24 @@ export function revealPath(collapsed: Set<string>, path: string): Set<string> {
   closed.forEach((dir) => next.delete(dir));
   return next;
 }
+
+/** `oldPath` renamed to `newName` in the same folder; null for a blank name. */
+export function renamedPath(oldPath: string, newName: string): string | null {
+  const cleaned = newName.trim().replace(/^\/+|\/+$/g, "").replace(/\/{2,}/g, "/");
+  if (!cleaned) return null;
+  const slash = oldPath.lastIndexOf("/");
+  return slash === -1 ? cleaned : `${oldPath.slice(0, slash)}/${cleaned}`;
+}
+
+/** `src` dropped into `targetDir` ("" = the root). */
+export function droppedPath(src: string, targetDir: string): string {
+  const name = src.slice(src.lastIndexOf("/") + 1);
+  return targetDir ? `${targetDir}/${name}` : name;
+}
+
+/** Where `active` is once `from` moved to `to`: null when the move didn't take it. */
+export function followedPath(active: string | null, from: string, to: string): string | null {
+  if (active === null) return null;
+  if (active === from) return to;
+  return active.startsWith(`${from}/`) ? to + active.slice(from.length) : null;
+}

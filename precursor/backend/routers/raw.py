@@ -8,13 +8,16 @@ unauthenticated by design (local single-user app).
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.db import get_session
 from precursor.backend.routers.workspaces import browse_root, get_workspace_by_slug
 from precursor.backend.services import workspace_fs as fs
+from precursor.backend.services import workspace_redirects as redirects
 
 router = APIRouter(prefix="/raw", tags=["raw"])
 
@@ -23,8 +26,9 @@ router = APIRouter(prefix="/raw", tags=["raw"])
 async def raw_file(
     slug: str,
     file_path: str,
+    request: Request,
     session: AsyncSession = Depends(get_session),
-) -> FileResponse:
+) -> Response:
     ws = await get_workspace_by_slug(slug, session)
     if ws is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
@@ -33,5 +37,15 @@ async def raw_file(
     except fs.UnsafePathError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     if not target.is_file():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+        # A file moved to another workspace (or renamed in the app) answers
+        # from its new place; the browser, and a canvas frame, follow it.
+        found = await redirects.resolve_in(session, ws, file_path)
+        if found.status != "moved" or found.workspace is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+        url = "/raw/" + "/".join(
+            quote(seg, safe="") for seg in [found.workspace.slug, *found.path.split("/")]
+        )
+        if request.url.query:
+            url += f"?{request.url.query}"
+        return RedirectResponse(url, status.HTTP_307_TEMPORARY_REDIRECT)
     return FileResponse(target)

@@ -118,7 +118,7 @@ export function useWorkspacesController(
   // consults the URL on a cold start: by the time a chip is clicked the list
   // is usually loaded and an active workspace already picked. pushState (not
   // replace) so Back returns to the discussion.
-  function openFile({ slug, path, discussion }: OpenWorkspaceFileDetail): void {
+  function openFile({ slug, path, discussion, replace }: OpenWorkspaceFileDetail): void {
     void (async () => {
       const url = workspaceFileUrl(slug, path, discussion);
       if (url === null) return;
@@ -130,7 +130,7 @@ export function useWorkspacesController(
         (workspaces ? (await loadWorkspaces()).find((w) => w.slug === slug) : undefined);
       if (!target) return;
       setActiveWorkspaceId(target.id);
-      route.navigate(url);
+      route.navigate(url, { replace });
       setWsRoute({ open: true, slug, path, discussion });
       setSidebarMode("workspaces");
     })();

@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { CanvasFolderActions, CanvasSearch } from "./CanvasFolderActions";
 import { InlineTitle } from "./InlineTitle";
+import { ContextMenu } from "./ContextMenu";
+import { MoveToWorkspaceDialog, moveToWorkspaceItem } from "./MoveToWorkspaceDialog";
 import { setCanvasFolderName } from "../lib/canvasApi";
 import {
   filterByQuery,
@@ -22,7 +24,9 @@ import {
   sortByTitle,
 } from "../lib/canvasFolders";
 import { revealPath } from "../lib/fileTreePaths";
+import type { FileMoveResult } from "../lib/generated/apiTypes";
 import type { WorkspaceFileNode } from "../lib/types";
+import type { MoveAwayHandlers } from "../lib/workspaceRedirects";
 
 // --------------------------------------------------------------------------
 // File tree (collapsible)
@@ -99,9 +103,44 @@ function CreateRow({
 
 const headerButton = "p-1 rounded hover:bg-surface text-muted hover:text-text";
 
-// The Files pane header's buttons: create at the root, and reload the tree
-// (files written outside the app, e.g. by an agent or the git CLI). In a
-// narrowed pane the header wraps and these drop to their own line, right-aligned.
+// A row's right-click menu. It holds "Move to workspace…" (#557); #559 adds the
+// row's other actions to `items`.
+interface RowMenu {
+  node: WorkspaceFileNode;
+  x: number;
+  y: number;
+}
+
+function RowContextMenu({
+  menu,
+  onClose,
+  onMove,
+}: {
+  menu: RowMenu | null;
+  onClose: () => void;
+  onMove: (node: WorkspaceFileNode) => unknown;
+}) {
+  if (!menu) return null;
+  const items = [moveToWorkspaceItem(() => onMove(menu.node))];
+  return <ContextMenu x={menu.x} y={menu.y} label={nodeTitle(menu.node)} items={items} onClose={onClose} />;
+}
+
+function MoveDialog({
+  node,
+  workspaceId,
+  onClose,
+  moveAway,
+}: {
+  node: WorkspaceFileNode | null;
+  workspaceId: number | undefined;
+  onClose: () => void;
+  moveAway?: MoveAwayHandlers;
+}) {
+  if (!node || workspaceId === undefined) return null;
+  const onMoved = (result: FileMoveResult) => moveAway?.onMovedAway(node.path, result);
+  return <MoveToWorkspaceDialog fromId={workspaceId} node={node} onClose={onClose} onMoved={onMoved} />;
+}
+
 export function FileTreeActions({
   refreshing,
   onCreate,
@@ -155,6 +194,8 @@ export function FileTree({
   onMove,
   onDeleteFolder,
   onCanvasFolderNamed,
+  workspaceId,
+  moveAway,
 }: {
   files: WorkspaceFileNode[];
   activePath: string | null;
@@ -170,7 +211,20 @@ export function FileTree({
   // Set in the canvas workspace: its folders are named in the database, not
   // renamed on disk, and the tree can be searched. Reloads the tree.
   onCanvasFolderNamed?: () => Promise<unknown>;
+  // Set to offer "Move to workspace…" on each row.
+  workspaceId?: number;
+  moveAway?: MoveAwayHandlers;
 }) {
+  const [moving, setMoving] = useState<WorkspaceFileNode | null>(null);
+  const [menu, setMenu] = useState<RowMenu | null>(null);
+  // Rows open their menu only where it has something to offer.
+  const rowMenu = (node: WorkspaceFileNode) =>
+    workspaceId === undefined
+      ? undefined
+      : (e: React.MouseEvent) => {
+          e.preventDefault();
+          setMenu({ node, x: e.clientX, y: e.clientY });
+        };
   const canvas = onCanvasFolderNamed !== undefined;
   const [query, setQuery] = useState("");
   const searching = canvas && query.trim() !== "";
@@ -331,6 +385,7 @@ export function FileTree({
               style={indent}
               data-tooltip={folderHint(node)}
               onClick={() => toggle(node.path)}
+              onContextMenu={rowMenu(node)}
               {...dragProps(node.path)}
               {...dropProps(node.path)}
             >
@@ -415,6 +470,7 @@ export function FileTree({
           onClick={(e) => {
             if (e.detail <= 1) onOpen(node.path);
           }}
+          onContextMenu={rowMenu(node)}
           {...dragProps(node.path)}
         >
           <FileText size={14} className="shrink-0 text-muted" />
@@ -449,6 +505,12 @@ export function FileTree({
       {searching && tree.length === 0 && (
         <p className="px-3 py-2 text-xs text-muted">No canvas matches “{query.trim()}”.</p>
       )}
+      <RowContextMenu
+        menu={menu}
+        onClose={() => setMenu(null)}
+        onMove={(node) => moveAway?.beforeMoveAway(node.path) !== false && setMoving(node)}
+      />
+      <MoveDialog node={moving} workspaceId={workspaceId} onClose={() => setMoving(null)} moveAway={moveAway} />
     </div>
   );
 }
