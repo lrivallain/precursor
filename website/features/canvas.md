@@ -56,8 +56,8 @@ Each canvas has a header to **reload** it, **download** it, open it in the
 ## Keeping a canvas
 
 Canvases live with their conversation. To keep one for good, named and
-versioned, move it to another workspace: **Move to workspace…** on the canvas
-in **Files** (or on its whole folder, which then takes the folder's display
+versioned, move it to another workspace: right-click the canvas
+in **Files**, then **Move to workspace…** (or on its whole folder, which then takes the folder's display
 name). See [moving files](/features/workspaces#moving-a-file-to-another-workspace).
 
 - The blocks already in the conversation keep showing it, from its new place,

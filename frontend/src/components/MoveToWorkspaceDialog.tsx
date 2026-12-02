@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { FolderInput } from "lucide-react";
 import { call } from "../lib/apiClient";
 import {
   defaultMoveName,
@@ -10,7 +11,13 @@ import {
 import { useBusyAction } from "../lib/useBusyAction";
 import { clearResolvedPaths } from "../lib/workspaceRedirects";
 import type { Workspace, WorkspaceFileNode } from "../lib/types";
+import type { ContextMenuItem } from "./ContextMenu";
 import { Select } from "./Select";
+
+/** The "Move to workspace…" entry of a Files row's context menu. */
+export function moveToWorkspaceItem(onSelect: () => void): ContextMenuItem {
+  return { label: "Move to workspace…", icon: FolderInput, onSelect };
+}
 
 const FIELD = "w-full rounded border border-border bg-surface px-2 py-1.5 text-sm";
 const BUTTON = "px-3 py-1.5 rounded text-sm";

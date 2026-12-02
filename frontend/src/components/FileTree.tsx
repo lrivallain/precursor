@@ -6,7 +6,6 @@ import {
   FilePlus2,
   FileText,
   Folder,
-  FolderInput,
   FolderOpen,
   FolderPlus,
   RefreshCw,
@@ -14,7 +13,8 @@ import {
 } from "lucide-react";
 import { CanvasFolderActions, CanvasSearch } from "./CanvasFolderActions";
 import { InlineTitle } from "./InlineTitle";
-import { MoveToWorkspaceDialog } from "./MoveToWorkspaceDialog";
+import { ContextMenu } from "./ContextMenu";
+import { MoveToWorkspaceDialog, moveToWorkspaceItem } from "./MoveToWorkspaceDialog";
 import { setCanvasFolderName } from "../lib/canvasApi";
 import {
   filterByQuery,
@@ -101,37 +101,26 @@ function CreateRow({
 
 const headerButton = "p-1 rounded hover:bg-surface text-muted hover:text-text";
 
-// Opens "Move to workspace…" for a row (issue #557); nothing when the tree
-// doesn't offer moves. A file row has no hover strip, so it gets its own.
-function MoveButton({
-  node,
-  onPick,
-  reveal = false,
-}: {
+// A row's right-click menu. It holds "Move to workspace…" (#557); #559 adds the
+// row's other actions to `items`.
+interface RowMenu {
   node: WorkspaceFileNode;
-  onPick: ((n: WorkspaceFileNode) => void) | null;
-  reveal?: boolean;
+  x: number;
+  y: number;
+}
+
+function RowContextMenu({
+  menu,
+  onClose,
+  onMove,
+}: {
+  menu: RowMenu | null;
+  onClose: () => void;
+  onMove: (node: WorkspaceFileNode) => void;
 }) {
-  if (!onPick) return null;
-  const button = (
-    <button
-      className="p-0.5 rounded hover:bg-bg text-muted hover:text-text"
-      aria-label={`Move ${node.display_name ?? node.name} to another workspace`}
-      data-tooltip="Move to workspace…"
-      onClick={(e) => {
-        e.stopPropagation();
-        onPick(node);
-      }}
-    >
-      <FolderInput size={13} />
-    </button>
-  );
-  if (!reveal) return button;
-  return (
-    <span className="hover-reveal shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-      {button}
-    </span>
-  );
+  if (!menu) return null;
+  const items = [moveToWorkspaceItem(() => onMove(menu.node))];
+  return <ContextMenu x={menu.x} y={menu.y} label={nodeTitle(menu.node)} items={items} onClose={onClose} />;
 }
 
 function MoveDialog({
@@ -226,7 +215,15 @@ export function FileTree({
   onMovedAway?: () => void;
 }) {
   const [moving, setMoving] = useState<WorkspaceFileNode | null>(null);
-  const pickMove = workspaceId === undefined ? null : setMoving;
+  const [menu, setMenu] = useState<RowMenu | null>(null);
+  // Rows open their menu only where it has something to offer.
+  const rowMenu = (node: WorkspaceFileNode) =>
+    workspaceId === undefined
+      ? undefined
+      : (e: React.MouseEvent) => {
+          e.preventDefault();
+          setMenu({ node, x: e.clientX, y: e.clientY });
+        };
   const canvas = onCanvasFolderNamed !== undefined;
   const [query, setQuery] = useState("");
   const searching = canvas && query.trim() !== "";
@@ -387,6 +384,7 @@ export function FileTree({
               style={indent}
               data-tooltip={folderHint(node)}
               onClick={() => toggle(node.path)}
+              onContextMenu={rowMenu(node)}
               {...dragProps(node.path)}
               {...dropProps(node.path)}
             >
@@ -431,7 +429,6 @@ export function FileTree({
                 >
                   <FolderPlus size={13} />
                 </button>
-                <MoveButton node={node} onPick={pickMove} />
                 {onDeleteFolder && (
                   <button
                     className="p-0.5 rounded hover:bg-bg text-muted hover:text-red-500"
@@ -472,6 +469,7 @@ export function FileTree({
           onClick={(e) => {
             if (e.detail <= 1) onOpen(node.path);
           }}
+          onContextMenu={rowMenu(node)}
           {...dragProps(node.path)}
         >
           <FileText size={14} className="shrink-0 text-muted" />
@@ -480,7 +478,6 @@ export function FileTree({
             onRename={(name) => onRename(node.path, name)}
             className="flex-1 truncate"
           />
-          <MoveButton node={node} onPick={pickMove} reveal />
           {code && (
             <span
               className="text-[10px] font-mono text-amber-500 shrink-0"
@@ -507,6 +504,7 @@ export function FileTree({
       {searching && tree.length === 0 && (
         <p className="px-3 py-2 text-xs text-muted">No canvas matches “{query.trim()}”.</p>
       )}
+      <RowContextMenu menu={menu} onClose={() => setMenu(null)} onMove={setMoving} />
       <MoveDialog node={moving} workspaceId={workspaceId} onClose={() => setMoving(null)} onMoved={onMovedAway} />
     </div>
   );

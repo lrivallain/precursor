@@ -188,7 +188,7 @@ review a repository inside a conversation.
 - **Refresh files** (circular arrow in the Files header) reloads the tree and
   git status after an assistant, command or other app changed files.
 - Double-click a name to rename it. Hover a folder for **New file**, **New
-  folder**, **Move to workspace…** and **Delete folder**; hover a file for
+  folder** and **Delete folder**. Right-click a file or a folder for
   **Move to workspace…**.
 - Deleting a folder or a whole workspace (trash icon in its header) needs you to
   type its name (a **Copy** button helps). The dialog says how many files go and
@@ -271,7 +271,7 @@ rail).
 
 ## Moving a file to another workspace
 
-**Move to workspace…** (the folder-with-arrow icon on a row) moves a file or a
+**Move to workspace…** (right-click a row in **Files**) moves a file or a
 folder to another workspace, into the folder and under the name you pick. It is
 a move, not a copy: the file leaves its old place. A
 [canvas](/features/canvas#keeping-a-canvas) you want to keep, for instance,
