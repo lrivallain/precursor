@@ -74,6 +74,7 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | A conversation's canvases (built-in `canvas` workspace, one folder per conversation), their state and prompt block | `canvases.py` (`write_canvas`, `list_canvases`, `ensure_canvas_workspace`) | `services/canvases.py` |
 | A canvas folder's display name in the Files tree (user override, else the conversation's title) | `canvas_folders.describe_folders`, `set_folder_name` | `services/canvas_folders.py` |
 | A skill shipped with Precursor | a `SKILL.md` in `builtin_skills/<name>/`; `skills.builtin_instructions(name)` reads it | `builtin_skills/`, `services/skills.py` |
+| Move a file or folder to another workspace; where a moved path is now (one hop); keep artifacts and links following a move or an in-app rename | `workspace_move.move`; `workspace_redirects.resolve` / `apply_moves`; a moved canvas: `canvas_moves` (`locate`, `moved_canvases`, `state_of`) | `services/workspace_move.py`, `services/workspace_redirects.py`, `services/canvas_moves.py` |
 | Links to topics, chats and messages | `app_base_url`, `topic_paths`, `message_path` | `services/links.py`, `services/message_links.py` |
 
 Conventions that keep this reusable:
@@ -121,6 +122,7 @@ Conventions that keep this reusable:
 | A bare-key shortcut that must not fire while typing | `isTypingTarget(e)`; the `t` tab sequence: `leaderStep` | `lib/typingTarget.ts`, `lib/tabLeader.ts` |
 | Live speech capture that outlives its view (one at a time), its state and stop action | `liveCaptureStore` / `useLiveCapture()`; the Live view's handle is `useConversationTranscriber` | `lib/liveCaptureStore.ts`, `lib/liveCaptureSession.ts` |
 | The M365 agenda (WorkIQ) and its Past / Current & upcoming list; hide M365 surfaces when WorkIQ is off | `useAgenda()`, `MeetingAgendaList`, `useM365Enabled()` | `lib/useAgenda.ts`, `components/MeetingAgendaList.tsx`, `lib/settingsStore.ts` |
+| Follow a workspace path that may have moved (a canvas fence, a deep link) | `useResolvedPath`, `useFollowMovedFile`, `resolveWorkspacePath` | `lib/workspaceRedirects.ts` |
 | Show a conversation canvas, or render a workspace file's preview | `CanvasBlock` (```canvas fence), `parseCanvasRef`, `WorkspaceFilePreview`, `workspaceFileTypes` | `components/CanvasBlock.tsx`, `lib/canvas.ts`, `components/WorkspaceFilePreview.tsx` |
 | A settings tab whose form is a slice of the settings, saved as the changed fields | `usePickedSettings(pick, changed)`; a labelled checkbox: `SettingToggle` | `components/settings/usePickedSettings.ts`, `components/settings/SettingToggle.tsx` |
 | A banner shown above every section | add it to `AppBanners` | `components/AppBanners.tsx` |

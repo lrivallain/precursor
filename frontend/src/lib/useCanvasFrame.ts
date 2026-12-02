@@ -1,7 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { call } from "./apiClient";
 import {
-  CANVAS_WORKSPACE_SLUG,
   fillComposer,
   overflowOverride,
   readCanvasMessage,
@@ -52,9 +51,10 @@ export async function askFromCanvas(
   frame: Element | null,
 ): Promise<void> {
   if (fillComposer(text, frame)) return;
-  const discussion = await conversationOf(canvas.conversationId);
+  // A canvas shown from a `ws:` reference has no conversation of its own.
+  const discussion = canvas.conversationId ? await conversationOf(canvas.conversationId) : null;
   if (!discussion) return;
-  openWorkspaceFile(CANVAS_WORKSPACE_SLUG, canvas.path, discussion);
+  openWorkspaceFile(canvas.slug, canvas.path, discussion);
   fillWhenReady(text);
 }
 

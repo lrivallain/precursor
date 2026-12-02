@@ -50,7 +50,30 @@ Each canvas has a header to **reload** it, **download** it, open it in the
   ```
   ````
 
-- Deleting a conversation deletes its canvas folder.
+- Deleting a conversation deletes its canvas folder. Canvases moved out of it
+  stay where they are.
+
+## Keeping a canvas
+
+Canvases live with their conversation. To keep one for good, named and
+versioned, move it to another workspace: **Move to workspace…** on the canvas
+in **Files** (or on its whole folder, which then takes the folder's display
+name). See [moving files](/features/workspaces#moving-a-file-to-another-workspace).
+
+- The blocks already in the conversation keep showing it, from its new place,
+  and an interactive canvas keeps its saved state.
+- The assistant still finds it by name: `read_canvas`, `edit_canvas` and
+  `write_canvas` act on the moved file, and new replies show it with a block
+  that names its workspace:
+
+  ````markdown
+  ```canvas
+  ws:notes/diagrams/slow-start.canvas.html
+  ```
+  ````
+
+- If it is later renamed or deleted outside Precursor, the block says so instead
+  of showing a broken frame.
 
 The assistant draws with the canvas tools of the built-in `precursor`
 [MCP server](/features/mcp#as-a-server-exposing-your-conversations)

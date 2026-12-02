@@ -81,6 +81,7 @@ from precursor.backend.models.workflow_state import (
     WorkflowState,
 )
 from precursor.backend.models.workspace import Workspace
+from precursor.backend.models.workspace_redirect import WorkspaceRedirect
 
 __all__ = [
     "AGENT_ARTIFACT_KINDS",
@@ -151,4 +152,5 @@ __all__ = [
     "WorkflowState",
     "WorkflowStep",
     "Workspace",
+    "WorkspaceRedirect",
 ]

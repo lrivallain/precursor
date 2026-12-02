@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { workspaceRawUrl } from "../lib/api";
-import { CANVAS_WORKSPACE_SLUG, parseCanvasRef } from "../lib/canvas";
+import { canvasRefAt } from "../lib/canvas";
 import { useCanvasFrame } from "../lib/useCanvasFrame";
 import { isDrawio, isHtml, isMarkdown, isMermaid, isSvg } from "../lib/workspaceFileTypes";
 import { DrawioEditor } from "./DrawioEditor";
@@ -45,7 +45,7 @@ export function WorkspaceFilePreview({
 /** An HTML page; a canvas among them can hand a question to its conversation. */
 function HtmlPreview({ slug, path, version }: { slug: string; path: string; version: number }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  useCanvasFrame(ref, slug === CANVAS_WORKSPACE_SLUG ? parseCanvasRef(path) : null);
+  useCanvasFrame(ref, canvasRefAt(slug, path));
   return (
     <iframe
       ref={ref}

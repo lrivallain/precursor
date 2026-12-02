@@ -5,6 +5,7 @@ import {
   canvasKind,
   overflowOverride,
   canvasRawUrl,
+  canvasRefAt,
   parseCanvasRef,
   readCanvasMessage,
 } from "./canvas";
@@ -14,6 +15,7 @@ const CONV = "0f8fad5b-d9cb-469f-a165-70867728950e";
 describe("parseCanvasRef", () => {
   it("reads a canvas path of each kind", () => {
     expect(parseCanvasRef(`${CONV}/slow-start.canvas.html\n`)).toEqual({
+      slug: "canvas",
       path: `${CONV}/slow-start.canvas.html`,
       conversationId: CONV,
       name: "slow-start",
@@ -32,13 +34,36 @@ describe("parseCanvasRef", () => {
     expect(parseCanvasRef(`${CONV}/.state/a.svg`)).toBeNull();
     expect(parseCanvasRef(`${CONV}/Bad Name.svg`)).toBeNull();
   });
+
+  it("reads a canvas moved to another workspace (ws:<slug>/<path>)", () => {
+    expect(parseCanvasRef("ws:notes/kept/Slow start.canvas.html")).toEqual({
+      slug: "notes",
+      path: "kept/Slow start.canvas.html",
+      conversationId: null,
+      name: "Slow start",
+      kind: "html",
+    });
+    expect(parseCanvasRef(`ws:canvas/${CONV}/a.svg`)?.conversationId).toBe(CONV);
+    expect(parseCanvasRef("ws:notes/readme.md")).toBeNull();
+    expect(parseCanvasRef("ws:notes/../x.svg")).toBeNull();
+    expect(parseCanvasRef("ws:/a.svg")).toBeNull();
+    expect(parseCanvasRef("ws:notes/.svg")).toBeNull();
+  });
+
+  it("finds a canvas at any workspace path", () => {
+    expect(canvasRefAt("notes", "a/b.mmd")?.kind).toBe("mermaid");
+    expect(canvasRefAt("notes", "a/b.md")).toBeNull();
+    expect(canvasRefAt("canvas", `${CONV}/a.svg`)?.conversationId).toBe(CONV);
+  });
 });
 
 describe("canvas urls", () => {
   it("builds the raw link", () => {
     expect(canvasKind("A.CANVAS.HTML")).toBe("html");
-    expect(canvasRawUrl(`${CONV}/a.svg`)).toBe(`/raw/canvas/${CONV}/a.svg`);
-    expect(canvasRawUrl(`${CONV}/a.svg`, 3)).toBe(`/raw/canvas/${CONV}/a.svg?v=3`);
+    const ref = { slug: "canvas", path: `${CONV}/a.svg` };
+    expect(canvasRawUrl(ref)).toBe(`/raw/canvas/${CONV}/a.svg`);
+    expect(canvasRawUrl(ref, 3)).toBe(`/raw/canvas/${CONV}/a.svg?v=3`);
+    expect(canvasRawUrl({ slug: "my notes", path: "a b/c.svg" })).toBe("/raw/my%20notes/a%20b/c.svg");
   });
 });
 

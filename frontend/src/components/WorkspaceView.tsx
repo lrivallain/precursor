@@ -59,6 +59,8 @@ import {
 import type { CodeEditorHandle, EditorMarker } from "./CodeEditor";
 import { lineChanges } from "../lib/diffGutter";
 import { resolveLinkedFile } from "../lib/workspaceLink";
+import { useFollowMovedFile } from "../lib/workspaceRedirects";
+import { droppedPath, renamedPath } from "../lib/fileTreePaths";
 import type { LineChange } from "../lib/diffGutter";
 import { PlainTextEditor } from "./PlainTextEditor";
 import type {
@@ -347,6 +349,8 @@ export function WorkspaceView({
     if (target && target !== activePath) void openFile(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files, initialPath]);
+  const linked = !initialPath || files.length === 0 || resolveLinkedFile(files, initialPath) !== null;
+  useFollowMovedFile(area.slug, initialPath, linked, setError);
 
   async function openFile(path: string, refresh = false): Promise<void> {
     if (refresh ? loadingFile || saving : path === activePath && !diff) return;
@@ -442,19 +446,10 @@ export function WorkspaceView({
   }
 
   async function handleRename(oldPath: string, newName: string): Promise<void> {
-    const cleaned = newName.trim().replace(/^\/+|\/+$/g, "").replace(/\/{2,}/g, "/");
-    const slash = oldPath.lastIndexOf("/");
-    const parent = slash === -1 ? "" : oldPath.slice(0, slash);
-    const newPath = parent ? `${parent}/${cleaned}` : cleaned;
-    if (!cleaned) return;
-    await applyPathChange(oldPath, newPath);
+    const newPath = renamedPath(oldPath, newName);
+    if (newPath) await applyPathChange(oldPath, newPath);
   }
-
-  async function handleMove(src: string, targetDir: string): Promise<void> {
-    const name = src.slice(src.lastIndexOf("/") + 1);
-    const newPath = targetDir ? `${targetDir}/${name}` : name;
-    await applyPathChange(src, newPath);
-  }
+  const handleMove = (src: string, dir: string) => applyPathChange(src, droppedPath(src, dir));
 
   async function submitCreate(name: string): Promise<void> {
     if (!pendingCreate) return;
@@ -983,6 +978,8 @@ export function WorkspaceView({
               onMove={handleMove}
               onDeleteFolder={(path) => void deleteFolder(path)}
               onCanvasFolderNamed={area.hosts_canvases ? refreshFiles : undefined}
+              workspaceId={area.id}
+              onMovedAway={() => void refreshFiles()}
             />
           </div>
           )}

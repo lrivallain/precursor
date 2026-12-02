@@ -45,6 +45,7 @@ from precursor.backend.schemas import (
 from precursor.backend.services import canvas_folders
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_git as git
+from precursor.backend.services import workspace_redirects as redirects
 from precursor.backend.services.definitions import anchors as definition_anchors
 from precursor.backend.services.definitions import home as definitions_home
 from precursor.backend.services.definitions import overlay as definition_overlay
@@ -308,6 +309,7 @@ async def rename_endpoint(
     dst = payload.new_path.strip().strip("/")
     root = browse_root(ws)
     try:
+        files = fs.files_under(root, src)
         fs.rename(root, src, dst)
         node_type = "dir" if fs.safe_join(root, dst).is_dir() else "file"
     except fs.UnsafePathError as exc:
@@ -318,6 +320,9 @@ async def rename_endpoint(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A file or folder already exists at the destination"
         ) from exc
+    # Links to the old name follow it (as after a move to another workspace).
+    await redirects.apply_moves(session, ws.id, ws.id, [(f, dst + f[len(src) :]) for f in files])
+    await session.commit()
     return FileNode(path=dst, name=dst.rsplit("/", 1)[-1], type=node_type)
 
 

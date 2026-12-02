@@ -12,7 +12,6 @@ import {
   Shapes,
 } from "lucide-react";
 import {
-  CANVAS_WORKSPACE_SLUG,
   canvasFileName,
   canvasRawUrl,
   MAX_FRAME_HEIGHT,
@@ -27,6 +26,7 @@ import { MermaidBlock } from "./MermaidBlock";
 import { SvgBlock } from "./SvgBlock";
 import { CANVAS_COLOR } from "./WorkspaceIcon";
 import { useIsActiveTab } from "../lib/tabContext";
+import { movedNotice, useResolvedPath } from "../lib/workspaceRedirects";
 
 const KIND_LABEL: Record<CanvasKind, string> = {
   html: "Interactive",
@@ -49,7 +49,32 @@ const ACTION =
  * draw.io diagram, a Mermaid diagram or an SVG, read from the canvas workspace.
  * The header opens it full screen, in the Files section, or downloads it.
  */
-export function CanvasBlock({ canvas }: { canvas: CanvasRef }) {
+export function CanvasBlock({ canvas: written }: { canvas: CanvasRef }) {
+  // A canvas moved to another workspace is shown from there (#557).
+  const found = useResolvedPath(written.slug, written.path);
+  if (!found) return <CanvasFrame>{loading}</CanvasFrame>;
+  if (found.status === "missing" || !found.slug) {
+    return (
+      <CanvasFrame>
+        <CanvasNotice icon={<AlertTriangle size={14} />}>
+          {written.name}: {movedNotice(found)}
+        </CanvasNotice>
+      </CanvasFrame>
+    );
+  }
+  const canvas = { ...written, slug: found.slug, path: found.path, workspaceId: found.workspace_id };
+  return <LocatedCanvas key={`${canvas.slug}/${canvas.path}`} canvas={canvas} />;
+}
+
+const loading = (
+  <CanvasNotice icon={<Loader2 size={14} className="animate-spin" />}>Loading canvas…</CanvasNotice>
+);
+
+function CanvasFrame({ children }: { children: ReactNode }) {
+  return <div className="not-prose my-3 rounded-lg border border-border bg-bg">{children}</div>;
+}
+
+function LocatedCanvas({ canvas }: { canvas: CanvasRef }) {
   const [version, setVersion] = useState(() => Date.now());
   const [expanded, setExpanded] = useState(false);
   const [showSource, setShowSource] = useState(false);
@@ -138,7 +163,7 @@ function CanvasHeader({
         </button>
         <a
           className={ACTION}
-          href={canvasRawUrl(canvas.path, version)}
+          href={canvasRawUrl(canvas, version)}
           download={canvasFileName(canvas)}
           aria-label="Download canvas"
           data-tooltip="Download"
@@ -147,14 +172,14 @@ function CanvasHeader({
         </a>
         <a
           className={ACTION}
-          href={workspaceFileUrl(CANVAS_WORKSPACE_SLUG, canvas.path) ?? undefined}
+          href={workspaceFileUrl(canvas.slug, canvas.path) ?? undefined}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
             e.preventDefault();
-            openWorkspaceFile(CANVAS_WORKSPACE_SLUG, canvas.path);
+            openWorkspaceFile(canvas.slug, canvas.path);
           }}
-          aria-label="Open in the canvas workspace"
-          data-tooltip="Open in the canvas workspace"
+          aria-label="Open in the Files section"
+          data-tooltip="Open in the Files section"
         >
           <ExternalLink size={13} />
         </a>
@@ -199,7 +224,7 @@ function HtmlCanvas({ canvas, version, expanded }: CanvasViewProps) {
     <iframe
       ref={ref}
       title={canvas.name}
-      src={canvasRawUrl(canvas.path, version)}
+      src={canvasRawUrl(canvas, version)}
       sandbox="allow-scripts allow-same-origin allow-downloads allow-popups allow-modals"
       className="block w-full border-0 bg-bg"
       style={{ height: expanded ? "100%" : height }}
@@ -207,28 +232,28 @@ function HtmlCanvas({ canvas, version, expanded }: CanvasViewProps) {
   );
 }
 
-function useCanvasSource(path: string, version: number) {
+function useCanvasSource(canvas: CanvasRef, version: number) {
   const [source, setSource] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    fetchCanvasSource(path, version)
+    fetchCanvasSource(canvas, version)
       .then((text) => !cancelled && setSource(text))
       .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       cancelled = true;
     };
-  }, [path, version]);
+    // The block remounts when the canvas's place changes (its key).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
   return { source, error };
 }
 
 function SourceCanvas({ canvas, version, expanded, showSource }: CanvasViewProps) {
-  const { source, error } = useCanvasSource(canvas.path, version);
+  const { source, error } = useCanvasSource(canvas, version);
   if (error) return <CanvasNotice icon={<AlertTriangle size={14} />}>{error}</CanvasNotice>;
-  if (source === null) {
-    return <CanvasNotice icon={<Loader2 size={14} className="animate-spin" />}>Loading canvas…</CanvasNotice>;
-  }
+  if (source === null) return loading;
   if (showSource && HAS_SOURCE_VIEW.has(canvas.kind)) {
     return (
       <pre className="!my-0 !rounded-none !border-0 overflow-x-auto">
@@ -238,19 +263,22 @@ function SourceCanvas({ canvas, version, expanded, showSource }: CanvasViewProps
   }
   if (canvas.kind === "mermaid") return <MermaidBlock code={source} bare />;
   if (canvas.kind === "svg") return <SvgBlock code={source} bare />;
-  return <DrawioCanvas path={canvas.path} xml={source} expanded={expanded} />;
+  return <DrawioCanvas canvas={canvas} xml={source} expanded={expanded} />;
 }
 
 const DRAWIO_AUTOSAVE_MS = 1500;
 
 /** Edits made in the inline editor are saved back to the canvas as you go. */
-function DrawioCanvas({ path, xml, expanded }: { path: string; xml: string; expanded: boolean }) {
+function DrawioCanvas({ canvas, xml, expanded }: { canvas: CanvasRef; xml: string; expanded: boolean }) {
+  const { path } = canvas;
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef(xml);
   const save = useCallback(() => {
     window.clearTimeout(timer.current);
-    if (latest.current !== xml) void saveCanvasSource(path, latest.current);
-  }, [path, xml]);
+    if (latest.current !== xml) void saveCanvasSource(canvas, latest.current);
+    // `canvas` changes identity each render; its place is in the deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, canvas.workspaceId, xml]);
   useEffect(() => save, [save]);
   return (
     <div style={{ height: expanded ? "100%" : DRAWIO_HEIGHT }}>

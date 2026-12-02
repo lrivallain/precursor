@@ -188,7 +188,8 @@ review a repository inside a conversation.
 - **Refresh files** (circular arrow in the Files header) reloads the tree and
   git status after an assistant, command or other app changed files.
 - Double-click a name to rename it. Hover a folder for **New file**, **New
-  folder** and **Delete folder**.
+  folder**, **Move to workspace…** and **Delete folder**; hover a file for
+  **Move to workspace…**.
 - Deleting a folder or a whole workspace (trash icon in its header) needs you to
   type its name (a **Copy** button helps). The dialog says how many files go and
   whether they can come back (in git, committed files are restorable from
@@ -264,8 +265,33 @@ rail).
   touching the file.
 - Clicking an artifact opens the workspace on that file **with the
   conversation beside it**.
-- Links follow the path. A file that is renamed or deleted stays listed, marked
-  **missing**.
+- Links follow the path. A file renamed or
+  [moved](#moving-a-file-to-another-workspace) in Precursor follows; one
+  renamed or deleted elsewhere stays listed, marked **missing**.
+
+## Moving a file to another workspace
+
+**Move to workspace…** (the folder-with-arrow icon on a row) moves a file or a
+folder to another workspace, into the folder and under the name you pick. It is
+a move, not a copy: the file leaves its old place. A
+[canvas](/features/canvas#keeping-a-canvas) you want to keep, for instance,
+moves out of the Canvas workspace into a git workspace where it is versioned.
+
+Nothing that pointed at the file breaks:
+
+- The conversations it is attached to list it at its new place.
+- Links that name the old place (canvas blocks and links in messages, the
+  **Open** chips on tool calls) lead to the new one, and an interactive
+  canvas keeps its saved state, which moves beside it (`.state/<name>.json`).
+- A rename made in Precursor after the move is followed too. A rename or delete
+  made outside it (git, an editor) can't be: the old link then says the file
+  was moved or deleted, and where it was last seen.
+
+The move is refused, and nothing changes, when a file of that name already
+exists at the target, for definition files, into the Canvas workspace, into a
+git workspace with unresolved conflicts, while a reply is being written in a
+conversation using the file, and for more than 500 files at once. A target
+with uncommitted changes is fine: commit the moved file with them.
 
 ## Jumping from a conversation to the file
 

@@ -28,7 +28,7 @@ from precursor.backend.models import (
     Workspace,
 )
 from precursor.backend.schemas.artifact import ArtifactRead, DiscussionItem, WorkspaceTurnContext
-from precursor.backend.services import canvases
+from precursor.backend.services import canvas_moves, canvases
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services.app_settings import resolve_mcp_expose
 from precursor.backend.services.workspaces import browse_root
@@ -293,7 +293,9 @@ async def artifacts_prompt(session: AsyncSession, kind: ContainerKind, container
     if (await resolve_mcp_expose(session)).get("canvas"):
         conversation_id = await canvases.conversation_public_id(session, kind, container_id)
         if conversation_id:
-            blocks.append(canvases.canvas_prompt(conversation_id))
+            moved = await canvas_moves.moved_canvases(session, conversation_id)
+            refs = [(m.name, m.kind, m.ref) for m in moved]
+            blocks.append(canvases.canvas_prompt(conversation_id, refs))
     return "\n\n".join(b for b in blocks if b)
 
 

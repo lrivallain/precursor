@@ -90,6 +90,35 @@ class FileRename(BaseModel):
     new_path: str = Field(min_length=1)
 
 
+class FileMove(BaseModel):
+    """Move a file or folder to another workspace (or elsewhere in this one)."""
+
+    path: str = Field(min_length=1)
+    target_workspace_id: int
+    # Full relative path in the target workspace, the moved item's name included.
+    target_path: str = Field(min_length=1)
+
+
+class FileMoveResult(BaseModel):
+    node: FileNode
+    workspace_id: int
+    slug: str
+    # Files moved, a canvas's saved state included.
+    moved: int
+
+
+class ResolvedPath(BaseModel):
+    """Where a workspace path is now: here, moved (followed once), or missing.
+
+    For ``missing``, the workspace and path are the last known place.
+    """
+
+    status: Literal["here", "moved", "missing"]
+    workspace_id: int | None = None
+    slug: str | None = None
+    path: str
+
+
 class CommitRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     # When provided, only these paths are staged and committed; otherwise all

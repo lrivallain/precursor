@@ -22,7 +22,7 @@ from precursor.backend.schemas import (
     TopicNoteSend,
 )
 from precursor.backend.schemas.topic import TopicRead
-from precursor.backend.services import canvases, side_chat_notes, step_plans
+from precursor.backend.services import canvas_moves, canvases, side_chat_notes, step_plans
 from precursor.backend.services import roles as roles_service
 from precursor.backend.services.collections import (
     resolve_collection_default_role,
@@ -207,6 +207,7 @@ async def delete_chat(
     await session.delete(chat)
     await session.commit()
     canvases.remove_conversation_canvases(public_id)
+    await canvas_moves.forget_conversation(session, public_id)
     for plan_id in detached_plans:
         await publish_step_plan_changed(plan_id)
     if parent_topic_id is not None:

@@ -1,6 +1,7 @@
 // Conversation canvases: files in the built-in "canvas" workspace, one folder per
 // conversation (services/canvases.py). A reply shows one with a ```canvas fence
-// whose body is the canvas path, `<conversation_id>/<name><suffix>`.
+// whose body is the canvas path, `<conversation_id>/<name><suffix>`, or
+// `ws:<slug>/<path>` for a canvas moved to another workspace (#557).
 
 export const CANVAS_WORKSPACE_SLUG = "canvas";
 
@@ -18,10 +19,15 @@ const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 const FILE_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
 export interface CanvasRef {
+  /** The workspace the canvas is in: `canvas`, or another after a move (#557). */
+  slug: string;
   path: string;
-  conversationId: string;
+  /** The conversation that drew it; null for a `ws:` reference. */
+  conversationId: string | null;
   name: string;
   kind: CanvasKind;
+  /** Set once resolved: where it was found, for saving the draw.io source. */
+  workspaceId?: number | null;
 }
 
 export function canvasKind(path: string): CanvasKind | null {
@@ -30,25 +36,52 @@ export function canvasKind(path: string): CanvasKind | null {
   return null;
 }
 
-/** Read a ```canvas fence body; null when it isn't a canvas path. */
+function nameOf(file: string, kind: CanvasKind): string {
+  const suffix = SUFFIXES.find(([k]) => k === kind)![1];
+  return file.slice(0, -suffix.length);
+}
+
+/** A canvas file anywhere: `slug` + `path`; null when the path isn't a canvas. */
+export function canvasRefAt(slug: string, path: string): CanvasRef | null {
+  if (slug === CANVAS_WORKSPACE_SLUG) return parseCanvasRef(path);
+  const parts = path.replace(/^\/+/, "").split("/");
+  if (!slug || parts.some((p) => !p || p === "." || p === "..")) return null;
+  const file = parts[parts.length - 1];
+  const kind = canvasKind(file);
+  if (!kind || !nameOf(file, kind)) return null;
+  return { slug, path: parts.join("/"), conversationId: null, name: nameOf(file, kind), kind };
+}
+
+/**
+ * Read a ```canvas fence body; null when it isn't a canvas path. Either a
+ * conversation's canvas, `<conversation_id>/<name><suffix>`, or a canvas in
+ * any workspace, `ws:<slug>/<path>` (one moved out of its conversation).
+ */
 export function parseCanvasRef(body: string): CanvasRef | null {
-  const path = body.trim().replace(/^\/+/, "");
+  const trimmed = body.trim();
+  if (trimmed.startsWith("ws:")) {
+    const rest = trimmed.slice(3);
+    const slash = rest.indexOf("/");
+    if (slash <= 0) return null;
+    const slug = rest.slice(0, slash);
+    return slug === CANVAS_WORKSPACE_SLUG ? parseCanvasRef(rest.slice(slash + 1)) : canvasRefAt(slug, rest.slice(slash + 1));
+  }
+  const path = trimmed.replace(/^\/+/, "");
   const parts = path.split("/");
   if (parts.length !== 2) return null;
   const [conversationId, file] = parts;
   if (!CONVERSATION_ID.test(conversationId)) return null;
   const kind = canvasKind(file);
   if (!kind) return null;
-  const suffix = SUFFIXES.find(([k]) => k === kind)![1];
-  const name = file.slice(0, -suffix.length);
+  const name = nameOf(file, kind);
   if (!FILE_NAME.test(name)) return null;
-  return { path, conversationId, name, kind };
+  return { slug: CANVAS_WORKSPACE_SLUG, path, conversationId, name, kind };
 }
 
 /** Where `/raw` serves the canvas (also the base for its relative links). */
-export function canvasRawUrl(path: string, version = 0): string {
-  const encoded = path.split("/").map(encodeURIComponent).join("/");
-  return `/raw/${CANVAS_WORKSPACE_SLUG}/${encoded}${version ? `?v=${version}` : ""}`;
+export function canvasRawUrl(ref: Pick<CanvasRef, "slug" | "path">, version = 0): string {
+  const encoded = [ref.slug, ...ref.path.split("/")].map(encodeURIComponent).join("/");
+  return `/raw/${encoded}${version ? `?v=${version}` : ""}`;
 }
 
 export function canvasFileName(ref: CanvasRef): string {

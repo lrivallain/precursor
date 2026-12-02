@@ -17,6 +17,7 @@ import json
 import logging
 import re
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -215,22 +216,41 @@ def apply_edits(content: str, edits: list[dict[str, str]]) -> str:
     return content
 
 
+def state_rel(path: str) -> str | None:
+    """The state file beside a canvas at ``path`` (any workspace), or None."""
+    parent, _, file = path.rpartition("/")
+    kind = kind_for(file)
+    if kind is None:
+        return None
+    base = file[: -len(SUFFIXES[kind])]
+    return f"{parent}/{STATE_DIR}/{base}.json" if parent else f"{STATE_DIR}/{base}.json"
+
+
 def _state_path(conversation_id: str, name: str) -> str:
     return f"{check_conversation_id(conversation_id)}/{STATE_DIR}/{canvas_name(name)}.json"
 
 
 def read_state(conversation_id: str, name: str) -> Any:
+    return read_state_at(canvas_root(), _state_path(conversation_id, name))
+
+
+def write_state(conversation_id: str, name: str, state: Any) -> None:
+    write_state_at(canvas_root(), _state_path(conversation_id, name), state)
+
+
+def read_state_at(root: Path, rel: str) -> Any:
+    """A canvas's saved state, wherever the canvas lives (null when none)."""
     try:
-        return json.loads(fs.read_text(canvas_root(), _state_path(conversation_id, name)))
+        return json.loads(fs.read_text(root, rel))
     except (FileNotFoundError, ValueError):
         return None
 
 
-def write_state(conversation_id: str, name: str, state: Any) -> None:
+def write_state_at(root: Path, rel: str, state: Any) -> None:
     text = json.dumps(state, ensure_ascii=False)
     if len(text.encode("utf-8")) > MAX_STATE_BYTES:
         raise CanvasError(f"A canvas state is limited to {MAX_STATE_BYTES // 1_000} KB.")
-    fs.write_text(canvas_root(), _state_path(conversation_id, name), text)
+    fs.write_text(root, rel, text)
 
 
 def remove_conversation_canvases(conversation_id: str) -> None:
@@ -269,8 +289,12 @@ def is_conversation_id(value: str) -> bool:
     return _CONVERSATION_ID_RE.match(value) is not None
 
 
-def canvas_prompt(conversation_id: str) -> str:
-    """What a turn is told about drawing in this conversation."""
+def canvas_prompt(conversation_id: str, moved: Sequence[tuple[str, str, str]] = ()) -> str:
+    """What a turn is told about drawing in this conversation.
+
+    ``moved`` lists the canvases moved to another workspace, as
+    ``(name, kind, fence body)``: the tools still take their name.
+    """
     lines = [
         "Canvases: you can illustrate this conversation with visuals the user sees inline "
         "(interactive HTML, draw.io diagrams, Mermaid, SVG). Reach for one when a picture, a "
@@ -284,4 +308,12 @@ def canvas_prompt(conversation_id: str) -> str:
         lines.append("Canvases of this conversation (read_canvas / edit_canvas take the name):")
         for c in canvases[:MAX_PROMPT_CANVASES]:
             lines.append(f"- {c.name} ({c.kind}, embed path: {c.path})")
+    room = max(0, MAX_PROMPT_CANVASES - len(canvases))
+    if moved and room:
+        lines.append(
+            "Canvases moved out of this conversation to another workspace (the canvas tools "
+            "still take the name; embed them with the fence body shown):"
+        )
+        for name, kind, ref in moved[:room]:
+            lines.append(f"- {name} ({kind}, embed path: {ref})")
     return "\n".join(lines)

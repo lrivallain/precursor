@@ -6,6 +6,7 @@ import {
   FilePlus2,
   FileText,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   RefreshCw,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { CanvasFolderActions, CanvasSearch } from "./CanvasFolderActions";
 import { InlineTitle } from "./InlineTitle";
+import { MoveToWorkspaceDialog } from "./MoveToWorkspaceDialog";
 import { setCanvasFolderName } from "../lib/canvasApi";
 import {
   filterByQuery,
@@ -99,9 +101,56 @@ function CreateRow({
 
 const headerButton = "p-1 rounded hover:bg-surface text-muted hover:text-text";
 
-// The Files pane header's buttons: create at the root, and reload the tree
-// (files written outside the app, e.g. by an agent or the git CLI). In a
-// narrowed pane the header wraps and these drop to their own line, right-aligned.
+// Opens "Move to workspace…" for a row (issue #557); nothing when the tree
+// doesn't offer moves. A file row has no hover strip, so it gets its own.
+function MoveButton({
+  node,
+  onPick,
+  reveal = false,
+}: {
+  node: WorkspaceFileNode;
+  onPick: ((n: WorkspaceFileNode) => void) | null;
+  reveal?: boolean;
+}) {
+  if (!onPick) return null;
+  const button = (
+    <button
+      className="p-0.5 rounded hover:bg-bg text-muted hover:text-text"
+      aria-label={`Move ${node.display_name ?? node.name} to another workspace`}
+      data-tooltip="Move to workspace…"
+      onClick={(e) => {
+        e.stopPropagation();
+        onPick(node);
+      }}
+    >
+      <FolderInput size={13} />
+    </button>
+  );
+  if (!reveal) return button;
+  return (
+    <span className="hover-reveal shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+      {button}
+    </span>
+  );
+}
+
+function MoveDialog({
+  node,
+  workspaceId,
+  onClose,
+  onMoved,
+}: {
+  node: WorkspaceFileNode | null;
+  workspaceId: number | undefined;
+  onClose: () => void;
+  onMoved?: () => void;
+}) {
+  if (!node || workspaceId === undefined) return null;
+  return (
+    <MoveToWorkspaceDialog fromId={workspaceId} node={node} onClose={onClose} onMoved={() => onMoved?.()} />
+  );
+}
+
 export function FileTreeActions({
   refreshing,
   onCreate,
@@ -155,6 +204,8 @@ export function FileTree({
   onMove,
   onDeleteFolder,
   onCanvasFolderNamed,
+  workspaceId,
+  onMovedAway,
 }: {
   files: WorkspaceFileNode[];
   activePath: string | null;
@@ -170,7 +221,12 @@ export function FileTree({
   // Set in the canvas workspace: its folders are named in the database, not
   // renamed on disk, and the tree can be searched. Reloads the tree.
   onCanvasFolderNamed?: () => Promise<unknown>;
+  // Set to offer "Move to workspace…" on each row; called after a move.
+  workspaceId?: number;
+  onMovedAway?: () => void;
 }) {
+  const [moving, setMoving] = useState<WorkspaceFileNode | null>(null);
+  const pickMove = workspaceId === undefined ? null : setMoving;
   const canvas = onCanvasFolderNamed !== undefined;
   const [query, setQuery] = useState("");
   const searching = canvas && query.trim() !== "";
@@ -375,6 +431,7 @@ export function FileTree({
                 >
                   <FolderPlus size={13} />
                 </button>
+                <MoveButton node={node} onPick={pickMove} />
                 {onDeleteFolder && (
                   <button
                     className="p-0.5 rounded hover:bg-bg text-muted hover:text-red-500"
@@ -423,6 +480,7 @@ export function FileTree({
             onRename={(name) => onRename(node.path, name)}
             className="flex-1 truncate"
           />
+          <MoveButton node={node} onPick={pickMove} reveal />
           {code && (
             <span
               className="text-[10px] font-mono text-amber-500 shrink-0"
@@ -449,6 +507,7 @@ export function FileTree({
       {searching && tree.length === 0 && (
         <p className="px-3 py-2 text-xs text-muted">No canvas matches “{query.trim()}”.</p>
       )}
+      <MoveDialog node={moving} workspaceId={workspaceId} onClose={() => setMoving(null)} onMoved={onMovedAway} />
     </div>
   );
 }

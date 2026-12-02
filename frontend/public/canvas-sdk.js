@@ -6,7 +6,7 @@
  * works when the page is opened on its own (then the theme follows the system
  * and `ask` has no message box to fill).
  *
- *   precursor.canvas                    { conversationId, name, path, kind } or null
+ *   precursor.canvas                    { slug, conversationId, name, path, kind } or null
  *   precursor.theme / onThemeChange(fn) "light" | "dark", and changes to it
  *   precursor.state.load() / save(obj)  JSON kept between visits
  *   precursor.ask(text)                 put text in the conversation's message box
@@ -36,15 +36,27 @@
     parentRoot = null; // a different origin: theme falls back to the system
   }
 
+  // Any canvas served from /raw: a conversation's (`/raw/canvas/<id>/<file>`)
+  // or one moved to another workspace (`/raw/<slug>/<path>`, #557).
   function readCanvas() {
-    var m = location.pathname.match(/^\/raw\/canvas\/([0-9a-f-]{36})\/([^/]+)$/);
+    var m = location.pathname.match(/^\/raw\/([^/]+)\/(.+)$/);
     if (!m) return null;
-    var file = decodeURIComponent(m[2]);
+    var slug = decodeURIComponent(m[1]);
+    var path = m[2].split("/").map(decodeURIComponent).join("/");
+    var file = path.slice(path.lastIndexOf("/") + 1);
     for (var i = 0; i < SUFFIXES.length; i++) {
       var suffix = SUFFIXES[i][1];
       if (file.toLowerCase().slice(-suffix.length) === suffix) {
-        var name = file.slice(0, -suffix.length);
-        return { conversationId: m[1], name: name, path: m[1] + "/" + file, kind: SUFFIXES[i][0] };
+        var parts = path.split("/");
+        var conversationId =
+          slug === "canvas" && parts.length === 2 && /^[0-9a-f-]{36}$/.test(parts[0]) ? parts[0] : null;
+        return {
+          slug: slug,
+          conversationId: conversationId,
+          name: file.slice(0, -suffix.length),
+          path: path,
+          kind: SUFFIXES[i][0],
+        };
       }
     }
     return null;
@@ -128,9 +140,9 @@
   }
 
   function statePath() {
-    if (!api.canvas) throw new Error("precursor.state needs a canvas served from the canvas workspace");
+    if (!api.canvas) throw new Error("precursor.state needs a canvas served from a workspace");
     return (
-      "/api/canvas/" + api.canvas.conversationId + "/" + encodeURIComponent(api.canvas.name) + "/state"
+      "/api/canvas/state?slug=" + encodeURIComponent(api.canvas.slug) + "&path=" + encodeURIComponent(api.canvas.path)
     );
   }
 

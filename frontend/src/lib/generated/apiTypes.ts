@@ -1151,6 +1151,20 @@ export interface FileDiff {
   binary: boolean;
 }
 
+/** Move a file or folder to another workspace (or elsewhere in this one). */
+export interface FileMove {
+  path: string;
+  target_workspace_id: number;
+  target_path: string;
+}
+
+export interface FileMoveResult {
+  node: FileNode;
+  workspace_id: number;
+  slug: string;
+  moved: number;
+}
+
 /** A file or directory in the working tree (relative to the workspace root). */
 export interface FileNode {
   path: string;
@@ -2118,6 +2132,18 @@ export interface RemoteSessionRename {
 export interface ResolveRequest {
   path: string;
   side?: ("ours" | "theirs") | null;
+}
+
+/**
+ * Where a workspace path is now: here, moved (followed once), or missing.
+ *
+ * For ``missing``, the workspace and path are the last known place.
+ */
+export interface ResolvedPath {
+  status: "here" | "moved" | "missing";
+  workspace_id: number | null;
+  slug: string | null;
+  path: string;
 }
 
 export interface RevertResult {
@@ -3917,6 +3943,21 @@ export interface Operations {
     };
     body: CanvasFolderNameWrite;
     response: FileNode;
+  };
+  "GET /api/canvas/state": {
+    query: {
+      slug: string;
+      path: string;
+    };
+    response: CanvasState;
+  };
+  "PUT /api/canvas/state": {
+    query: {
+      slug: string;
+      path: string;
+    };
+    body: CanvasStateInput;
+    response: CanvasState;
   };
   "GET /api/canvas/workspace": {
     response: CanvasWorkspace;
@@ -5910,6 +5951,13 @@ export interface Operations {
     body: WorkspaceCreate;
     response: WorkspaceRead;
   };
+  "GET /api/workspaces/resolve": {
+    query: {
+      slug: string;
+      path: string;
+    };
+    response: ResolvedPath;
+  };
   "DELETE /api/workspaces/{workspace_id}": {
     path: {
       workspace_id: number;
@@ -6127,6 +6175,13 @@ export interface Operations {
       workspace_id: number;
     };
     response: LocalPath;
+  };
+  "POST /api/workspaces/{workspace_id}/move": {
+    path: {
+      workspace_id: number;
+    };
+    body: FileMove;
+    response: FileMoveResult;
   };
   "POST /api/workspaces/{workspace_id}/rename": {
     path: {
