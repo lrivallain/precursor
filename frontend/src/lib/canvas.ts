@@ -53,6 +53,16 @@ export function canvasRefAt(slug: string, path: string): CanvasRef | null {
 }
 
 /**
+ * A canvas found at another place than its fence says (moved or renamed): its
+ * kind and name come from where it is now, its conversation from the fence.
+ * Null when the file there is no longer a canvas.
+ */
+export function relocatedCanvas(written: CanvasRef, slug: string, path: string): CanvasRef | null {
+  const at = canvasRefAt(slug, path);
+  return at && { ...at, conversationId: written.conversationId };
+}
+
+/**
  * Read a ```canvas fence body; null when it isn't a canvas path. Either a
  * conversation's canvas, `<conversation_id>/<name><suffix>`, or a canvas in
  * any workspace, `ws:<slug>/<path>` (one moved out of its conversation).

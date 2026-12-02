@@ -8,6 +8,7 @@ import {
   canvasRefAt,
   parseCanvasRef,
   readCanvasMessage,
+  relocatedCanvas as relocated,
 } from "./canvas";
 
 const CONV = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -137,5 +138,20 @@ describe("overflowOverride", () => {
     expect(first.value).toBe("auto");
     override.restore();
     expect(second.value).toBe("");
+  });
+});
+
+
+describe("relocatedCanvas", () => {
+  it("takes kind and name from the new place, the conversation from the fence", () => {
+    const written = parseCanvasRef(`${CONV}/pic.svg`)!;
+    expect(relocated(written, "notes", "kept/flow.mmd")).toMatchObject({
+      slug: "notes",
+      path: "kept/flow.mmd",
+      kind: "mermaid",
+      name: "flow",
+      conversationId: written.conversationId,
+    });
+    expect(relocated(written, "notes", "kept/flow.md")).toBeNull();
   });
 });

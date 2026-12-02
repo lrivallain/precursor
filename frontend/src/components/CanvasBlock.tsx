@@ -15,6 +15,7 @@ import {
   canvasFileName,
   canvasRawUrl,
   MAX_FRAME_HEIGHT,
+  relocatedCanvas,
   type CanvasKind,
   type CanvasRef,
 } from "../lib/canvas";
@@ -62,7 +63,17 @@ export function CanvasBlock({ canvas: written }: { canvas: CanvasRef }) {
       </CanvasFrame>
     );
   }
-  const canvas = { ...written, slug: found.slug, path: found.path, workspaceId: found.workspace_id };
+  const at = relocatedCanvas(written, found.slug, found.path);
+  if (!at) {
+    return (
+      <CanvasFrame>
+        <CanvasNotice icon={<AlertTriangle size={14} />}>
+          {written.name}: {found.slug}/{found.path} is no longer a canvas file.
+        </CanvasNotice>
+      </CanvasFrame>
+    );
+  }
+  const canvas = { ...at, workspaceId: found.workspace_id };
   // Reload also asks again where the fence's file is: it may have moved since.
   const relocate = () => forgetResolvedPath(written.slug, written.path);
   return <LocatedCanvas key={`${canvas.slug}/${canvas.path}`} canvas={canvas} onRelocate={relocate} />;
