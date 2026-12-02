@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from precursor.backend.services import workspace_git as git
+from precursor.backend.services import workspace_git_conflicts as git_conflicts
 from tests.git_support import isolate_git, run, seed_bare_remote, write_text
 
 
@@ -271,26 +272,6 @@ async def test_a_branch_tracking_a_local_one_is_not_published(remote: str, tmp_p
     assert (st.upstream, st.ahead, st.behind) == (None, None, None)
     ok, _ = await git.push(repo, "draft", None)
     assert ok and (await git.status(repo)).upstream == "origin/draft"
-
-
-async def test_a_branch_syncs_with_its_differently_named_upstream(
-    remote: str, tmp_path: Path
-) -> None:
-    # An existing checkout: local `work` follows `origin/main`.
-    repo = _other_clone(remote, tmp_path, "ws")
-    run(repo, "switch", "-c", "work", "--track", "origin/main")
-    assert await git.upstream(repo, "work") == ("origin", "main")
-    _commit_and_push(_other_clone(remote, tmp_path), "b.md", "b\n", "Theirs")
-    ok, _ = await git.pull(repo, "work", None)
-    assert ok and (repo / "b.md").is_file()
-
-    write_text(repo / "a.md", "a\n")
-    await git.commit_all(repo, "Ours")
-    ok, _ = await git.push(repo, "work", None)
-    assert ok
-    heads = run(repo, "ls-remote", "--heads", "origin")
-    assert "refs/heads/work" not in heads
-    assert run(repo, "rev-parse", "HEAD") == run(repo, "rev-parse", "origin/main")
 
 
 async def test_a_push_behind_the_remote_is_rejected(remote: str, tmp_path: Path) -> None:
@@ -649,9 +630,9 @@ async def test_a_conflict_is_resolved_then_completed(remote: str, tmp_path: Path
     assert st.merging and readme.conflicted and readme.code == "UU"
     text = (repo / "README.md").read_text(encoding="utf-8")
     assert "|||||||" not in text  # our conflict style, not the user's diff3
-    assert git.conflict_marker_lines(text) == [3, 5, 7]
+    assert git_conflicts.conflict_marker_lines(text) == [3, 5, 7]
 
-    versions = await git.conflict(repo, "README.md")
+    versions = await git_conflicts.conflict(repo, "README.md")
     assert versions.kind == "both_modified"
     assert (versions.base, versions.ours, versions.theirs) == (
         "# Notes\n\nfirst line\n",
@@ -659,13 +640,13 @@ async def test_a_conflict_is_resolved_then_completed(remote: str, tmp_path: Path
         "# Notes\n\ntheirs\n",
     )
     with pytest.raises(git.GitRefused, match="Conflict markers remain"):
-        await git.resolve(repo, "README.md")
+        await git_conflicts.resolve(repo, "README.md")
     with pytest.raises(git.GitRefused, match="Resolve every conflict"):
-        await git.complete_merge(repo)
+        await git_conflicts.complete_merge(repo)
 
     write_text(repo / "README.md", "# Notes\n\nours and theirs\n")
-    await git.resolve(repo, "README.md")
-    await git.complete_merge(repo)
+    await git_conflicts.resolve(repo, "README.md")
+    await git_conflicts.complete_merge(repo)
     st = await git.status(repo)
     assert not st.merging and st.files == [] and st.ahead == 2
     assert len(run(repo, "rev-list", "--parents", "-n", "1", "HEAD").split()) == 3
@@ -691,7 +672,7 @@ async def test_a_conflict_is_resolved_then_completed(remote: str, tmp_path: Path
     ],
 )
 def test_conflict_markers_are_read_as_blocks(text: str, markers: list[int]) -> None:
-    assert git.conflict_marker_lines(text) == markers
+    assert git_conflicts.conflict_marker_lines(text) == markers
 
 
 async def test_a_resolved_markdown_heading_does_not_block_resolve(
@@ -707,8 +688,8 @@ async def test_a_resolved_markdown_heading_does_not_block_resolve(
     )
     await git.merge(repo, "main", None)
     write_text(repo / "README.md", "Notes\n=======\n\nours and theirs\n")
-    await git.resolve(repo, "README.md")
-    await git.complete_merge(repo)
+    await git_conflicts.resolve(repo, "README.md")
+    await git_conflicts.complete_merge(repo)
     assert not (await git.status(repo)).merging
 
 
@@ -723,13 +704,13 @@ async def test_abort_puts_everything_back(remote: str, tmp_path: Path) -> None:
     )
     head = run(repo, "rev-parse", "HEAD").strip()
     await git.merge(repo, "main", None)
-    await git.abort_merge(repo)
+    await git_conflicts.abort_merge(repo)
     st = await git.status(repo)
     assert not st.merging and st.files == []
     assert run(repo, "rev-parse", "HEAD").strip() == head
     assert (repo / "README.md").read_text(encoding="utf-8") == "# Notes\n\nours\n"
     with pytest.raises(git.GitRefused):
-        await git.abort_merge(repo)
+        await git_conflicts.abort_merge(repo)
 
 
 async def test_merge_is_refused_dirty_detached_or_already_merging(
@@ -760,7 +741,7 @@ async def test_add_add_conflict_has_no_base(remote: str, tmp_path: Path) -> None
     repo = await _clone(remote, tmp_path / "ws")
     _diverge(remote, tmp_path, repo, ours={"new.md": "ours\n"}, theirs={"new.md": "theirs\n"})
     await git.merge(repo, "main", None)
-    versions = await git.conflict(repo, "new.md")
+    versions = await git_conflicts.conflict(repo, "new.md")
     assert versions.kind == "both_added"
     assert (versions.has_base, versions.ours, versions.theirs) == (False, "ours\n", "theirs\n")
 
@@ -775,18 +756,18 @@ async def test_delete_modify_conflict_keeps_either_side(remote: str, tmp_path: P
         theirs={"README.md": "# Notes\n\ntheirs\n"},
     )
     await git.merge(repo, "main", None)
-    versions = await git.conflict(repo, "README.md")
+    versions = await git_conflicts.conflict(repo, "README.md")
     assert versions.kind == "deleted_by_us"
     assert (versions.has_ours, versions.theirs) == (False, "# Notes\n\ntheirs\n")
-    await git.resolve(repo, "README.md", "theirs")
+    await git_conflicts.resolve(repo, "README.md", "theirs")
     assert (repo / "README.md").read_text(encoding="utf-8") == "# Notes\n\ntheirs\n"
     assert [f.conflicted for f in (await git.status(repo)).files] == [False]
 
-    await git.abort_merge(repo)
+    await git_conflicts.abort_merge(repo)
     await git.merge(repo, "main", None)
-    await git.resolve(repo, "README.md", "ours")  # ours deleted it
+    await git_conflicts.resolve(repo, "README.md", "ours")  # ours deleted it
     assert not (repo / "README.md").exists()
-    await git.complete_merge(repo)
+    await git_conflicts.complete_merge(repo)
     assert "README.md" not in run(repo, "ls-tree", "--name-only", "HEAD")
 
 
@@ -806,23 +787,23 @@ async def test_binary_conflict_is_flagged_and_kept_by_side(remote: str, tmp_path
         theirs={"logo.bin": "\x00theirs\x01"},
     )
     await git.merge(repo, "main", None)
-    versions = await git.conflict(repo, "logo.bin")
+    versions = await git_conflicts.conflict(repo, "logo.bin")
     assert versions.binary and versions.ours is None and versions.has_ours and versions.has_theirs
-    await git.resolve(repo, "logo.bin", "theirs")
+    await git_conflicts.resolve(repo, "logo.bin", "theirs")
     assert (repo / "logo.bin").read_bytes() == b"\x00theirs\x01"
-    await git.complete_merge(repo)
+    await git_conflicts.complete_merge(repo)
 
 
 async def test_conflict_inputs_are_checked(remote: str, tmp_path: Path) -> None:
     repo = await _clone(remote, tmp_path / "ws")
     with pytest.raises(git.GitInputError):
-        await git.conflict(repo, "../x")
+        await git_conflicts.conflict(repo, "../x")
     with pytest.raises(git.GitNotFound):
-        await git.conflict(repo, "README.md")  # not conflicted
+        await git_conflicts.conflict(repo, "README.md")  # not conflicted
     with pytest.raises(git.GitRefused):
-        await git.resolve(repo, "README.md")
+        await git_conflicts.resolve(repo, "README.md")
     with pytest.raises(git.GitInputError):
-        await git.resolve(repo, "README.md", "mine")
+        await git_conflicts.resolve(repo, "README.md", "mine")
 
 
 # --- API ---------------------------------------------------------------------------

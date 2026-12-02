@@ -14,6 +14,9 @@ from precursor.backend.config import get_settings
 from precursor.backend.main import create_app
 from precursor.backend.services import workspace_git as git
 from precursor.backend.services.workspaces import WorkspaceError, check_attachable
+from tests.git_support import isolate_git, run, seed_bare_remote, write_text
+
+needs_git = pytest.mark.skipif(not git.git_available(), reason="git not installed")
 
 
 @pytest.fixture
@@ -147,3 +150,103 @@ async def test_a_deliverable_in_an_attached_folder_is_found(tmp_path: Path) -> N
     assert ev.cap is None
     assert any("File exists" in c.label for c in ev.checks)
     assert page.is_file()
+
+
+# --- An attached checkout syncs with its own upstream ---------------------------
+
+
+def _remote(tmp_path: Path) -> str:
+    (root := tmp_path / "remote").mkdir()
+    return seed_bare_remote(root).as_uri()
+
+
+def _push_theirs(remote: str, tmp_path: Path) -> None:
+    """Someone else pushes ``b.md`` to the remote's ``main``."""
+    theirs = tmp_path / "theirs"
+    run(tmp_path, "clone", "--quiet", remote, str(theirs))
+    write_text(theirs / "b.md", "b\n")
+    run(theirs, "add", "-A")
+    run(theirs, "commit", "-m", "Theirs")
+    run(theirs, "push", "origin", "HEAD")
+
+
+def _tracking_main(remote: str, tmp_path: Path) -> Path:
+    """A checkout whose local ``work`` follows ``origin/main``."""
+    repo = tmp_path / "ws"
+    run(tmp_path, "clone", "--quiet", remote, str(repo))
+    run(repo, "switch", "-c", "work", "--track", "origin/main")
+    return repo
+
+
+@needs_git
+async def test_a_branch_syncs_with_its_differently_named_upstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    isolate_git(monkeypatch, tmp_path / "gitconfig")
+    remote = _remote(tmp_path)
+    repo = _tracking_main(remote, tmp_path)
+    assert await git.upstream(repo, "work") == ("origin", "main")
+    _push_theirs(remote, tmp_path)
+    ok, _ = await git.pull(repo, "work", None)
+    assert ok and (repo / "b.md").is_file()
+
+    write_text(repo / "a.md", "a\n")
+    await git.commit_all(repo, "Ours")
+    ok, _ = await git.push(repo, "work", None)
+    assert ok and "refs/heads/work" not in run(repo, "ls-remote", "--heads", "origin")
+    assert run(repo, "rev-parse", "HEAD") == run(repo, "rev-parse", "origin/main")
+
+
+@needs_git
+async def test_a_diverged_branch_merges_its_upstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    isolate_git(monkeypatch, tmp_path / "gitconfig")
+    remote = _remote(tmp_path)
+    repo = _tracking_main(remote, tmp_path)
+    _push_theirs(remote, tmp_path)
+    write_text(repo / "a.md", "a\n")
+    await git.commit_all(repo, "Ours")
+    ok, _ = await git.pull(repo, "work", None)
+    assert not ok  # diverged: the app offers a merge
+
+    clean, _ = await git.merge(repo, "work", None)
+    assert clean and (repo / "a.md").is_file() and (repo / "b.md").is_file()
+    assert run(repo, "rev-parse", "HEAD^2") == run(repo, "rev-parse", "origin/main")
+    assert run(repo, "rev-parse", "--verify", "--quiet", "origin/work", check=False) == ""
+
+
+@needs_git
+def test_a_checkout_of_a_renamed_remote_fetches_and_pulls(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    isolate_git(monkeypatch, tmp_path / "gitconfig")
+    remote = _remote(tmp_path)
+    repo = tmp_path / "ws"
+    run(tmp_path, "clone", "--quiet", "--origin", "team", remote, str(repo))
+    _push_theirs(remote, tmp_path)
+    ws = client.post("/api/workspaces/attach", json={"path": str(repo)}).json()
+    st = client.get(f"/api/workspaces/{ws['id']}/git/status").json()
+    assert st["upstream"] == "team/main"
+
+    fetched = client.post(f"/api/workspaces/{ws['id']}/git/fetch").json()
+    assert fetched["ok"] and fetched["status"]["behind"] == 1
+    pulled = client.post(f"/api/workspaces/{ws['id']}/git/pull").json()
+    assert pulled["ok"], pulled["detail"]
+    assert (repo / "b.md").is_file()
+    client.delete(f"/api/workspaces/{ws['id']}")
+
+
+@needs_git
+async def test_a_branch_tracking_a_local_one_stays_unpublished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    isolate_git(monkeypatch, tmp_path / "gitconfig")
+    repo = tmp_path / "ws"
+    run(tmp_path, "clone", "--quiet", _remote(tmp_path), str(repo))
+    run(repo, "switch", "-c", "draft", "--track", "main")
+    assert (await git.status(repo)).upstream is None
+    assert {b.name: b.upstream for b in (await git.branches(repo, None)).local} == {
+        "main": "origin/main",
+        "draft": None,
+    }

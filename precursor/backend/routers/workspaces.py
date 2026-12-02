@@ -47,6 +47,7 @@ from precursor.backend.schemas import (
 from precursor.backend.services import canvas_folders, workspace_move
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_git as git
+from precursor.backend.services import workspace_git_conflicts as git_conflicts
 from precursor.backend.services import workspace_git_history as git_history
 from precursor.backend.services import workspace_redirects as redirects
 from precursor.backend.services.definitions import anchors as definition_anchors
@@ -697,7 +698,7 @@ async def git_conflict(
     """A conflicted file's base / ours / theirs (index stages 1, 2, 3)."""
     ws = await _get_git_workspace(workspace_id, session)
     try:
-        return await git.conflict(workspace_root(ws), path)
+        return await git_conflicts.conflict(workspace_root(ws), path)
     except git.GitError as exc:
         raise _branch_error(exc) from exc
 
@@ -713,7 +714,7 @@ async def git_resolve(
     ws = await _get_git_workspace(workspace_id, session)
     root = workspace_root(ws)
     try:
-        await git.resolve(root, payload.path, payload.side)
+        await git_conflicts.resolve(root, payload.path, payload.side)
         st = await git.status(root, ws.subdir)
     except fs.UnsafePathError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
@@ -732,7 +733,7 @@ async def git_merge_complete(
     ws = await _get_git_workspace(workspace_id, session)
     root = workspace_root(ws)
     try:
-        detail = await git.complete_merge(root)
+        detail = await git_conflicts.complete_merge(root)
         st = await git.status(root, ws.subdir)
     except git.GitError as exc:
         raise _branch_error(exc) from exc
@@ -748,7 +749,7 @@ async def git_merge_abort(
     ws = await _get_git_workspace(workspace_id, session)
     root = workspace_root(ws)
     try:
-        await git.abort_merge(root)
+        await git_conflicts.abort_merge(root)
         st = await git.status(root, ws.subdir)
     except git.GitError as exc:
         raise _branch_error(exc) from exc

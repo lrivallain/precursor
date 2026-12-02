@@ -28,7 +28,6 @@ from precursor.backend.schemas.workspace import (
     FileVersions,
     GitBranch,
     GitBranches,
-    GitConflict,
     GitFileStatus,
     GitStatus,
 )
@@ -440,6 +439,17 @@ async def file_versions(
 # --- Branches -------------------------------------------------------------------------
 
 
+async def _remotes(path: Path) -> set[str]:
+    code, out, _err = await _run_git(["remote"], cwd=path)
+    return set(out.split()) if code == 0 else set()
+
+
+def _published(upstream: str | None, remotes: set[str]) -> bool:
+    """An upstream on a remote, any name (an attached checkout may use ``team/main``),
+    not a local branch (``branch.autoSetupMerge=always`` tracks one)."""
+    return upstream is not None and upstream.split("/", 1)[0] in remotes
+
+
 async def _local_branches(path: Path) -> list[GitBranch]:
     out = await _git(
         ["for-each-ref", "--format=%(refname:short)%09%(upstream:short)", "refs/heads"],
@@ -447,15 +457,15 @@ async def _local_branches(path: Path) -> list[GitBranch]:
         what="Could not list branches",
     )
     local: list[GitBranch] = []
+    remotes = await _remotes(path)
     for line in out.splitlines():
         name, _, upstream = line.partition("\t")
         try:
             check_branch(name)
         except GitInputError:
             continue
-        # Only an upstream on origin counts as published (see status()).
         local.append(
-            GitBranch(name=name, upstream=upstream if upstream.startswith("origin/") else None)
+            GitBranch(name=name, upstream=upstream if _published(upstream, remotes) else None)
         )
     return local
 
@@ -585,9 +595,7 @@ async def _refuse_ambiguous(path: Path, branch: str) -> None:
     shadows the remote-tracking branch; ``ORIG_HEAD`` a pseudo-ref.
     """
     prefixes = ["refs/", "heads/", "remotes/", "tags/"]
-    code, out, _err = await _run_git(["remote"], cwd=path)
-    remotes = out.split() if code == 0 else []
-    prefixes += [f"{remote}/" for remote in {"origin", *remotes}]
+    prefixes += [f"{remote}/" for remote in {"origin", *await _remotes(path)}]
     if _HEAD_LIKE.fullmatch(branch) or branch.startswith(tuple(prefixes)):
         raise GitInputError(
             f"{branch!r} would be confused with another kind of ref — choose another name."
@@ -635,24 +643,9 @@ _MERGE_CONFIG = [
     "rerere.enabled=false",
 ]
 
-# Lines git writes around a conflict (``merge.conflictStyle=merge``).
-_OPEN = re.compile(r"<{7}(\s|$)")
-_SEPARATOR = re.compile(r"={7}\s*$")
-_CLOSE = re.compile(r">{7}(\s|$)")
-
-_CONFLICT_KINDS = {
-    "UU": "both_modified",
-    "AA": "both_added",
-    "DU": "deleted_by_us",
-    "UD": "deleted_by_them",
-    "AU": "added_by_us",
-    "UA": "added_by_them",
-    "DD": "both_deleted",
-}
-
 
 async def merge(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
-    """Merge ``origin/<branch>`` into the checked-out branch, with a merge commit.
+    """Merge ``branch``'s upstream (``origin/<branch>``) into it, with a merge commit.
 
     Returns ``(clean, detail)``; ``clean=False`` leaves the merge in progress
     with the conflicted files marked in ``status()``. Refused (``GitRefused``)
@@ -672,13 +665,13 @@ async def merge(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
     fetched, detail = await fetch(path, branch, token)
     if not fetched:
         raise GitError(f"Fetch failed: {detail}")
+    theirs = "/".join(await upstream(path, branch))
     code, out, err = await _run_git(
-        [*_MERGE_CONFIG, "merge", "--no-ff", "--no-edit", "--no-autostash", f"origin/{branch}"],
-        cwd=path,
+        [*_MERGE_CONFIG, "merge", "--no-ff", "--no-edit", "--no-autostash", theirs], cwd=path
     )
     detail = (out + err).strip()
     if code == 0:
-        return True, detail or f"Merged origin/{branch}."
+        return True, detail or f"Merged {theirs}."
     if (await status(path)).merging:
         conflicted = [f.path for f in (await status(path)).files if f.conflicted]
         return False, f"{len(conflicted)} file(s) conflict: {_names(conflicted)}."
@@ -689,129 +682,6 @@ async def merge(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
             f"move or delete them first: {_names(blocked)}."
         )
     raise GitError(f"Merge failed: {detail}", stderr=err)
-
-
-async def _stage(path: Path, stage: int, rel: str) -> bytes | None:
-    spec = f":{stage}:{rel}"
-    code, out, _err = await _run_git(["cat-file", "-s", spec], cwd=path)
-    if code != 0:
-        return None
-    if int(out.strip() or 0) > MAX_DIFF_BYTES:
-        raise _TooLarge
-    code, data, err = await _run_git_bytes(["cat-file", "blob", spec], cwd=path)
-    if code != 0:
-        raise GitError(f"Could not read {spec}: {err.strip()}")
-    return data
-
-
-async def conflict(path: Path, rel: str) -> GitConflict:
-    """One conflicted file: its kind and the base / ours / theirs versions.
-
-    Each side may be absent: add/add has no base, delete/modify lacks one side.
-    Binary or over 2 MB: flagged, without contents.
-    """
-    rel = check_path(rel)
-    entry = next((f for f in (await status(path)).files if f.path == rel and f.conflicted), None)
-    if entry is None:
-        raise GitNotFound(f"{rel} has no conflict")
-    kind = _CONFLICT_KINDS.get(entry.code, "both_modified")
-    try:
-        base, ours, theirs = [await _stage(path, n, rel) for n in (1, 2, 3)]
-    except _TooLarge:
-        return GitConflict(path=rel, kind=kind, too_large=True)
-    present = {
-        "has_base": base is not None,
-        "has_ours": ours is not None,
-        "has_theirs": theirs is not None,
-    }
-    try:
-        return GitConflict(
-            path=rel, kind=kind, base=_text(base), ours=_text(ours), theirs=_text(theirs), **present
-        )
-    except UnicodeDecodeError:
-        return GitConflict(path=rel, kind=kind, binary=True, **present)
-
-
-def conflict_marker_lines(text: str) -> list[int]:
-    """1-based lines that are conflict markers, the way the editor reads blocks.
-
-    ``<<<<<<<`` and ``>>>>>>>`` always count (a stray one is a leftover); a
-    ``=======`` line only inside an open block, so a Markdown heading underlined
-    with seven ``=`` isn't mistaken for one.
-    """
-    found: list[int] = []
-    open_block = False
-    for number, line in enumerate(text.splitlines(), start=1):
-        if _OPEN.match(line):
-            found.append(number)
-            open_block = True
-        elif _CLOSE.match(line):
-            found.append(number)
-            open_block = False
-        elif open_block and _SEPARATOR.match(line):
-            found.append(number)
-    return found
-
-
-async def resolve(path: Path, rel: str, side: str | None = None) -> None:
-    """Mark a conflicted file resolved.
-
-    Without ``side``: as it is in the working copy, which must hold no conflict
-    marker any more. With ``ours`` / ``theirs``: that side's version, or the
-    file's deletion when that side deleted it.
-    """
-    rel = check_path(rel)
-    if side not in (None, "ours", "theirs"):
-        raise GitInputError(f"Invalid side: {side!r}")
-    entry = next((f for f in (await status(path)).files if f.path == rel), None)
-    if entry is None or not entry.conflicted:
-        raise GitRefused(f"{rel} has no conflict to resolve.")
-    if side is None:
-        target = fs.safe_join(path, rel)
-        if target.is_file():
-            try:
-                lines = conflict_marker_lines(target.read_text(encoding="utf-8"))
-            except UnicodeDecodeError:
-                raise GitRefused(
-                    f"{rel} is binary: keep one side (ours or theirs) instead."
-                ) from None
-            if lines:
-                shown = ", ".join(str(n) for n in lines[:6])
-                raise GitRefused(
-                    f"Conflict markers remain in {rel} (line {shown}). "
-                    "Resolve them and save before marking it resolved."
-                )
-        await _git(["add", "-A", "--", rel], cwd=path, what=f"Could not resolve {rel}")
-        return
-    stage = 2 if side == "ours" else 3
-    code, _out, _err = await _run_git(["cat-file", "-e", f":{stage}:{rel}"], cwd=path)
-    if code == 0:
-        await _git(["checkout", f"--{side}", "--", rel], cwd=path, what=f"Could not keep {side}")
-        await _git(["add", "--", rel], cwd=path, what=f"Could not resolve {rel}")
-    else:
-        # That side deleted the file.
-        await _git(["rm", "--quiet", "--", rel], cwd=path, what=f"Could not resolve {rel}")
-
-
-async def complete_merge(path: Path) -> str:
-    """Commit the merge once no file is conflicted any more."""
-    st = await status(path)
-    if not st.merging:
-        raise GitRefused("No merge is in progress.")
-    left = [f.path for f in st.files if f.conflicted]
-    if left:
-        raise GitRefused(f"Resolve every conflict first: {_names(left)}.")
-    out = await _git(
-        [*_MERGE_CONFIG, "commit", "--no-edit"], cwd=path, what="Could not complete the merge"
-    )
-    return out.strip() or "Merge completed."
-
-
-async def abort_merge(path: Path) -> None:
-    """Put the branch and files back as they were before the merge."""
-    if not (await status(path)).merging:
-        raise GitRefused("No merge is in progress.")
-    await _git(["merge", "--abort"], cwd=path, what="Could not abort the merge")
 
 
 def push_rejected(detail: str) -> bool:
@@ -940,10 +810,9 @@ async def status(path: Path, subdir: str | None = None) -> GitStatus:
             )
         )
 
-    if upstream is not None and not upstream.startswith("origin/"):
-        # Tracking a local branch (`branch.autoSetupMerge=always` does that for
-        # every new branch): not published, and ahead/behind would compare
-        # with the wrong thing.
+    if upstream is not None and not _published(upstream, await _remotes(path)):
+        # Tracking a local branch: not published, and ahead/behind would
+        # compare with the wrong thing.
         upstream = ahead = behind = None
     detached = head == "(detached)"
     merging_code, _o, _e = await _run_git(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=path)
