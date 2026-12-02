@@ -65,12 +65,12 @@ def runtime_binary_path() -> str | None:
     Only step 2 reaches into SDK internals, and it is guarded: the env var and
     ``PATH`` steps keep working even if the SDK moves its private symbols again.
     """
-    explicit = _existing(os.environ.get("COPILOT_CLI_PATH"))
+    explicit = cli_path_override()
     if explicit:
         return explicit
     if not sdk_installed():
         return None
-    cached = _sdk_cached_cli_path()
+    cached = sdk_cached_cli_path()
     if cached:
         return cached
     # `which` already screens for an executable file. A same-named binary that
@@ -79,12 +79,17 @@ def runtime_binary_path() -> str | None:
     return shutil.which(_CLI_EXECUTABLE)
 
 
+def cli_path_override() -> str | None:
+    """The binary ``COPILOT_CLI_PATH`` pins, which wins over every other source."""
+    return _existing(os.environ.get("COPILOT_CLI_PATH"))
+
+
 def _existing(path: str | None) -> str | None:
     """Return ``path`` only when it still points at something on disk."""
     return path if path and Path(path).exists() else None
 
 
-def _sdk_cached_cli_path() -> str | None:
+def sdk_cached_cli_path() -> str | None:
     """Path of the CLI the SDK already downloaded, if any.
 
     Calls ``get_cached_cli_path`` rather than ``get_or_download_cli`` so the

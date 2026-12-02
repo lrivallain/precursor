@@ -44,6 +44,7 @@ export interface AgentsControllerDeps {
   agentsAvailable: boolean;
   agentsRuntimeStarted: boolean;
   agentsUnavailableReason: string | null;
+  agentsRuntimeError?: string | null;
   isViewing: (kind: "topic" | "chat" | "agent", id: number) => boolean;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
   setAtHome: Dispatch<SetStateAction<boolean>>;
@@ -105,6 +106,7 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
     agentsAvailable,
     agentsRuntimeStarted,
     agentsUnavailableReason,
+    agentsRuntimeError,
     isViewing,
     setSidebarMode,
     setAtHome,
@@ -159,7 +161,7 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
     : !agentsAvailable
       ? agentsUnavailableReason || "The Copilot runtime is unavailable"
       : !agentsRuntimeStarted
-        ? "The Copilot runtime did not start. Open Settings to recover it."
+        ? `The Copilot runtime did not start${agentsRuntimeError ? `: ${agentsRuntimeError}` : ""}. Open Settings to recover it.`
         : activeAgent && startingAgentIds.has(activeAgent.id)
           ? "Starting agent..."
           : activeAgent?.status === "interrupted"

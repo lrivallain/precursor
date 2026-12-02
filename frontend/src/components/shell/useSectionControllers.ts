@@ -51,6 +51,7 @@ export function useSectionControllers(frame: WorkspaceFrame, isViewing: IsViewin
     agentsAvailable: settings?.agents_available ?? false,
     agentsRuntimeStarted: settings?.agents_runtime_started ?? false,
     agentsUnavailableReason: settings?.agents_unavailable_reason ?? null,
+    agentsRuntimeError: settings?.agents_runtime_error ?? null,
     isViewing,
     closeWsRoute: ws.closeRoute,
     confirmAction,

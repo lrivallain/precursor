@@ -28,7 +28,8 @@ export function AgentsRuntimeCard({
   const running = job?.state === "running";
   const awaitingRestart =
     enabled && job?.state === "succeeded" && !job.runtime_started && !status?.available;
-  const needsRestart = enabled && status?.available && !status.runtime_started && !running;
+  const outdated = Boolean(status?.cli_outdated) && !running;
+  const needsRestart = enabled && status?.available && !status.runtime_started && !running && !outdated;
 
   async function install(): Promise<void> {
     if (
@@ -45,6 +46,18 @@ export function AgentsRuntimeCard({
     setError(null);
     try {
       await onUpdate(await api.agents.installCli());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retryStart(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      await onUpdate(await api.agents.startRuntime());
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -107,7 +120,7 @@ export function AgentsRuntimeCard({
           <p role="alert" className="text-[12px] text-red-500">{status.unavailable_reason}</p>
         )
       )}
-      {status?.available && !running && !needsRestart && !statusError && !loading && (
+      {status?.available && !running && !needsRestart && !outdated && !statusError && !loading && (
         <p className="flex items-center gap-1.5 text-[12px] text-emerald-700 dark:text-emerald-300">
           <CheckCircle2 size={13} />
           {enabled
@@ -118,9 +131,18 @@ export function AgentsRuntimeCard({
       {needsRestart && (
         <p className="text-[12px] text-amber-700 dark:text-amber-300">
           The Copilot runtime is installed but didn&apos;t start in this process.
-          Restart Precursor to start the runtime; no download is needed.
+          Try again once the cause is fixed, or restart Precursor; no download is needed.
           Interrupted agents can then be resumed.
         </p>
+      )}
+      {outdated && (
+        <p className="text-[12px] text-amber-700 dark:text-amber-300">
+          This Copilot CLI is older than Precursor&apos;s Copilot SDK expects, so the runtime
+          didn&apos;t start. Install the CLI version the SDK expects; your current one is left as is.
+        </p>
+      )}
+      {(needsRestart || outdated) && status?.start_error && (
+        <p role="alert" className="break-words font-mono text-[11px] text-red-500">{status.start_error}</p>
       )}
       {status?.cli_path && status.available && (
         <p className="break-all font-mono text-[11px] text-muted">{status.cli_path}</p>
@@ -142,7 +164,7 @@ export function AgentsRuntimeCard({
       {error && <p role="alert" className="text-[12px] text-red-500">{error}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
-        {status?.can_install_cli && !status.available && !awaitingRestart && (
+        {status?.can_install_cli && (!status.available || outdated) && !awaitingRestart && (
           <button
             type="button"
             onClick={() => void install()}
@@ -151,6 +173,16 @@ export function AgentsRuntimeCard({
           >
             {running ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
             Install the Copilot CLI (~100 MB)
+          </button>
+        )}
+        {(needsRestart || outdated) && (
+          <button
+            type="button"
+            onClick={() => void retryStart()}
+            disabled={busy || loading || !!statusError}
+            className="flex items-center gap-1.5 rounded border border-border px-2.5 py-1.5 text-[12px] disabled:opacity-40"
+          >
+            <RefreshCw size={13} /> Try again
           </button>
         )}
         {(needsRestart || awaitingRestart) && status?.can_restart && (

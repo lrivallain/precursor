@@ -363,6 +363,8 @@ export interface AgentRuntimeStatus {
   available: boolean;
   unavailable_reason: string | null;
   runtime_started: boolean;
+  start_error: string | null;
+  cli_outdated: boolean;
   sdk_installed: boolean;
   cli_path: string | null;
   can_install_cli: boolean;
@@ -2399,6 +2401,7 @@ export interface SettingsRead {
   agents_available: boolean;
   agents_runtime_started: boolean;
   agents_unavailable_reason: string | null;
+  agents_runtime_error: string | null;
   agents_default_model: string;
   agents_model_category: string | null;
   agents_reasoning_effort: string;
@@ -3612,6 +3615,9 @@ export interface Operations {
   };
   "POST /api/agents/runtime/restart": {
     response: unknown;
+  };
+  "POST /api/agents/runtime/start": {
+    response: AgentRuntimeStatus;
   };
   "GET /api/agents/{agent_id}": {
     path: {

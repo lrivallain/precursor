@@ -61,7 +61,8 @@ class AgentRuntimeStore {
         ((completedJob != null && completedJob !== this.syncedJob) ||
           settings == null ||
           settings.agents_available !== next.available ||
-          settings.agents_runtime_started !== next.runtime_started)
+          settings.agents_runtime_started !== next.runtime_started ||
+          (settings.agents_runtime_error ?? null) !== (next.start_error ?? null))
       ) {
         syncing = true;
         const updated = await api.settings.get();

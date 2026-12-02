@@ -224,6 +224,7 @@ async def _agents_block(session: AsyncSession) -> dict[str, Any]:
         "agents_available": ok,
         "agents_runtime_started": get_agent_manager().ready,
         "agents_unavailable_reason": None if ok else detail,
+        "agents_runtime_error": get_agent_manager().start_error,
         "agents_default_model": await resolve_agents_default_model(session),
         "agents_model_category": await resolve_model_category(session, agents=True),
         "agents_reasoning_effort": await resolve_agents_reasoning_effort(session),

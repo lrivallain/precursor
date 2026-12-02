@@ -397,10 +397,10 @@ export const api = {
         query: { event_id: eventId },
       }),
     listModels: () => call("GET /api/agents/models"),
-    // Runtime capability + provisioning. Unlike the rest of this namespace these
-    // stay reachable when the runtime is down — they are how it gets fixed.
+    // Runtime status and recovery: reachable while the runtime is down, unlike the rest.
     getRuntime: () => call("GET /api/agents/runtime"),
     installCli: () => call("POST /api/agents/runtime/cli"),
+    startRuntime: () => call("POST /api/agents/runtime/start"),
     restartForRuntime: () => call("POST /api/agents/runtime/restart") as Promise<void>,
     listPermissions: () => call("GET /api/agents/permissions"),
     resetPermissions: () =>

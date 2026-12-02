@@ -12,7 +12,7 @@
     "frontend/src/lib/api.ts": 1706,
     "frontend/src/lib/types.ts": 2066,
     "precursor/backend/__main__.py": 847,
-    "precursor/backend/routers/agents.py": 1554,
+    "precursor/backend/routers/agents.py": 1474,
     "precursor/backend/routers/live.py": 1173,
     "precursor/backend/routers/workflows.py": 1055,
     "precursor/backend/services/agents/transfer.py": 894,

@@ -594,6 +594,11 @@ class AgentRuntimeStatus(BaseModel):
     # The manager's client actually came up in *this* process. Can be False even
     # when `available` is True (e.g. the client failed to start on a reload).
     runtime_started: bool = False
+    # Why the client last failed to start, while it isn't running.
+    start_error: str | None = None
+    # The start failed because the CLI speaks an older protocol than the SDK:
+    # installing the SDK's own CLI fixes it.
+    cli_outdated: bool = False
     sdk_installed: bool = True
     cli_path: str | None = None
     # Whether the panel can offer to download the CLI, and why not when it can't.

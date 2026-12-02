@@ -295,9 +295,11 @@ class SettingsRead(BaseModel):
     # Whether the agents manager actually started its runtime (SDK client +
     # watchdog) in this process. Distinct from ``agents_available``: a degraded
     # runtime reports available=True but started=False, meaning agents won't be
-    # driven until the process is restarted.
+    # driven until a retried start (on the next turn) or a restart succeeds;
+    # ``agents_runtime_error`` then says why it failed.
     agents_runtime_started: bool = False
     agents_unavailable_reason: str | None = None
+    agents_runtime_error: str | None = None
     # "auto" lets the agent runtime pick a current model, matching
     # DEFAULT_AGENTS_MODEL — a pinned id would fail once the SDK rotates it out.
     agents_default_model: str = "auto"

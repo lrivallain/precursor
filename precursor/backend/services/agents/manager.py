@@ -110,6 +110,7 @@ from precursor.backend.services.agents.permissions import PermissionBroker
 from precursor.backend.services.agents.runs import RunStore
 from precursor.backend.services.agents.sdk_logging import _quiet_sdk_teardown_pipe_noise
 from precursor.backend.services.agents.session_pool import SessionPool
+from precursor.backend.services.agents.startup import RuntimeStarter
 from precursor.backend.services.agents.timeline import Timeline
 from precursor.backend.services.agents.turns import TurnDispatcher
 from precursor.backend.services.agents.usage import UsageMeter
@@ -142,15 +143,12 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-# Cap how long we wait for the out-of-process runtime to come up so a stuck or
-# unauthenticated CLI can't block app startup or a settings save indefinitely.
-_START_TIMEOUT_SECONDS = 30.0
-
-
 class AgentManager:
     def __init__(self) -> None:
         self._client: Any | None = None
         self._ready = False
+        # The boot-only cleanup ran: a later (retried) start must not re-run it.
+        self._booted = False
         # Live SDK sessions, keyed by ``agent_run.id`` — one per *execution*, not
         # per definition. Two workflows driving the same agent concurrently each
         # get their own session, grants, approval policy and pending prompt.
@@ -225,6 +223,7 @@ class AgentManager:
         self._event_handler = EventHandler(self)
         self._goal_loop = GoalLoop(self)
         self._watchdog = Watchdog(self)
+        self._starter = RuntimeStarter(self)
 
     @property
     def ready(self) -> bool:
@@ -243,7 +242,9 @@ class AgentManager:
             # ``running`` row with no live task behind it: if the client then
             # fails to start, ``_ready`` stays False, the watchdog never runs,
             # and the row would otherwise stay pinned in ``running`` forever.
-            await self._mark_interrupted_on_boot()
+            if not self._booted:
+                self._booted = True
+                await self._mark_interrupted_on_boot()
             async with SessionLocal() as session:
                 enabled = await resolve_agents_enabled(session)
             ok, detail = runtime.agents_available()
@@ -262,18 +263,18 @@ class AgentManager:
 
     async def _start_client(self) -> bool:
         """Spawn the CLI server and connect to it; ``False`` if it won't come up."""
-        try:
-            sdk = runtime.load_sdk()
-            self._client = runtime.build_client(sdk)
-            await asyncio.wait_for(self._client.start(), timeout=_START_TIMEOUT_SECONDS)
-        except Exception:
-            logger.exception("Failed to start Copilot SDK client")
-            with contextlib.suppress(Exception):
-                if self._client is not None:
-                    await self._client.stop()
-            self._client = None
-            return False
-        return True
+        return await self._starter.start_client()
+
+    @property
+    def start_error(self) -> str | None:
+        """Why the client last failed to start, and what fixes it, while it isn't running."""
+        if (self._ready and self._client is not None) or self._starter.error is None:
+            return None
+        return self._starter.unavailable_detail()
+
+    @property
+    def cli_outdated(self) -> bool:
+        return self.start_error is not None and self._starter.cli_outdated
 
     def _runtime_alive(self) -> bool:
         """Whether the CLI server behind the client is still there.
@@ -288,8 +289,11 @@ class AgentManager:
         return getattr(self._client, "_state", None) not in {"disconnected", "error"}
 
     async def _ensure_runtime(self) -> None:
-        """Restart the CLI server if it died while the app kept running."""
-        if not self._ready or self._runtime_alive():
+        """Start the runtime if a start failed, or restart a CLI server that died."""
+        if not self._ready:
+            await self._starter.retry_start()
+            return
+        if self._runtime_alive():
             return
         async with self._lock:
             if not self._ready or self._runtime_alive():
@@ -310,6 +314,9 @@ class AgentManager:
             if not self._ready:
                 return
             self._ready = False
+            # Runs cut off by this teardown keep their stored ``running`` status:
+            # the next start sweeps them to ``interrupted`` like a fresh boot.
+            self._booted = False
             # Quiet the SDK's expected broken-pipe tracebacks: on Ctrl+C the CLI
             # child shares our process group and may die before these graceful
             # calls finish writing to it (see ``_quiet_sdk_teardown_pipe_noise``).
@@ -368,8 +375,9 @@ class AgentManager:
 
     def _require_ready(self) -> None:
         if not self._ready or self._client is None:
-            _ok, detail = runtime.agents_available()
-            raise RuntimeError(f"Agents runtime not available: {detail}")
+            raise RuntimeError(
+                f"Agents runtime not available: {self._starter.unavailable_detail()}"
+            )
 
     async def _enabled_catalog_fingerprint(
         self, scope: frozenset[str] | None = None
