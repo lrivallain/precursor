@@ -156,6 +156,23 @@ def test_noncanonical_spellings_record_the_right_places(client: TestClient) -> N
     assert _move(client, a, "./f", b, "./g").status_code == 200
     assert (b_root / "g/x.md").is_file()
     assert _resolve(client, a["slug"], "f/x.md")["path"] == "g/x.md"
+    renamed = client.post(
+        f"/api/workspaces/{b['id']}/rename", json={"path": "./g", "new_path": "kept"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert _resolve(client, a["slug"], "f/x.md")["path"] == "kept/x.md"
+
+
+def test_a_rename_onto_itself_keeps_the_attachment(client: TestClient) -> None:
+    a, _ = local_workspace(client, **{"a.md": "a"})
+    chat_id = client.post("/api/chats", json={"title": "Same"}).json()["id"]
+    url = f"/api/chats/{chat_id}/artifacts"
+    client.post(url, json={"workspace_id": a["id"], "path": "a.md"})
+    same = client.post(
+        f"/api/workspaces/{a['id']}/rename", json={"path": "a.md", "new_path": "a.md"}
+    )
+    assert same.status_code == 200, same.text
+    assert [x["path"] for x in client.get(url).json()] == ["a.md"]
 
 
 def test_renaming_a_canvas_takes_its_state_along(client: TestClient) -> None:

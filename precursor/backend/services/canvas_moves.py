@@ -61,13 +61,15 @@ async def moved_canvases(session: AsyncSession, conversation_id: str) -> list[Mo
     found: list[MovedCanvas] = []
     for row in await redirects.redirects_from_folder(session, ws.id, conversation_id):
         file = row.src_path.split("/", 1)[-1]
-        kind = canvases.kind_for(file)
-        if "/" in file or kind is None:
+        was = canvases.kind_for(file)
+        # Its kind is what the file is now: a fence renders it by its new name.
+        kind = canvases.kind_for(row.dst_path)
+        if "/" in file or was is None or kind is None:
             continue
         target = await session.get(Workspace, row.dst_workspace_id)
         if target is None or not redirects.exists_in(target, row.dst_path):
             continue
-        found.append(MovedCanvas(file[: -len(SUFFIXES[kind])], kind, target, row.dst_path))
+        found.append(MovedCanvas(file[: -len(SUFFIXES[was])], kind, target, row.dst_path))
     return found
 
 

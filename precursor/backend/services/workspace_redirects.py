@@ -99,6 +99,8 @@ async def apply_moves(
     Doesn't commit: the caller commits with the move, or rolls back.
     """
     for old, new in ((normalize(a), normalize(b)) for a, b in pairs):
+        if src_ws_id == dst_ws_id and old == new:
+            continue  # A rename onto itself: nothing moved.
         await _rewrite_artifacts(session, src_ws_id, old, dst_ws_id, new)
         # Compress chains: whatever pointed at the old place now points here.
         await session.execute(
@@ -151,6 +153,7 @@ async def _rewrite_artifacts(
     for row in list(rows):
         clash = await session.execute(
             select(ConversationArtifact.id).where(
+                ConversationArtifact.id != row.id,
                 ConversationArtifact.workspace_id == dst_ws_id,
                 ConversationArtifact.path == new,
                 or_(

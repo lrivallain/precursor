@@ -135,3 +135,14 @@ async def test_a_whole_canvas_folder_moves_and_drops_its_display_name() -> None:
         assert await session.get(CanvasFolderName, conv) is None
     listing = await ps.list_canvases(conversation_id=conv)
     assert sorted(c["name"] for c in listing["canvases"]) == ["a", "b"]
+
+
+async def test_a_canvas_moved_under_another_suffix_takes_that_kind() -> None:
+    chat = await _chat()
+    conv = chat.public_id
+    canvases.write_canvas(conv, "pic", "svg", "<svg viewBox='0 0 1 1'></svg>")
+    with TestClient(create_app()) as client:
+        ws, _ = _workspace(client)
+        _move(client, f"{conv}/pic.svg", ws, "pic.mmd")
+    listing = await ps.list_canvases(conversation_id=conv)
+    assert [(c["name"], c["kind"]) for c in listing["canvases"]] == [("pic", "mermaid")]
