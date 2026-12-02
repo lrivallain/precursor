@@ -8,6 +8,7 @@ available: ready (...)", quoting the probe instead of the real error.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -80,7 +81,7 @@ async def test_turns_report_the_start_error_not_the_probe(clients: list[str | No
     mgr = AgentManager()
     assert not await mgr._start_client()
 
-    assert mgr.start_error == "RuntimeError: CLI exploded"
+    assert mgr.start_error == "the Copilot CLI failed to start (RuntimeError: CLI exploded)"
     with pytest.raises(RuntimeError, match="failed to start \\(RuntimeError: CLI exploded\\)"):
         mgr._require_ready()
 
@@ -133,4 +134,41 @@ async def test_a_retried_start_does_not_rerun_the_boot_cleanup(
 
     assert boots == [True]
     assert not mgr.ready
-    assert mgr.start_error == "RuntimeError: still failing"
+    assert mgr._starter.error == "RuntimeError: still failing"
+
+
+async def test_a_mismatched_cli_path_override_asks_to_change_it_not_to_install(
+    clients: list[str | None], monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """``COPILOT_CLI_PATH`` wins over the SDK cache, so an install wouldn't help."""
+    pinned = tmp_path / "copilot"
+    pinned.write_text("#!/bin/sh\n")
+    monkeypatch.setenv("COPILOT_CLI_PATH", str(pinned))
+    monkeypatch.setattr(runtime, "sdk_cached_cli_path", lambda: None)
+    clients.append(_MISMATCH)
+
+    mgr = AgentManager()
+    assert not await mgr._start_client()
+
+    assert not mgr.cli_outdated
+    assert "unset COPILOT_CLI_PATH" in (mgr.start_error or "")
+
+
+async def test_concurrent_turns_share_one_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turns arriving together while the runtime is down spawn one CLI, not one each."""
+    mgr = AgentManager()
+    starts: list[bool] = []
+    release = asyncio.Event()
+
+    async def _start() -> None:
+        starts.append(True)
+        await release.wait()
+        mgr._starter._next_retry = startup.time.monotonic() + startup.RETRY_INTERVAL_SECONDS
+
+    mgr.start = _start  # type: ignore[method-assign]
+    turns = [asyncio.create_task(mgr._ensure_runtime()) for _ in range(3)]
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(*turns)
+
+    assert starts == [True]

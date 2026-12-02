@@ -50,6 +50,9 @@ class RuntimeStarter:
         self.error: str | None = None
         self._outdated = False
         self._next_retry = 0.0
+        # Held across the cooldown check *and* the start, so turns that arrive
+        # together while the runtime is down spawn one CLI, not one each.
+        self._retry_lock = asyncio.Lock()
 
     async def start_client(self) -> bool:
         """Spawn the CLI and connect; ``False`` (with :attr:`error` set) if it won't."""
@@ -71,20 +74,37 @@ class RuntimeStarter:
 
         Installing it (Settings → Agents) fixes this: once cached, the probe
         prefers it over a ``PATH`` install. Never downloaded unasked: it's ~100 MB.
+        Not when ``COPILOT_CLI_PATH`` pins the binary: that wins over the cache,
+        so only changing the override helps (see :attr:`override_outdated`).
         """
-        return self._outdated and runtime.sdk_cached_cli_path() is None
+        return (
+            self._outdated
+            and runtime.cli_path_override() is None
+            and runtime.sdk_cached_cli_path() is None
+        )
+
+    @property
+    def override_outdated(self) -> bool:
+        """The CLI ``COPILOT_CLI_PATH`` pins speaks another protocol than the SDK."""
+        return self._outdated and runtime.cli_path_override() is not None
 
     async def retry_start(self) -> None:
         """Try :meth:`AgentManager.start` again, once the interval after a failure has passed."""
-        if time.monotonic() < self._next_retry:
-            return
-        await self._manager.start()
+        async with self._retry_lock:
+            if time.monotonic() < self._next_retry:
+                return
+            await self._manager.start()
 
     def unavailable_detail(self) -> str:
         if self.cli_outdated:
             return (
                 f"the Copilot CLI is older than the SDK expects ({self.error}); "
                 "install the Copilot CLI from Settings → Agents"
+            )
+        if self.override_outdated:
+            return (
+                f"the Copilot CLI that COPILOT_CLI_PATH points at is older than the SDK "
+                f"expects ({self.error}); update it or unset COPILOT_CLI_PATH"
             )
         if self.error:
             return f"the Copilot CLI failed to start ({self.error})"

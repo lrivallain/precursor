@@ -267,8 +267,10 @@ class AgentManager:
 
     @property
     def start_error(self) -> str | None:
-        """Why the client last failed to start, while it isn't running."""
-        return None if self._ready and self._client is not None else self._starter.error
+        """Why the client last failed to start, and what fixes it, while it isn't running."""
+        if (self._ready and self._client is not None) or self._starter.error is None:
+            return None
+        return self._starter.unavailable_detail()
 
     @property
     def cli_outdated(self) -> bool:

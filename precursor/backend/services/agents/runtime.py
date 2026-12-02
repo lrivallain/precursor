@@ -65,7 +65,7 @@ def runtime_binary_path() -> str | None:
     Only step 2 reaches into SDK internals, and it is guarded: the env var and
     ``PATH`` steps keep working even if the SDK moves its private symbols again.
     """
-    explicit = _existing(os.environ.get("COPILOT_CLI_PATH"))
+    explicit = cli_path_override()
     if explicit:
         return explicit
     if not sdk_installed():
@@ -77,6 +77,11 @@ def runtime_binary_path() -> str | None:
     # isn't the Copilot CLI would fail loudly when the manager starts the client,
     # which is a better outcome than declaring the runtime missing outright.
     return shutil.which(_CLI_EXECUTABLE)
+
+
+def cli_path_override() -> str | None:
+    """The binary ``COPILOT_CLI_PATH`` pins, which wins over every other source."""
+    return _existing(os.environ.get("COPILOT_CLI_PATH"))
 
 
 def _existing(path: str | None) -> str | None:

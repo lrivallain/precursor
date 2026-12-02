@@ -43,7 +43,8 @@ How the on/off switch behaves:
 - If the CLI it found is older than Precursor's Copilot SDK expects (a
   "protocol version mismatch", e.g. a Homebrew `copilot` that lags an
   upgrade), setup offers to install the CLI version the SDK expects. Once
-  installed it takes precedence over the one on `PATH`.
+  installed it takes precedence over the one on `PATH`. A `COPILOT_CLI_PATH`
+  override still wins, so setup asks you to update or unset it instead.
 - Turning Agents off hides its settings and blueprints without clearing them.
   [Timeline retention](/features/storage) stays visible while archived events
   exist, because its sweep keeps running.

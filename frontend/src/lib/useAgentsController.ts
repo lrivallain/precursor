@@ -161,7 +161,7 @@ export function useAgentsController(deps: AgentsControllerDeps): AgentsControlle
     : !agentsAvailable
       ? agentsUnavailableReason || "The Copilot runtime is unavailable"
       : !agentsRuntimeStarted
-        ? `The Copilot runtime did not start${agentsRuntimeError ? ` (${agentsRuntimeError})` : ""}. Open Settings to recover it.`
+        ? `The Copilot runtime did not start${agentsRuntimeError ? `: ${agentsRuntimeError}` : ""}. Open Settings to recover it.`
         : activeAgent && startingAgentIds.has(activeAgent.id)
           ? "Starting agent..."
           : activeAgent?.status === "interrupted"
