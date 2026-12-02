@@ -1103,11 +1103,11 @@ export interface Settings extends Pick<Api.SettingsRead, PickedFields | "stt_azu
   // model for new agent sessions.
   agents_enabled: boolean;
   agents_available: boolean;
-  // Whether the agents manager actually started its runtime in this process.
-  // Distinct from agents_available (a stateless capability probe): a degraded
-  // runtime reports available=true but runtime_started=false.
+  // Whether the agents manager started its runtime in this process (a degraded runtime is
+  // available=true, runtime_started=false; agents_runtime_error says why).
   agents_runtime_started: boolean;
   agents_unavailable_reason: string | null;
+  agents_runtime_error?: string | null;
   agents_default_model: string;
   agents_model_category: ModelCategory | null;
   agents_reasoning_effort: string;

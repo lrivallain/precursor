@@ -70,7 +70,7 @@ def runtime_binary_path() -> str | None:
         return explicit
     if not sdk_installed():
         return None
-    cached = _sdk_cached_cli_path()
+    cached = sdk_cached_cli_path()
     if cached:
         return cached
     # `which` already screens for an executable file. A same-named binary that
@@ -84,7 +84,7 @@ def _existing(path: str | None) -> str | None:
     return path if path and Path(path).exists() else None
 
 
-def _sdk_cached_cli_path() -> str | None:
+def sdk_cached_cli_path() -> str | None:
     """Path of the CLI the SDK already downloaded, if any.
 
     Calls ``get_cached_cli_path`` rather than ``get_or_download_cli`` so the

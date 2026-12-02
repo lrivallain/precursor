@@ -28,7 +28,8 @@ export function AgentsRuntimeCard({
   const running = job?.state === "running";
   const awaitingRestart =
     enabled && job?.state === "succeeded" && !job.runtime_started && !status?.available;
-  const needsRestart = enabled && status?.available && !status.runtime_started && !running;
+  const outdated = Boolean(status?.cli_outdated) && !running;
+  const needsRestart = enabled && status?.available && !status.runtime_started && !running && !outdated;
 
   async function install(): Promise<void> {
     if (
@@ -107,7 +108,7 @@ export function AgentsRuntimeCard({
           <p role="alert" className="text-[12px] text-red-500">{status.unavailable_reason}</p>
         )
       )}
-      {status?.available && !running && !needsRestart && !statusError && !loading && (
+      {status?.available && !running && !needsRestart && !outdated && !statusError && !loading && (
         <p className="flex items-center gap-1.5 text-[12px] text-emerald-700 dark:text-emerald-300">
           <CheckCircle2 size={13} />
           {enabled
@@ -121,6 +122,15 @@ export function AgentsRuntimeCard({
           Restart Precursor to start the runtime; no download is needed.
           Interrupted agents can then be resumed.
         </p>
+      )}
+      {outdated && (
+        <p className="text-[12px] text-amber-700 dark:text-amber-300">
+          This Copilot CLI is older than Precursor&apos;s Copilot SDK expects, so the runtime
+          didn&apos;t start. Install the CLI version the SDK expects; your current one is left as is.
+        </p>
+      )}
+      {(needsRestart || outdated) && status?.start_error && (
+        <p role="alert" className="break-words font-mono text-[11px] text-red-500">{status.start_error}</p>
       )}
       {status?.cli_path && status.available && (
         <p className="break-all font-mono text-[11px] text-muted">{status.cli_path}</p>
@@ -142,7 +152,7 @@ export function AgentsRuntimeCard({
       {error && <p role="alert" className="text-[12px] text-red-500">{error}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
-        {status?.can_install_cli && !status.available && !awaitingRestart && (
+        {status?.can_install_cli && (!status.available || outdated) && !awaitingRestart && (
           <button
             type="button"
             onClick={() => void install()}

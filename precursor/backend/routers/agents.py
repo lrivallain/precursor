@@ -232,9 +232,8 @@ async def list_agent_models(
     return await get_agent_manager().list_models()
 
 
-# The runtime routes below are deliberately **not** behind `_require_runtime`:
-# they exist precisely for the case where the runtime is missing, and gating
-# them on it would make the only way to fix that unreachable.
+# The runtime routes below are deliberately **not** behind `_require_runtime`: they exist
+# for when the runtime is missing, and gating them would make that unfixable.
 
 
 async def _runtime_status(session: AsyncSession) -> AgentRuntimeStatus:
@@ -246,6 +245,8 @@ async def _runtime_status(session: AsyncSession) -> AgentRuntimeStatus:
         available=ok,
         unavailable_reason=None if ok else detail,
         runtime_started=get_agent_manager().ready,
+        start_error=get_agent_manager().start_error,
+        cli_outdated=get_agent_manager().cli_outdated,
         sdk_installed=runtime.sdk_installed(),
         cli_path=runtime.runtime_binary_path(),
         can_install_cli=can_install,
@@ -274,8 +275,7 @@ async def get_agent_runtime(
 ) -> AgentRuntimeStatus:
     """Runtime capability, plus whatever provisioning job is in flight.
 
-    One endpoint rather than two because the panel polls this while a download
-    runs — folding the job in keeps that a single request.
+    One endpoint, so the panel's polling during a download stays one request.
     """
     return await _runtime_status(session)
 
