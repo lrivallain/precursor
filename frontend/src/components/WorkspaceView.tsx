@@ -32,6 +32,7 @@ import { workspaceAbsolutePath } from "../lib/localPath";
 import { useResizableWidth } from "../lib/useResizableWidth";
 import { useIsNarrow } from "../lib/useMediaQuery";
 import { useConfirm } from "./ConfirmDialog";
+import { useRemoveWorkspace } from "./useRemoveWorkspace";
 import { WorkspaceFilePreview } from "./WorkspaceFilePreview";
 import { isBuiltinWorkspace, LocalWorkspaceLabel } from "./WorkspaceIcon";
 import {
@@ -1302,7 +1303,6 @@ function LocalWorkspaceBar({
   onError: (msg: string | null) => void;
   rootPath: string | null;
 }) {
-  const confirmAction = useConfirm();
   const [copied, setCopied] = useState(false);
 
   async function copyLocalPath(): Promise<void> {
@@ -1317,23 +1317,7 @@ function LocalWorkspaceBar({
     }
   }
 
-  async function removeArea(): Promise<void> {
-    if (
-      !(await confirmAction({
-        message: `Remove "${area.name}"? This deletes the local folder and its files.`,
-        confirmLabel: "Remove workspace",
-        variant: "danger",
-        requireText: area.name,
-      }))
-    )
-      return;
-    try {
-      await api.workspaces.remove(area.id);
-      onDeleted();
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    }
-  }
+  const removeArea = useRemoveWorkspace(area, onDeleted, onError);
 
   return (
     <div className="flex items-center gap-3 px-4 h-10 border-b border-border bg-surface/40 text-sm">
@@ -1364,7 +1348,7 @@ function LocalWorkspaceBar({
         <button
           className="p-1.5 rounded hover:bg-surface text-muted hover:text-red-500"
           aria-label="Remove workspace"
-          data-tooltip="Remove workspace (deletes the local folder)"
+          data-tooltip={area.path ? "Remove workspace (the folder stays)" : "Remove workspace (deletes the local folder)"}
           onClick={removeArea}
         >
           <Trash2 size={14} />
@@ -1412,7 +1396,6 @@ function GitBar({
   onError: (msg: string | null) => void;
   rootPath: string | null;
 }) {
-  const confirmAction = useConfirm();
   const [busy, setBusy] = useState<"pull" | "push" | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -1473,24 +1456,7 @@ function GitBar({
     }
   }
 
-  async function removeArea(): Promise<void> {
-    if (
-      !(await confirmAction({
-        message:
-          `Remove "${area.name}"? This deletes the local working copy (the remote repo is untouched).`,
-        confirmLabel: "Remove workspace",
-        variant: "danger",
-        requireText: area.name,
-      }))
-    )
-      return;
-    try {
-      await api.workspaces.remove(area.id);
-      onDeleted();
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    }
-  }
+  const removeArea = useRemoveWorkspace(area, onDeleted, onError);
 
   return (
     <>
@@ -1630,160 +1596,5 @@ function GitBar({
       </div>
 
     </>
-  );
-}
-
-// --------------------------------------------------------------------------
-// Create-workspace modal
-// --------------------------------------------------------------------------
-
-export function CreateWorkspaceModal({
-  onClose,
-  onCreated,
-}: {
-  onClose: () => void;
-  onCreated: (workspace: Workspace) => void;
-}) {
-  const [kind, setKind] = useState<"git" | "local">("git");
-  const [name, setName] = useState("");
-  const [repoUrl, setRepoUrl] = useState("");
-  const [branch, setBranch] = useState("main");
-  const [subdir, setSubdir] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const isGit = kind === "git";
-  const canSubmit = name.trim().length > 0 && (!isGit || repoUrl.trim().length > 0);
-
-  async function submit(): Promise<void> {
-    if (!canSubmit) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const workspace = await api.workspaces.create(
-        isGit
-          ? {
-              name: name.trim(),
-              kind: "git",
-              repo_url: repoUrl.trim(),
-              branch: branch.trim() || "main",
-              subdir: subdir.trim() || null,
-            }
-          : { name: name.trim(), kind: "local" },
-      );
-      onCreated(workspace);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-[28rem] max-w-[92vw] rounded-lg border border-border bg-bg shadow-xl p-5 space-y-3">
-        <h2 className="font-medium">New workspace</h2>
-        <div className="flex gap-1 rounded border border-border p-0.5 bg-surface text-sm">
-          <button
-            type="button"
-            onClick={() => setKind("git")}
-            aria-pressed={isGit}
-            className={`flex-1 rounded px-2 py-1 ${
-              isGit ? "bg-accent text-white" : "text-muted hover:text-text"
-            }`}
-          >
-            Git repository
-          </button>
-          <button
-            type="button"
-            onClick={() => setKind("local")}
-            aria-pressed={!isGit}
-            className={`flex-1 rounded px-2 py-1 ${
-              !isGit ? "bg-accent text-white" : "text-muted hover:text-text"
-            }`}
-          >
-            Local folder
-          </button>
-        </div>
-        <p className="text-xs text-muted">
-          {isGit ? (
-            <>
-              Clones the repository into a local working copy. Uses your configured
-              GitHub token for private repos. Requires <code>git</code> on the server.
-            </>
-          ) : (
-            <>
-              Creates an empty folder for file authoring. No git — just view and edit
-              files. You can use the workspace filesystem tools on it too.
-            </>
-          )}
-        </p>
-        <label className="block text-sm">
-          <span className="text-muted">Name</span>
-          <input
-            className="mt-1 w-full bg-surface border border-border rounded px-2 py-1.5 text-sm outline-none focus:border-accent"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={isGit ? "Team handbook" : "Scratch notes"}
-            autoFocus
-          />
-        </label>
-        {isGit && (
-          <>
-            <label className="block text-sm">
-              <span className="text-muted">Repository URL (HTTPS)</span>
-              <input
-                className="mt-1 w-full bg-surface border border-border rounded px-2 py-1.5 text-sm font-mono outline-none focus:border-accent"
-                value={repoUrl}
-                onChange={(e) => setRepoUrl(e.target.value)}
-                placeholder="https://github.com/owner/repo.git"
-              />
-            </label>
-            <div className="flex gap-3">
-              <label className="block text-sm flex-1">
-                <span className="text-muted">Branch</span>
-                <input
-                  className="mt-1 w-full bg-surface border border-border rounded px-2 py-1.5 text-sm outline-none focus:border-accent"
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                />
-              </label>
-              <label className="block text-sm flex-1">
-                <span className="text-muted">Subdirectory (optional)</span>
-                <input
-                  className="mt-1 w-full bg-surface border border-border rounded px-2 py-1.5 text-sm font-mono outline-none focus:border-accent"
-                  value={subdir}
-                  onChange={(e) => setSubdir(e.target.value)}
-                  placeholder="docs/"
-                />
-              </label>
-            </div>
-          </>
-        )}
-        {error && <p className="text-sm text-red-500">{error}</p>}
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            className="px-3 py-1.5 rounded border border-border text-sm hover:bg-surface"
-            onClick={onClose}
-            disabled={busy}
-          >
-            Cancel
-          </button>
-          <button
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent text-white text-sm disabled:opacity-50"
-            onClick={submit}
-            disabled={busy || !canSubmit}
-          >
-            {busy && <Loader2 size={14} className="animate-spin" />}
-            {isGit ? "Clone" : "Create"}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }

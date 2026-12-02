@@ -28,15 +28,17 @@ from precursor.backend.schemas.workspace import (
     FileVersions,
     GitBranch,
     GitBranches,
-    GitCommit,
-    GitCommitDetail,
-    GitCommitFile,
-    GitConflict,
     GitFileStatus,
-    GitLog,
     GitStatus,
 )
 from precursor.backend.services import workspace_fs as fs
+from precursor.backend.services.workspace_git_checks import GitError as GitError
+from precursor.backend.services.workspace_git_checks import GitInputError as GitInputError
+from precursor.backend.services.workspace_git_checks import GitNotFound as GitNotFound
+from precursor.backend.services.workspace_git_checks import GitRefused as GitRefused
+from precursor.backend.services.workspace_git_checks import check_branch as check_branch
+from precursor.backend.services.workspace_git_checks import check_path as check_path
+from precursor.backend.services.workspace_git_checks import check_rev as check_rev
 
 logger = logging.getLogger(__name__)
 
@@ -47,91 +49,8 @@ _TIMEOUT = 120.0
 _PUSH_REJECTED = ("[rejected]", "non-fast-forward", "fetch first")
 
 
-class GitError(RuntimeError):
-    def __init__(self, message: str, *, stderr: str = "") -> None:
-        super().__init__(message)
-        self.stderr = stderr
-
-
-class GitInputError(GitError):
-    """A path, branch name or revision from a request that git must not see."""
-
-
-class GitNotFound(GitError):
-    """A well-formed revision this repository doesn't have."""
-
-
-class GitRefused(GitError):
-    """An operation that would lose work or can't run in the current state."""
-
-
 def git_available() -> bool:
     return shutil.which("git") is not None
-
-
-# --- Input checks ---------------------------------------------------------------
-
-
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-
-
-def check_path(rel: str) -> str:
-    """A working-tree path relative to the repository root, normalised.
-
-    Checked on its text rather than resolved: git addresses the path itself (a
-    symlink, a deleted file), and it refuses to follow a symlinked directory.
-    """
-    text = rel or ""
-    # Refused, not stripped: a name must reach git spelled as it was sent.
-    if not text or text != text.strip() or _CONTROL.search(text) or "\\" in text:
-        raise GitInputError(f"Invalid path: {rel!r}")
-    pure = PurePosixPath(text)
-    if pure.is_absolute() or re.match(r"^[A-Za-z]:", text):
-        raise GitInputError(f"Path '{rel}' must be relative to the repository")
-    parts = [p for p in pure.parts if p != "."]
-    if not parts or ".." in parts:
-        raise GitInputError(f"Path '{rel}' escapes the repository")
-    if any(p.lower() == ".git" for p in parts):
-        raise GitInputError(f"Path '{rel}' is not accessible")
-    return "/".join(parts)
-
-
-_REF_FORBIDDEN = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
-
-
-def check_branch(name: str) -> str:
-    """A branch name git would accept (``git check-ref-format --branch``).
-
-    Also refuses a leading ``-`` (an option to git) and ``HEAD``.
-    """
-    # Not stripped: whitespace and control characters are refused below.
-    branch = name or ""
-    if (
-        not branch
-        or branch.startswith("-")
-        or branch == "HEAD"
-        or branch == "@"
-        or _REF_FORBIDDEN.search(branch)
-        or ".." in branch
-        or "@{" in branch
-        or "//" in branch
-        or branch.startswith("/")
-        or branch.endswith(("/", "."))
-        or any(part.startswith(".") or part.endswith(".lock") for part in branch.split("/"))
-    ):
-        raise GitInputError(f"Invalid branch name: {name!r}")
-    return branch
-
-
-_SHA = re.compile(r"[0-9a-f]{4,64}")
-
-
-def check_rev(rev: str) -> str:
-    """``HEAD`` or an abbreviated/full commit id; nothing git could read as more."""
-    value = rev or ""
-    if value == "HEAD" or _SHA.fullmatch(value):
-        return value
-    raise GitInputError(f"Invalid revision: {rev!r}")
 
 
 # --- Running git ----------------------------------------------------------------
@@ -142,7 +61,9 @@ def _auth_args(token: str | None) -> list[str]:
     if not token:
         return []
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return ["-c", f"http.extraheader=AUTHORIZATION: basic {basic}"]
+    # Scoped to github.com: an attached checkout's other remotes use their own
+    # credentials and never see the GitHub token.
+    return ["-c", f"http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}"]
 
 
 def git_env() -> dict[str, str]:
@@ -236,40 +157,66 @@ async def current_branch(path: Path) -> str | None:
     return (out.strip() or None) if code == 0 else None
 
 
-def _tracking_ref(branch: str) -> str:
-    return f"refs/remotes/origin/{branch}"
+def _tracking_ref(branch: str, remote: str = "origin") -> str:
+    return f"refs/remotes/{remote}/{branch}"
 
 
-async def _track(path: Path, branch: str) -> None:
-    """Make ``origin/<branch>`` a remote-tracking branch of this clone.
+async def upstream(path: Path, branch: str) -> tuple[str, str]:
+    """The remote and remote branch ``branch`` syncs with.
+
+    Its configured upstream when it has one on a remote (an existing checkout
+    may have ``work`` follow ``origin/main``); else ``<default remote>/<branch>``.
+    """
+    _code, remote, _err = await _run_git(["config", f"branch.{branch}.remote"], cwd=path)
+    _code, merge, _err = await _run_git(["config", f"branch.{branch}.merge"], cwd=path)
+    remote, merge = remote.strip(), merge.strip().removeprefix("refs/heads/")
+    if remote and remote != "." and merge:
+        return remote, check_branch(merge)
+    return await default_remote(path), branch
+
+
+async def _remotes(path: Path) -> set[str]:
+    code, out, _err = await _run_git(["remote"], cwd=path)
+    return set(out.split()) if code == 0 else set()
+
+
+async def default_remote(path: Path) -> str:
+    """Where an unpublished branch goes: ``origin``, else an attached checkout's only remote."""
+    remotes = await _remotes(path)
+    return next(iter(remotes)) if len(remotes) == 1 else "origin"
+
+
+async def _track(path: Path, branch: str, remote: str) -> None:
+    """Make ``<remote>/<branch>`` a remote-tracking branch of this clone.
 
     A single-branch clone only maps the branch it was cloned with. For any
-    other, git would neither keep ``origin/<branch>`` up to date nor accept it
+    other, git would neither keep ``<remote>/<branch>`` up to date nor accept it
     as an upstream, so ahead/behind and "publish" would silently not work.
     """
-    _code, out, _err = await _run_git(["config", "--get-all", "remote.origin.fetch"], cwd=path)
+    _code, out, _err = await _run_git(["config", "--get-all", f"remote.{remote}.fetch"], cwd=path)
     specs = set(out.split())
-    if f"+refs/heads/*:{_tracking_ref('*')}" in specs:
+    if f"+refs/heads/*:{_tracking_ref('*', remote)}" in specs:
         return
-    if f"+refs/heads/{branch}:{_tracking_ref(branch)}" not in specs:
+    if f"+refs/heads/{branch}:{_tracking_ref(branch, remote)}" not in specs:
         await _git(
-            ["remote", "set-branches", "--add", "origin", branch],
+            ["remote", "set-branches", "--add", remote, branch],
             cwd=path,
             what="Could not track the branch",
         )
 
 
 async def fetch(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
-    """Update ``origin/<branch>`` from the remote.
+    """Update the remote-tracking ref of ``branch``'s upstream (see ``upstream``).
 
     The refspec is explicit because a single-branch clone only maps the branch
     it was cloned with: fetching any other one would leave its remote-tracking
     ref stale, and ahead/behind with it.
     """
-    branch = check_branch(branch)
-    await _track(path, branch)
+    remote, theirs = await upstream(path, check_branch(branch))
+    if theirs == branch:
+        await _track(path, branch, remote)
     code, out, err = await _run_git(
-        ["fetch", "origin", f"+refs/heads/{branch}:{_tracking_ref(branch)}"],
+        ["fetch", remote, f"+refs/heads/{theirs}:{_tracking_ref(theirs, remote)}"],
         cwd=path,
         token=token,
     )
@@ -288,7 +235,8 @@ async def pull(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
     fetched, detail = await fetch(path, branch, token)
     if not fetched:
         raise GitError(f"Fetch failed: {detail}")
-    code, out, err = await _run_git(["merge", "--ff-only", _tracking_ref(branch)], cwd=path)
+    remote, theirs = await upstream(path, branch)
+    code, out, err = await _run_git(["merge", "--ff-only", _tracking_ref(theirs, remote)], cwd=path)
     if code == 0:
         return True, (out or err).strip() or "Up to date."
     return False, (err or out).strip()
@@ -425,82 +373,14 @@ async def file_versions(
         return FileVersions(path=rel, binary=True)
 
 
-# --- History ------------------------------------------------------------------------
-
-MAX_LOG_PAGE = 100
-# Fields of one commit, split on the unit separator (never in names/subjects).
-_LOG_FORMAT = "%H%x1f%h%x1f%an%x1f%aI%x1f%P%x1f%s"
-
-
-def _commit(fields: list[str]) -> GitCommit:
-    sha, short, author, date, parents, subject = fields[:6]
-    return GitCommit(
-        sha=sha,
-        short_sha=short,
-        author=author,
-        date=date,
-        subject=subject,
-        parents=parents.split(),
-    )
-
-
-async def log(path: Path, *, limit: int = 50, skip: int = 0, rel: str | None = None) -> GitLog:
-    """A page of the checked-out branch's history, newest first.
-
-    With ``rel``, only the commits that touched that file, following it across
-    renames.
-    """
-    limit = max(1, min(limit, MAX_LOG_PAGE))
-    skip = max(0, skip)
-    args = ["log", f"--format={_LOG_FORMAT}", "-z", f"--max-count={limit + 1}", f"--skip={skip}"]
-    if rel:
-        args += ["--follow", "--", check_path(rel)]
-    code, out, err = await _run_git(args, cwd=path)
-    if code != 0:
-        if "does not have any commits" in err:
-            return GitLog()
-        raise GitError(f"git log failed: {err.strip()}", stderr=err)
-    commits = [_commit(entry.split("\x1f")) for entry in out.split("\0") if entry.strip()]
-    return GitLog(commits=commits[:limit], has_more=len(commits) > limit)
-
-
-async def commit_detail(path: Path, rev: str) -> GitCommitDetail:
-    """One commit: its message and the files it changed against its first parent."""
-    rev = check_rev(rev)
-    code, sha, _err = await _run_git(
-        ["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], cwd=path
-    )
-    if code != 0 or not sha.strip():
-        raise GitNotFound(f"No commit {rev!r} in this repository")
-    sha = sha.strip()
-    out = await _git(
-        ["show", "-s", "-z", f"--format={_LOG_FORMAT}%x1f%b", sha],
-        cwd=path,
-        what="git show failed",
-    )
-    fields = out.rstrip("\0").split("\x1f")
-    commit = _commit(fields)
-    body = fields[6].strip() if len(fields) > 6 else ""
-    parent = commit.parents[0] if commit.parents else None
-    # A merge is compared with its first parent, like `git show --first-parent`;
-    # a root commit with nothing (every file added).
-    args = ["diff-tree", "-r", "-z", "-M", "--name-status", "--no-commit-id"]
-    args += [parent, sha] if parent else ["--root", sha]
-    raw = (await _git(args, cwd=path, what="git diff-tree failed")).split("\0")
-    files: list[GitCommitFile] = []
-    i = 0
-    while i < len(raw) and raw[i]:
-        status = raw[i]
-        if status[0] in "RC":
-            files.append(GitCommitFile(status=status[0], orig_path=raw[i + 1], path=raw[i + 2]))
-            i += 3
-        else:
-            files.append(GitCommitFile(status=status[0], path=raw[i + 1]))
-            i += 2
-    return GitCommitDetail(**commit.model_dump(), body=body, parent=parent, files=files)
-
-
 # --- Branches -------------------------------------------------------------------------
+
+
+def _published(upstream: str | None, remotes: set[str]) -> bool:
+    """An upstream on a remote, any name (an attached checkout may use ``team/main``),
+    not a local branch (``branch.autoSetupMerge=always`` tracks one, maybe ``origin``)."""
+    remote, slash, branch = (upstream or "").partition("/")
+    return bool(slash and branch) and remote in remotes
 
 
 async def _local_branches(path: Path) -> list[GitBranch]:
@@ -510,27 +390,28 @@ async def _local_branches(path: Path) -> list[GitBranch]:
         what="Could not list branches",
     )
     local: list[GitBranch] = []
+    remotes = await _remotes(path)
     for line in out.splitlines():
         name, _, upstream = line.partition("\t")
         try:
             check_branch(name)
         except GitInputError:
             continue
-        # Only an upstream on origin counts as published (see status()).
         local.append(
-            GitBranch(name=name, upstream=upstream if upstream.startswith("origin/") else None)
+            GitBranch(name=name, upstream=upstream if _published(upstream, remotes) else None)
         )
     return local
 
 
 async def remote_branches(path: Path, token: str | None) -> list[str]:
-    """Branch names on ``origin``, asked of the remote itself.
+    """Branch names on the default remote, asked of the remote itself.
 
     A single-branch clone knows only the branch it was cloned with, so the
     remote-tracking refs can't answer this. Any name ``check_branch`` refuses is
     left out: a remote can hold refs no one should type into git.
     """
-    code, out, err = await _run_git(["ls-remote", "--heads", "origin"], cwd=path, token=token)
+    remote = await default_remote(path)
+    code, out, err = await _run_git(["ls-remote", "--heads", remote], cwd=path, token=token)
     if code != 0:
         raise GitError(f"Could not list the remote's branches: {(err or out).strip()}")
     names: list[str] = []
@@ -635,7 +516,8 @@ async def switch(path: Path, branch: str, token: str | None) -> None:
     fetched, detail = await fetch(path, branch, token)  # tracks it first (_track)
     if not fetched:
         raise GitError(f"Could not fetch {branch}: {detail}")
-    await _run_switch(path, ["--no-guess", "--track", "-c", branch, f"origin/{branch}"])
+    remote = await default_remote(path)
+    await _run_switch(path, ["--no-guess", "--track", "-c", branch, f"{remote}/{branch}"])
 
 
 _HEAD_LIKE = re.compile(r"[A-Z_]*HEAD")
@@ -648,9 +530,7 @@ async def _refuse_ambiguous(path: Path, branch: str) -> None:
     shadows the remote-tracking branch; ``ORIG_HEAD`` a pseudo-ref.
     """
     prefixes = ["refs/", "heads/", "remotes/", "tags/"]
-    code, out, _err = await _run_git(["remote"], cwd=path)
-    remotes = out.split() if code == 0 else []
-    prefixes += [f"{remote}/" for remote in {"origin", *remotes}]
+    prefixes += [f"{remote}/" for remote in {"origin", *await _remotes(path)}]
     if _HEAD_LIKE.fullmatch(branch) or branch.startswith(tuple(prefixes)):
         raise GitInputError(
             f"{branch!r} would be confused with another kind of ref — choose another name."
@@ -698,24 +578,9 @@ _MERGE_CONFIG = [
     "rerere.enabled=false",
 ]
 
-# Lines git writes around a conflict (``merge.conflictStyle=merge``).
-_OPEN = re.compile(r"<{7}(\s|$)")
-_SEPARATOR = re.compile(r"={7}\s*$")
-_CLOSE = re.compile(r">{7}(\s|$)")
-
-_CONFLICT_KINDS = {
-    "UU": "both_modified",
-    "AA": "both_added",
-    "DU": "deleted_by_us",
-    "UD": "deleted_by_them",
-    "AU": "added_by_us",
-    "UA": "added_by_them",
-    "DD": "both_deleted",
-}
-
 
 async def merge(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
-    """Merge ``origin/<branch>`` into the checked-out branch, with a merge commit.
+    """Merge ``branch``'s upstream (see ``upstream``) into it, with a merge commit.
 
     Returns ``(clean, detail)``; ``clean=False`` leaves the merge in progress
     with the conflicted files marked in ``status()``. Refused (``GitRefused``)
@@ -735,13 +600,15 @@ async def merge(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
     fetched, detail = await fetch(path, branch, token)
     if not fetched:
         raise GitError(f"Fetch failed: {detail}")
+    remote, theirs = await upstream(path, branch)
+    # The full ref: a local branch named ``origin/main`` must not shadow it.
+    ref = _tracking_ref(theirs, remote)
     code, out, err = await _run_git(
-        [*_MERGE_CONFIG, "merge", "--no-ff", "--no-edit", "--no-autostash", f"origin/{branch}"],
-        cwd=path,
+        [*_MERGE_CONFIG, "merge", "--no-ff", "--no-edit", "--no-autostash", ref], cwd=path
     )
     detail = (out + err).strip()
     if code == 0:
-        return True, detail or f"Merged origin/{branch}."
+        return True, detail or f"Merged {remote}/{theirs}."
     if (await status(path)).merging:
         conflicted = [f.path for f in (await status(path)).files if f.conflicted]
         return False, f"{len(conflicted)} file(s) conflict: {_names(conflicted)}."
@@ -754,146 +621,25 @@ async def merge(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
     raise GitError(f"Merge failed: {detail}", stderr=err)
 
 
-async def _stage(path: Path, stage: int, rel: str) -> bytes | None:
-    spec = f":{stage}:{rel}"
-    code, out, _err = await _run_git(["cat-file", "-s", spec], cwd=path)
-    if code != 0:
-        return None
-    if int(out.strip() or 0) > MAX_DIFF_BYTES:
-        raise _TooLarge
-    code, data, err = await _run_git_bytes(["cat-file", "blob", spec], cwd=path)
-    if code != 0:
-        raise GitError(f"Could not read {spec}: {err.strip()}")
-    return data
-
-
-async def conflict(path: Path, rel: str) -> GitConflict:
-    """One conflicted file: its kind and the base / ours / theirs versions.
-
-    Each side may be absent: add/add has no base, delete/modify lacks one side.
-    Binary or over 2 MB: flagged, without contents.
-    """
-    rel = check_path(rel)
-    entry = next((f for f in (await status(path)).files if f.path == rel and f.conflicted), None)
-    if entry is None:
-        raise GitNotFound(f"{rel} has no conflict")
-    kind = _CONFLICT_KINDS.get(entry.code, "both_modified")
-    try:
-        base, ours, theirs = [await _stage(path, n, rel) for n in (1, 2, 3)]
-    except _TooLarge:
-        return GitConflict(path=rel, kind=kind, too_large=True)
-    present = {
-        "has_base": base is not None,
-        "has_ours": ours is not None,
-        "has_theirs": theirs is not None,
-    }
-    try:
-        return GitConflict(
-            path=rel, kind=kind, base=_text(base), ours=_text(ours), theirs=_text(theirs), **present
-        )
-    except UnicodeDecodeError:
-        return GitConflict(path=rel, kind=kind, binary=True, **present)
-
-
-def conflict_marker_lines(text: str) -> list[int]:
-    """1-based lines that are conflict markers, the way the editor reads blocks.
-
-    ``<<<<<<<`` and ``>>>>>>>`` always count (a stray one is a leftover); a
-    ``=======`` line only inside an open block, so a Markdown heading underlined
-    with seven ``=`` isn't mistaken for one.
-    """
-    found: list[int] = []
-    open_block = False
-    for number, line in enumerate(text.splitlines(), start=1):
-        if _OPEN.match(line):
-            found.append(number)
-            open_block = True
-        elif _CLOSE.match(line):
-            found.append(number)
-            open_block = False
-        elif open_block and _SEPARATOR.match(line):
-            found.append(number)
-    return found
-
-
-async def resolve(path: Path, rel: str, side: str | None = None) -> None:
-    """Mark a conflicted file resolved.
-
-    Without ``side``: as it is in the working copy, which must hold no conflict
-    marker any more. With ``ours`` / ``theirs``: that side's version, or the
-    file's deletion when that side deleted it.
-    """
-    rel = check_path(rel)
-    if side not in (None, "ours", "theirs"):
-        raise GitInputError(f"Invalid side: {side!r}")
-    entry = next((f for f in (await status(path)).files if f.path == rel), None)
-    if entry is None or not entry.conflicted:
-        raise GitRefused(f"{rel} has no conflict to resolve.")
-    if side is None:
-        target = fs.safe_join(path, rel)
-        if target.is_file():
-            try:
-                lines = conflict_marker_lines(target.read_text(encoding="utf-8"))
-            except UnicodeDecodeError:
-                raise GitRefused(
-                    f"{rel} is binary: keep one side (ours or theirs) instead."
-                ) from None
-            if lines:
-                shown = ", ".join(str(n) for n in lines[:6])
-                raise GitRefused(
-                    f"Conflict markers remain in {rel} (line {shown}). "
-                    "Resolve them and save before marking it resolved."
-                )
-        await _git(["add", "-A", "--", rel], cwd=path, what=f"Could not resolve {rel}")
-        return
-    stage = 2 if side == "ours" else 3
-    code, _out, _err = await _run_git(["cat-file", "-e", f":{stage}:{rel}"], cwd=path)
-    if code == 0:
-        await _git(["checkout", f"--{side}", "--", rel], cwd=path, what=f"Could not keep {side}")
-        await _git(["add", "--", rel], cwd=path, what=f"Could not resolve {rel}")
-    else:
-        # That side deleted the file.
-        await _git(["rm", "--quiet", "--", rel], cwd=path, what=f"Could not resolve {rel}")
-
-
-async def complete_merge(path: Path) -> str:
-    """Commit the merge once no file is conflicted any more."""
-    st = await status(path)
-    if not st.merging:
-        raise GitRefused("No merge is in progress.")
-    left = [f.path for f in st.files if f.conflicted]
-    if left:
-        raise GitRefused(f"Resolve every conflict first: {_names(left)}.")
-    out = await _git(
-        [*_MERGE_CONFIG, "commit", "--no-edit"], cwd=path, what="Could not complete the merge"
-    )
-    return out.strip() or "Merge completed."
-
-
-async def abort_merge(path: Path) -> None:
-    """Put the branch and files back as they were before the merge."""
-    if not (await status(path)).merging:
-        raise GitRefused("No merge is in progress.")
-    await _git(["merge", "--abort"], cwd=path, what="Could not abort the merge")
-
-
 def push_rejected(detail: str) -> bool:
     """Whether a failed push needs the remote's commits first (vs. auth/network)."""
     return any(marker in detail for marker in _PUSH_REJECTED)
 
 
 async def push(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
-    """Push ``branch`` to ``origin``; publish it (``-u``) when it has no upstream."""
+    """Push ``branch`` to its upstream; publish it (``-u``) to the default remote when it has none."""
     branch = check_branch(branch)
     published = (await status(path)).upstream is not None
-    await _track(path, branch)
-    args = ["push", "origin", f"refs/heads/{branch}:refs/heads/{branch}"]
+    remote, theirs = await upstream(path, branch)
+    if theirs == branch:
+        await _track(path, branch, remote)
+    args = ["push", remote, f"refs/heads/{branch}:refs/heads/{theirs}"]
     if not published:
         args.insert(1, "--set-upstream")
     code, out, err = await _run_git(args, cwd=path, token=token)
     if code == 0:
         if not published:
-            return True, f"Published {branch} to origin."
+            return True, f"Published {branch} to {remote}."
         return True, (out or err).strip() or "Pushed."
     return False, (err or out).strip()
 
@@ -1001,10 +747,9 @@ async def status(path: Path, subdir: str | None = None) -> GitStatus:
             )
         )
 
-    if upstream is not None and not upstream.startswith("origin/"):
-        # Tracking a local branch (`branch.autoSetupMerge=always` does that for
-        # every new branch): not published, and ahead/behind would compare
-        # with the wrong thing.
+    if upstream is not None and not _published(upstream, await _remotes(path)):
+        # Tracking a local branch: not published, and ahead/behind would
+        # compare with the wrong thing.
         upstream = ahead = behind = None
     detached = head == "(detached)"
     merging_code, _o, _e = await _run_git(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=path)

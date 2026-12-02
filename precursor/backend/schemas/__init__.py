@@ -166,6 +166,7 @@ from precursor.backend.schemas.workspace import (
     LocalPath,
     ResolvedPath,
     ResolveRequest,
+    WorkspaceAttach,
     WorkspaceCreate,
     WorkspaceRead,
 )
@@ -311,6 +312,7 @@ __all__ = [
     "TurnIndexRead",
     "UsageBucket",
     "UsageStats",
+    "WorkspaceAttach",
     "WorkspaceCreate",
     "WorkspaceRead",
     "WorkspaceTurnContext",

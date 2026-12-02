@@ -20,6 +20,7 @@ from precursor.backend.config import CANVAS_WORKSPACE_SLUG, get_settings
 from precursor.backend.db import get_session
 from precursor.backend.lookups import get_or_404
 from precursor.backend.models import Workspace
+from precursor.backend.routers.deps import require_local
 from precursor.backend.schemas import (
     BranchRequest,
     CommitRequest,
@@ -39,12 +40,15 @@ from precursor.backend.schemas import (
     GitStatus,
     LocalPath,
     ResolveRequest,
+    WorkspaceAttach,
     WorkspaceCreate,
     WorkspaceRead,
 )
 from precursor.backend.services import canvas_folders, workspace_move
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_git as git
+from precursor.backend.services import workspace_git_conflicts as git_conflicts
+from precursor.backend.services import workspace_git_history as git_history
 from precursor.backend.services import workspace_redirects as redirects
 from precursor.backend.services.definitions import anchors as definition_anchors
 from precursor.backend.services.definitions import home as definitions_home
@@ -53,6 +57,7 @@ from precursor.backend.services.definitions.loader import kind_for
 from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.workspaces import (
     WorkspaceError,
+    attach_folder,
 )
 from precursor.backend.services.workspaces import (
     browse_root as browse_root,
@@ -134,6 +139,24 @@ async def create_workspace(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
 
+@router.post(
+    "/attach",
+    response_model=WorkspaceRead,
+    status_code=status.HTTP_201_CREATED,
+    # Reaching into the host's filesystem is for the person at this machine,
+    # not a paired phone.
+    dependencies=[Depends(require_local)],
+)
+async def attach_workspace(
+    payload: WorkspaceAttach,
+    session: AsyncSession = Depends(get_session),
+) -> Workspace:
+    try:
+        return await attach_folder(session, path=payload.path, name=payload.name)
+    except WorkspaceError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
 @router.delete("/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_workspace(workspace_id: int, session: AsyncSession = Depends(get_session)) -> None:
     ws = await _get_workspace(workspace_id, session)
@@ -147,8 +170,9 @@ async def delete_workspace(workspace_id: int, session: AsyncSession = Depends(ge
     await redirects.forget_workspace(session, ws.id)
     await session.delete(ws)
     await session.commit()
-    # Remove the working copy from disk after the row is gone.
-    if dest.exists():
+    # Remove the working copy from disk after the row is gone; an attached
+    # folder belongs to the user and stays.
+    if not ws.path and dest.exists():
         shutil.rmtree(dest, ignore_errors=True)
 
 
@@ -674,7 +698,7 @@ async def git_conflict(
     """A conflicted file's base / ours / theirs (index stages 1, 2, 3)."""
     ws = await _get_git_workspace(workspace_id, session)
     try:
-        return await git.conflict(workspace_root(ws), path)
+        return await git_conflicts.conflict(workspace_root(ws), path)
     except git.GitError as exc:
         raise _branch_error(exc) from exc
 
@@ -690,7 +714,7 @@ async def git_resolve(
     ws = await _get_git_workspace(workspace_id, session)
     root = workspace_root(ws)
     try:
-        await git.resolve(root, payload.path, payload.side)
+        await git_conflicts.resolve(root, payload.path, payload.side)
         st = await git.status(root, ws.subdir)
     except fs.UnsafePathError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
@@ -709,7 +733,7 @@ async def git_merge_complete(
     ws = await _get_git_workspace(workspace_id, session)
     root = workspace_root(ws)
     try:
-        detail = await git.complete_merge(root)
+        detail = await git_conflicts.complete_merge(root)
         st = await git.status(root, ws.subdir)
     except git.GitError as exc:
         raise _branch_error(exc) from exc
@@ -725,7 +749,7 @@ async def git_merge_abort(
     ws = await _get_git_workspace(workspace_id, session)
     root = workspace_root(ws)
     try:
-        await git.abort_merge(root)
+        await git_conflicts.abort_merge(root)
         st = await git.status(root, ws.subdir)
     except git.GitError as exc:
         raise _branch_error(exc) from exc
@@ -736,7 +760,7 @@ async def git_merge_abort(
 @router.get("/{workspace_id}/git/log", response_model=GitLog)
 async def git_log(
     workspace_id: int,
-    limit: int = Query(50, ge=1, le=git.MAX_LOG_PAGE),
+    limit: int = Query(50, ge=1, le=git_history.MAX_LOG_PAGE),
     skip: int = Query(0, ge=0),
     path: str | None = Query(None),
     session: AsyncSession = Depends(get_session),
@@ -744,7 +768,7 @@ async def git_log(
     """A page of the checked-out branch's history; with ``path``, that file's."""
     ws = await _get_git_workspace(workspace_id, session)
     try:
-        return await git.log(workspace_root(ws), limit=limit, skip=skip, rel=path)
+        return await git_history.log(workspace_root(ws), limit=limit, skip=skip, rel=path)
     except git.GitError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
@@ -756,7 +780,7 @@ async def git_commit_detail(
     """One commit: message, first parent (null for a root commit) and changed files."""
     ws = await _get_git_workspace(workspace_id, session)
     try:
-        return await git.commit_detail(workspace_root(ws), sha)
+        return await git_history.commit_detail(workspace_root(ws), sha)
     except git.GitNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except git.GitError as exc:

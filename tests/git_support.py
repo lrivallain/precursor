@@ -28,6 +28,12 @@ def isolated_git_env(config: Path) -> dict[str, str]:
     return env
 
 
+def isolate_git(monkeypatch: pytest.MonkeyPatch, config: Path) -> None:
+    """Run this test's git with ``isolated_git_env``."""
+    for name, value in isolated_git_env(config).items():
+        monkeypatch.setenv(name, value)
+
+
 def seed_bare_remote(root: Path) -> Path:
     """A bare remote under ``root`` whose ``main`` has one commit (README.md).
 

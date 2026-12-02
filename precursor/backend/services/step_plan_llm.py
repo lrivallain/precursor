@@ -915,7 +915,7 @@ async def final_file_problems(session: AsyncSession, plan_id: int) -> tuple[list
     """
     plan = await svc.get_plan(session, plan_id)
     leaves = svc.working_leaves(await svc.plan_steps(session, plan_id))
-    built = step_evidence.existing_paths([s.artifact for s in leaves])
+    built = await step_evidence.on_disk(session, [s.artifact for s in leaves])
     if not built:
         return [], []
     evidence = await step_evidence.collect(
@@ -1011,7 +1011,7 @@ async def assess_plan(session: AsyncSession, plan_id: int) -> StepPlan:
         texts=[plan.final_output or ""] if scope == "final" else [s.artifact for s in leaves],
         chat_ids=[chat_id, *step_chats],
         ask=f"{svc.plan_header(plan, full=True)}\n{plan.output_instructions or ''}",
-        expect_files=bool(step_evidence.existing_paths([s.artifact for s in leaves])),
+        expect_files=bool(await step_evidence.on_disk(session, [s.artifact for s in leaves])),
     )
     if extra := evidence.prompt():
         user += f"\n\n{extra}"

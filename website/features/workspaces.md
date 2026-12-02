@@ -12,13 +12,21 @@ confined to it.
 
 ## Git repositories and local folders
 
-**New workspace** offers two kinds:
+**New workspace** offers three kinds:
 
 - **Git repository** — cloned into a local working copy you can pull, commit
   and push. Needs `git` on the server. The GitHub token is added to each git
   command and never written to the clone.
-- **Local folder** — an empty folder with no git behind it. The same file tools
+- **New folder** — an empty folder with no git behind it. The same file tools
   apply.
+- **Existing folder** — a folder already on this machine, opened in place: give
+  its absolute path (`~` works). Files are read and edited where they are, and
+  removing the workspace only forgets it: the folder and its files stay on
+  disk. A folder inside a git repository gets the git tools on its current
+  branch: the workspace sits on the repository and shows only that folder. The
+  name defaults to the folder's name. A folder can be attached
+  once, and never one overlapping Precursor's data directory. Only someone at
+  this machine can attach a folder: a paired phone can't.
 
 ## Syncing with git
 

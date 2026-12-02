@@ -42,6 +42,10 @@ class Workspace(Base, TimestampMixin):
     # Optional subdirectory within the repo to scope the file browser to.
     # Null/empty means the repository root.
     subdir: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Absolute path of an existing folder the user attached, which Precursor
+    # doesn't own: it is never deleted from disk. Null for the folders Precursor
+    # creates under ``workspaces_dir/<slug>``.
+    path: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Set once the initial clone succeeds; null while a clone is pending or
     # has failed (the row exists so the user can retry).

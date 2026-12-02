@@ -259,6 +259,11 @@ session handles, which belong to a
 first), `DELETE /{id}/folder?path=` (`400` root/outside, `409` for the
 definitions folder). The workspace holding definition files is listed first
 (`hosts_definitions: true`) and can't be deleted while it holds any.
+`POST /attach` `{path, name?}` (local callers only) makes an existing folder
+a workspace in place. Inside a git repository, the workspace's `path` is the
+repository root and `subdir` the folder within it; otherwise `path` is the
+folder. `DELETE /{id}` then leaves the folder on disk (`400` for a missing,
+relative, already attached folder or one overlapping the data directory).
 
 Moving files ([move to workspace](/features/workspaces#moving-a-file-to-another-workspace)):
 `POST /{id}/move` `{path, target_workspace_id, target_path}` moves a file or

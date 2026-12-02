@@ -1439,8 +1439,8 @@ export const api = {
   workspaces: {
     // Workspaces
     list: () => call("GET /api/workspaces") as Promise<Workspace[]>,
-    create: (data: WorkspaceCreate) =>
-      call("POST /api/workspaces", { body: data }) as Promise<Workspace>,
+    create: (data: WorkspaceCreate) => call("POST /api/workspaces", { body: data }) as Promise<Workspace>,
+    attach: (body: Api.WorkspaceAttach) => call("POST /api/workspaces/attach", { body }) as Promise<Workspace>,
     remove: (id: number) =>
       call("DELETE /api/workspaces/{workspace_id}", { path: { workspace_id: id } }),
     listFiles: (workspaceId: number) =>

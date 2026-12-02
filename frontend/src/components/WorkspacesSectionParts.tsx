@@ -1,6 +1,7 @@
 import { EmptyHero } from "./EmptyHero";
 import { WorkspaceList } from "./WorkspaceList";
-import { CreateWorkspaceModal, WorkspaceView } from "./WorkspaceView";
+import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
+import { WorkspaceView } from "./WorkspaceView";
 import type { WorkspacesController } from "../lib/useWorkspacesController";
 
 // The workspaces section's pieces of the app shell. Each one renders into a

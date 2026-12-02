@@ -19,6 +19,16 @@ class WorkspaceCreate(BaseModel):
     slug: str | None = Field(default=None, min_length=1, max_length=255)
 
 
+class WorkspaceAttach(BaseModel):
+    """Make an existing folder on this machine a workspace, in place."""
+
+    # Absolute path of the folder; ``~`` is expanded.
+    path: str = Field(min_length=1, max_length=4096)
+    # Defaults to the folder's name. A folder inside a git repository is scoped
+    # to itself within that repository; no subdir to give.
+    name: str | None = Field(default=None, max_length=255)
+
+
 class WorkspaceRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -30,6 +40,9 @@ class WorkspaceRead(BaseModel):
     repo_url: str | None = None
     branch: str
     subdir: str | None = None
+    # An attached existing folder (removing the workspace leaves it on disk);
+    # null for a folder Precursor created.
+    path: str | None = None
     cloned_at: datetime | None = None
     last_synced_at: datetime | None = None
     # Holds the agent and workflow definition files (the built-in "Agents &
