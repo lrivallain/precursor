@@ -27,7 +27,6 @@
     "precursor/backend/services/step_plan_runner.py": 1192,
     "precursor/backend/services/step_plans.py": 1964,
     "precursor/backend/services/turn_engine.py": 1678,
-    "precursor/backend/services/workspace_git.py": 829,
     "scripts/seed_demo.py": 2120,
     "tests/test_agents.py": 8313,
     "tests/test_app.py": 1109,

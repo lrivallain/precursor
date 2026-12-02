@@ -250,3 +250,49 @@ async def test_a_branch_tracking_a_local_one_stays_unpublished(
         "main": "origin/main",
         "draft": None,
     }
+
+
+@needs_git
+async def test_a_local_branch_named_origin_is_not_an_upstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    isolate_git(monkeypatch, tmp_path / "gitconfig")
+    repo = tmp_path / "ws"
+    run(tmp_path, "clone", "--quiet", _remote(tmp_path), str(repo))
+    run(repo, "branch", "origin")
+    run(repo, "switch", "-c", "draft", "--no-track", "refs/heads/origin")
+    run(repo, "config", "branch.draft.remote", ".")
+    run(repo, "config", "branch.draft.merge", "refs/heads/origin")
+    st = await git.status(repo)
+    assert (st.branch, st.upstream, st.ahead) == ("draft", None, None)
+
+
+@needs_git
+async def test_a_renamed_only_remote_publishes_lists_and_switches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    isolate_git(monkeypatch, tmp_path / "gitconfig")
+    remote = _remote(tmp_path)
+    theirs = tmp_path / "theirs"
+    run(tmp_path, "clone", "--quiet", remote, str(theirs))
+    run(theirs, "push", "origin", "HEAD:refs/heads/shared")
+    repo = tmp_path / "ws"
+    run(tmp_path, "clone", "--quiet", "--origin", "team", "--single-branch", remote, str(repo))
+    assert await git.default_remote(repo) == "team"
+
+    run(repo, "switch", "-c", "draft")
+    write_text(repo / "d.md", "d\n")
+    await git.commit_all(repo, "Draft")
+    ok, detail = await git.push(repo, "draft", None)
+    assert ok and "to team" in detail
+    assert (await git.status(repo)).upstream == "team/draft"
+
+    assert "shared" in (await git.branches(repo, None)).remote
+    await git.switch(repo, "shared", None)
+    assert (await git.status(repo)).upstream == "team/shared"
+
+
+def test_the_github_token_only_goes_to_github() -> None:
+    args = git._auth_args("secret")
+    assert args[0] == "-c" and args[1].startswith("http.https://github.com/.extraheader=")
+    assert git._auth_args(None) == []

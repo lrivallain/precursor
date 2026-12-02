@@ -32,6 +32,13 @@ from precursor.backend.schemas.workspace import (
     GitStatus,
 )
 from precursor.backend.services import workspace_fs as fs
+from precursor.backend.services.workspace_git_checks import GitError as GitError
+from precursor.backend.services.workspace_git_checks import GitInputError as GitInputError
+from precursor.backend.services.workspace_git_checks import GitNotFound as GitNotFound
+from precursor.backend.services.workspace_git_checks import GitRefused as GitRefused
+from precursor.backend.services.workspace_git_checks import check_branch as check_branch
+from precursor.backend.services.workspace_git_checks import check_path as check_path
+from precursor.backend.services.workspace_git_checks import check_rev as check_rev
 
 logger = logging.getLogger(__name__)
 
@@ -42,91 +49,8 @@ _TIMEOUT = 120.0
 _PUSH_REJECTED = ("[rejected]", "non-fast-forward", "fetch first")
 
 
-class GitError(RuntimeError):
-    def __init__(self, message: str, *, stderr: str = "") -> None:
-        super().__init__(message)
-        self.stderr = stderr
-
-
-class GitInputError(GitError):
-    """A path, branch name or revision from a request that git must not see."""
-
-
-class GitNotFound(GitError):
-    """A well-formed revision this repository doesn't have."""
-
-
-class GitRefused(GitError):
-    """An operation that would lose work or can't run in the current state."""
-
-
 def git_available() -> bool:
     return shutil.which("git") is not None
-
-
-# --- Input checks ---------------------------------------------------------------
-
-
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-
-
-def check_path(rel: str) -> str:
-    """A working-tree path relative to the repository root, normalised.
-
-    Checked on its text rather than resolved: git addresses the path itself (a
-    symlink, a deleted file), and it refuses to follow a symlinked directory.
-    """
-    text = rel or ""
-    # Refused, not stripped: a name must reach git spelled as it was sent.
-    if not text or text != text.strip() or _CONTROL.search(text) or "\\" in text:
-        raise GitInputError(f"Invalid path: {rel!r}")
-    pure = PurePosixPath(text)
-    if pure.is_absolute() or re.match(r"^[A-Za-z]:", text):
-        raise GitInputError(f"Path '{rel}' must be relative to the repository")
-    parts = [p for p in pure.parts if p != "."]
-    if not parts or ".." in parts:
-        raise GitInputError(f"Path '{rel}' escapes the repository")
-    if any(p.lower() == ".git" for p in parts):
-        raise GitInputError(f"Path '{rel}' is not accessible")
-    return "/".join(parts)
-
-
-_REF_FORBIDDEN = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
-
-
-def check_branch(name: str) -> str:
-    """A branch name git would accept (``git check-ref-format --branch``).
-
-    Also refuses a leading ``-`` (an option to git) and ``HEAD``.
-    """
-    # Not stripped: whitespace and control characters are refused below.
-    branch = name or ""
-    if (
-        not branch
-        or branch.startswith("-")
-        or branch == "HEAD"
-        or branch == "@"
-        or _REF_FORBIDDEN.search(branch)
-        or ".." in branch
-        or "@{" in branch
-        or "//" in branch
-        or branch.startswith("/")
-        or branch.endswith(("/", "."))
-        or any(part.startswith(".") or part.endswith(".lock") for part in branch.split("/"))
-    ):
-        raise GitInputError(f"Invalid branch name: {name!r}")
-    return branch
-
-
-_SHA = re.compile(r"[0-9a-f]{4,64}")
-
-
-def check_rev(rev: str) -> str:
-    """``HEAD`` or an abbreviated/full commit id; nothing git could read as more."""
-    value = rev or ""
-    if value == "HEAD" or _SHA.fullmatch(value):
-        return value
-    raise GitInputError(f"Invalid revision: {rev!r}")
 
 
 # --- Running git ----------------------------------------------------------------
@@ -137,7 +61,9 @@ def _auth_args(token: str | None) -> list[str]:
     if not token:
         return []
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return ["-c", f"http.extraheader=AUTHORIZATION: basic {basic}"]
+    # Scoped to github.com: an attached checkout's other remotes use their own
+    # credentials and never see the GitHub token.
+    return ["-c", f"http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}"]
 
 
 def git_env() -> dict[str, str]:
@@ -239,45 +165,56 @@ async def upstream(path: Path, branch: str) -> tuple[str, str]:
     """The remote and remote branch ``branch`` syncs with.
 
     Its configured upstream when it has one on a remote (an existing checkout
-    may have ``work`` follow ``origin/main``); else ``origin/<branch>``.
+    may have ``work`` follow ``origin/main``); else ``<default remote>/<branch>``.
     """
     _code, remote, _err = await _run_git(["config", f"branch.{branch}.remote"], cwd=path)
     _code, merge, _err = await _run_git(["config", f"branch.{branch}.merge"], cwd=path)
     remote, merge = remote.strip(), merge.strip().removeprefix("refs/heads/")
     if remote and remote != "." and merge:
         return remote, check_branch(merge)
-    return "origin", branch
+    return await default_remote(path), branch
 
 
-async def _track(path: Path, branch: str) -> None:
-    """Make ``origin/<branch>`` a remote-tracking branch of this clone.
+async def _remotes(path: Path) -> set[str]:
+    code, out, _err = await _run_git(["remote"], cwd=path)
+    return set(out.split()) if code == 0 else set()
+
+
+async def default_remote(path: Path) -> str:
+    """Where an unpublished branch goes: ``origin``, else an attached checkout's only remote."""
+    remotes = await _remotes(path)
+    return next(iter(remotes)) if len(remotes) == 1 else "origin"
+
+
+async def _track(path: Path, branch: str, remote: str) -> None:
+    """Make ``<remote>/<branch>`` a remote-tracking branch of this clone.
 
     A single-branch clone only maps the branch it was cloned with. For any
-    other, git would neither keep ``origin/<branch>`` up to date nor accept it
+    other, git would neither keep ``<remote>/<branch>`` up to date nor accept it
     as an upstream, so ahead/behind and "publish" would silently not work.
     """
-    _code, out, _err = await _run_git(["config", "--get-all", "remote.origin.fetch"], cwd=path)
+    _code, out, _err = await _run_git(["config", "--get-all", f"remote.{remote}.fetch"], cwd=path)
     specs = set(out.split())
-    if f"+refs/heads/*:{_tracking_ref('*')}" in specs:
+    if f"+refs/heads/*:{_tracking_ref('*', remote)}" in specs:
         return
-    if f"+refs/heads/{branch}:{_tracking_ref(branch)}" not in specs:
+    if f"+refs/heads/{branch}:{_tracking_ref(branch, remote)}" not in specs:
         await _git(
-            ["remote", "set-branches", "--add", "origin", branch],
+            ["remote", "set-branches", "--add", remote, branch],
             cwd=path,
             what="Could not track the branch",
         )
 
 
 async def fetch(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
-    """Update the remote-tracking ref of ``branch``'s upstream (``origin/<branch>``).
+    """Update the remote-tracking ref of ``branch``'s upstream (see ``upstream``).
 
     The refspec is explicit because a single-branch clone only maps the branch
     it was cloned with: fetching any other one would leave its remote-tracking
     ref stale, and ahead/behind with it.
     """
     remote, theirs = await upstream(path, check_branch(branch))
-    if (remote, theirs) == ("origin", branch):
-        await _track(path, branch)
+    if theirs == branch:
+        await _track(path, branch, remote)
     code, out, err = await _run_git(
         ["fetch", remote, f"+refs/heads/{theirs}:{_tracking_ref(theirs, remote)}"],
         cwd=path,
@@ -439,15 +376,11 @@ async def file_versions(
 # --- Branches -------------------------------------------------------------------------
 
 
-async def _remotes(path: Path) -> set[str]:
-    code, out, _err = await _run_git(["remote"], cwd=path)
-    return set(out.split()) if code == 0 else set()
-
-
 def _published(upstream: str | None, remotes: set[str]) -> bool:
     """An upstream on a remote, any name (an attached checkout may use ``team/main``),
-    not a local branch (``branch.autoSetupMerge=always`` tracks one)."""
-    return upstream is not None and upstream.split("/", 1)[0] in remotes
+    not a local branch (``branch.autoSetupMerge=always`` tracks one, maybe ``origin``)."""
+    remote, slash, branch = (upstream or "").partition("/")
+    return bool(slash and branch) and remote in remotes
 
 
 async def _local_branches(path: Path) -> list[GitBranch]:
@@ -471,13 +404,14 @@ async def _local_branches(path: Path) -> list[GitBranch]:
 
 
 async def remote_branches(path: Path, token: str | None) -> list[str]:
-    """Branch names on ``origin``, asked of the remote itself.
+    """Branch names on the default remote, asked of the remote itself.
 
     A single-branch clone knows only the branch it was cloned with, so the
     remote-tracking refs can't answer this. Any name ``check_branch`` refuses is
     left out: a remote can hold refs no one should type into git.
     """
-    code, out, err = await _run_git(["ls-remote", "--heads", "origin"], cwd=path, token=token)
+    remote = await default_remote(path)
+    code, out, err = await _run_git(["ls-remote", "--heads", remote], cwd=path, token=token)
     if code != 0:
         raise GitError(f"Could not list the remote's branches: {(err or out).strip()}")
     names: list[str] = []
@@ -582,7 +516,8 @@ async def switch(path: Path, branch: str, token: str | None) -> None:
     fetched, detail = await fetch(path, branch, token)  # tracks it first (_track)
     if not fetched:
         raise GitError(f"Could not fetch {branch}: {detail}")
-    await _run_switch(path, ["--no-guess", "--track", "-c", branch, f"origin/{branch}"])
+    remote = await default_remote(path)
+    await _run_switch(path, ["--no-guess", "--track", "-c", branch, f"{remote}/{branch}"])
 
 
 _HEAD_LIKE = re.compile(r"[A-Z_]*HEAD")
@@ -645,7 +580,7 @@ _MERGE_CONFIG = [
 
 
 async def merge(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
-    """Merge ``branch``'s upstream (``origin/<branch>``) into it, with a merge commit.
+    """Merge ``branch``'s upstream (see ``upstream``) into it, with a merge commit.
 
     Returns ``(clean, detail)``; ``clean=False`` leaves the merge in progress
     with the conflicted files marked in ``status()``. Refused (``GitRefused``)
@@ -690,19 +625,19 @@ def push_rejected(detail: str) -> bool:
 
 
 async def push(path: Path, branch: str, token: str | None) -> tuple[bool, str]:
-    """Push ``branch`` to its upstream; publish it to ``origin`` (``-u``) when it has none."""
+    """Push ``branch`` to its upstream; publish it (``-u``) to the default remote when it has none."""
     branch = check_branch(branch)
     published = (await status(path)).upstream is not None
     remote, theirs = await upstream(path, branch)
-    if (remote, theirs) == ("origin", branch):
-        await _track(path, branch)
+    if theirs == branch:
+        await _track(path, branch, remote)
     args = ["push", remote, f"refs/heads/{branch}:refs/heads/{theirs}"]
     if not published:
         args.insert(1, "--set-upstream")
     code, out, err = await _run_git(args, cwd=path, token=token)
     if code == 0:
         if not published:
-            return True, f"Published {branch} to origin."
+            return True, f"Published {branch} to {remote}."
         return True, (out or err).strip() or "Pushed."
     return False, (err or out).strip()
 
