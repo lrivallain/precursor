@@ -24,11 +24,19 @@ Each canvas has a header to **reload** it, **download** it, open it in the
 ## How it works
 
 - Canvases are files in a built-in workspace named **Canvas**, one folder per
-  conversation (named after its id; hover a folder to see its topic or chat's
-  title), several canvases per conversation. In
+  conversation, several canvases per conversation. In
   **Files** it is listed right after **Definitions**, with its own colour, and
   can't be removed. Browse, edit or preview canvases there; `.mmd` and `.svg`
   files get a rendered preview too.
+- Each folder is named after its conversation's id on disk, but the tree shows
+  it under the conversation's title, sorted by that name, and follows a rename
+  of the conversation. Double-click a folder to give it a name of your own
+  (grouping a project's canvases, say); the reset button next to it goes back
+  to the title. Only the name shown changes: the folder keeps its id, so canvas
+  blocks and the canvas tools keep working. Hover a folder to see its topic or
+  chat and its id; its chat-bubble button opens the conversation.
+- The search field above the tree finds a canvas by folder name, conversation
+  title or file name; click a result to open it.
 - A canvas the assistant writes is attached to the conversation as an
   [artifact](/features/workspaces), so it is listed with the conversation's
   files and the assistant knows it exists in later turns. Ask it to change one

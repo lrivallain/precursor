@@ -41,6 +41,14 @@ class WorkspaceRead(BaseModel):
     updated_at: datetime
 
 
+class FolderConversation(BaseModel):
+    """The conversation a canvas folder belongs to."""
+
+    kind: Literal["topic", "chat"]
+    id: int
+    title: str
+
+
 class FileNode(BaseModel):
     """A file or directory in the working tree (relative to the workspace root)."""
 
@@ -50,6 +58,11 @@ class FileNode(BaseModel):
     # A display name for the folder, when it stands for something (a canvas
     # folder is named after its conversation's id; this is its title).
     label: str | None = None
+    # Canvas folders only: what the tree shows instead of the id (the name the
+    # user gave it, else its conversation's title), and that conversation.
+    display_name: str | None = None
+    custom_name: bool = False
+    conversation: FolderConversation | None = None
 
 
 class FileContent(BaseModel):

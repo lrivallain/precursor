@@ -982,6 +982,7 @@ export function WorkspaceView({
               onRename={handleRename}
               onMove={handleMove}
               onDeleteFolder={(path) => void deleteFolder(path)}
+              onCanvasFolderNamed={area.hosts_canvases ? refreshFiles : undefined}
             />
           </div>
           )}
@@ -1289,9 +1290,7 @@ function statusMap(status: GitStatus | null): Map<string, string> {
   return m;
 }
 
-// --------------------------------------------------------------------------
-// Local workspace header bar (no git — just folder path + delete)
-// --------------------------------------------------------------------------
+// ---- Local workspace header bar (no git — just folder path + delete) -------
 
 function LocalWorkspaceBar({
   area,
