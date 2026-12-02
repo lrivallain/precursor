@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { fileTreeActions, isMenuKey, menuAnchor, renameLabel } from "./fileTreeMenu";
+import {
+  NO_EDIT,
+  acknowledgeEdit,
+  editRequestFor,
+  fileTreeActions,
+  isMenuKey,
+  menuAnchor,
+  renameLabel,
+  requestEdit,
+} from "./fileTreeMenu";
 import type { WorkspaceFileNode } from "./types";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -87,5 +96,27 @@ describe("menuAnchor", () => {
   it("opens under the row from the keyboard", () => {
     expect(menuAnchor({ clientX: 0, clientY: 0 }, rect)).toEqual({ x: 56, y: 100 });
     expect(menuAnchor(null, rect)).toEqual({ x: 56, y: 100 });
+  });
+});
+
+describe("edit requests", () => {
+  it("reaches only the requested row", () => {
+    const r = requestEdit(NO_EDIT, "docs/a.md");
+    expect(editRequestFor(r, "docs/a.md")).toBe(1);
+    expect(editRequestFor(r, "docs/b.md")).toBe(0);
+  });
+
+  it("doesn't replay once acknowledged (new title, remounted row)", () => {
+    const done = acknowledgeEdit(requestEdit(NO_EDIT, ID));
+    // A canvas folder saved under a new display name keeps its path: it reads 0.
+    expect(editRequestFor(done, ID)).toBe(0);
+    // A row remounted (its parent collapsed and expanded) reads 0 too.
+    expect(editRequestFor(done, "docs/a.md")).toBe(0);
+    expect(acknowledgeEdit(done)).toBe(done);
+  });
+
+  it("gives the next request a new number, also on the same row", () => {
+    const first = acknowledgeEdit(requestEdit(NO_EDIT, ID));
+    expect(editRequestFor(requestEdit(first, ID), ID)).toBe(2);
   });
 });

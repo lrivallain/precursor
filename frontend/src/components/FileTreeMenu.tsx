@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ClipboardCopy,
   Download,
@@ -17,7 +17,16 @@ import { moveToWorkspaceItem } from "./MoveToWorkspaceDialog";
 import { openInTabItems } from "./tabs/openInNewTab";
 import { workspaceRawUrl } from "../lib/api";
 import { nodeTitle } from "../lib/canvasFolders";
-import { fileTreeActions, isMenuKey, menuAnchor, renameLabel } from "../lib/fileTreeMenu";
+import {
+  NO_EDIT,
+  acknowledgeEdit,
+  editRequestFor,
+  fileTreeActions,
+  isMenuKey,
+  menuAnchor,
+  renameLabel,
+  requestEdit,
+} from "../lib/fileTreeMenu";
 import type { FileTreeAction, FileTreeMenuContext } from "../lib/fileTreeMenu";
 import { workspaceUrl } from "../lib/routes";
 import { openChatById, openTopic } from "../lib/sideChats";
@@ -179,7 +188,12 @@ export interface RowMenuSource {
 export function useRowMenu(src: RowMenuSource) {
   const [menu, setMenu] = useState<RowMenu | null>(null);
   const [moving, setMoving] = useState<WorkspaceFileNode | null>(null);
-  const [renaming, setRenaming] = useState({ path: "", n: 0 });
+  const [renaming, setRenaming] = useState(NO_EDIT);
+  // The row's InlineTitle opened its field in this commit (child effects run
+  // first): clear the request so it never replays.
+  useEffect(() => {
+    if (renaming.path) setRenaming(acknowledgeEdit);
+  }, [renaming]);
   const { workspace, moveAway } = src;
   const scope: FileTreeMenuScope = {
     canvas: workspace?.hosts_canvases ?? false,
@@ -190,7 +204,7 @@ export function useRowMenu(src: RowMenuSource) {
   const handlers: FileTreeMenuHandlers = {
     open: src.onOpen,
     create: src.onStartCreate,
-    rename: (node) => setRenaming((r) => ({ path: node.path, n: r.n + 1 })),
+    rename: (node) => setRenaming((r) => requestEdit(r, node.path)),
     resetName: (node) => void src.nameFolder(node.path, null),
     move: (node) => moveAway?.beforeMoveAway(node.path) !== false && setMoving(node),
     copyPath: src.onCopyPath,
@@ -202,7 +216,7 @@ export function useRowMenu(src: RowMenuSource) {
     closeMenu: () => setMenu(null),
     scope,
     handlers,
-    editRequest: (path: string) => (renaming.path === path ? renaming.n : 0),
+    editRequest: (path: string) => editRequestFor(renaming, path),
     moving,
     closeMove: () => setMoving(null),
   };

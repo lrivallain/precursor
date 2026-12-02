@@ -65,3 +65,30 @@ export function menuAnchor(
   if (e && (e.clientX !== 0 || e.clientY !== 0)) return { x: e.clientX, y: e.clientY };
   return { x: rect.left + 16, y: rect.bottom };
 }
+
+/**
+ * A "Rename" asked from the menu: the row whose title turns into its field.
+ * `n` grows with each request so `InlineTitle` sees a new one; the request is
+ * acknowledged once the field opened, so a later change of the title (a canvas
+ * folder's new display name) or a remount of the row doesn't open it again.
+ */
+export interface EditRequest {
+  path: string;
+  n: number;
+}
+
+export const NO_EDIT: EditRequest = { path: "", n: 0 };
+
+export function requestEdit(r: EditRequest, path: string): EditRequest {
+  return { path, n: r.n + 1 };
+}
+
+/** What a row passes to `InlineTitle`'s `editRequest` (0: nothing pending). */
+export function editRequestFor(r: EditRequest, path: string): number {
+  return r.path !== "" && r.path === path ? r.n : 0;
+}
+
+/** Done with the pending request: every row reads 0 until the next one. */
+export function acknowledgeEdit(r: EditRequest): EditRequest {
+  return r.path === "" ? r : { path: "", n: r.n };
+}
