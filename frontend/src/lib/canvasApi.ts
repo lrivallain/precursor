@@ -27,3 +27,8 @@ export async function saveCanvasSource(path: string, content: string): Promise<v
     body: { content },
   });
 }
+
+/** Name a canvas folder in the Files tree; `null` goes back to its conversation's title. */
+export async function setCanvasFolderName(folder: string, name: string | null): Promise<void> {
+  await call("PUT /api/canvas/folders/{folder}/name", { path: { folder }, body: { name } });
+}

@@ -42,7 +42,7 @@ from precursor.backend.schemas import (
     WorkspaceCreate,
     WorkspaceRead,
 )
-from precursor.backend.services import canvases
+from precursor.backend.services import canvas_folders
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_git as git
 from precursor.backend.services.definitions import anchors as definition_anchors
@@ -171,7 +171,7 @@ async def list_files(
     ws = await _get_workspace(workspace_id, session)
     nodes = fs.list_tree(browse_root(ws))
     if ws.slug == CANVAS_WORKSPACE_SLUG:
-        await canvases.label_conversation_folders(session, nodes)
+        await canvas_folders.describe_folders(session, nodes)
     return nodes
 
 

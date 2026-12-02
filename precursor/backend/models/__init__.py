@@ -22,6 +22,7 @@ from precursor.backend.models.agent_trigger import (
 from precursor.backend.models.approval_rule import ApprovalRule
 from precursor.backend.models.attachment import Attachment
 from precursor.backend.models.base import Base
+from precursor.backend.models.canvas_folder_name import MAX_CANVAS_FOLDER_NAME, CanvasFolderName
 from precursor.backend.models.chat import Chat
 from precursor.backend.models.collection import (
     COLLECTION_ACCENTS,
@@ -95,6 +96,7 @@ __all__ = [
     "COLLECTION_ACCENTS",
     "DEFAULT_COLLECTION_ACCENT",
     "DEFAULT_COLLECTION_NAME",
+    "MAX_CANVAS_FOLDER_NAME",
     "MESSAGE_KIND_COMPACTION",
     "WORKFLOW_STATE_MAX_KEY",
     "WORKFLOW_STATE_MAX_KEYS",
@@ -112,6 +114,7 @@ __all__ = [
     "ApprovalRule",
     "Attachment",
     "Base",
+    "CanvasFolderName",
     "Chat",
     "Collection",
     "ConversationArtifact",

@@ -708,6 +708,11 @@ export interface BranchRequest {
   name: string;
 }
 
+/** A canvas folder's display name; ``null`` or blank clears it. */
+export interface CanvasFolderNameWrite {
+  name?: string | null;
+}
+
 export interface CanvasRead {
   name: string;
   kind: "html" | "drawio" | "mermaid" | "svg";
@@ -1152,6 +1157,9 @@ export interface FileNode {
   name: string;
   type: "file" | "dir";
   label: string | null;
+  display_name: string | null;
+  custom_name: boolean;
+  conversation: FolderConversation | null;
 }
 
 /** Rename/move a file or folder. ``new_path`` is a full relative path. */
@@ -1211,6 +1219,13 @@ export interface FinalizedRecord {
   workflows: number;
   steps: number;
   roles: number;
+}
+
+/** The conversation a canvas folder belongs to. */
+export interface FolderConversation {
+  kind: "topic" | "chat";
+  id: number;
+  title: string;
 }
 
 export interface FolderCreate {
@@ -3895,6 +3910,13 @@ export interface Operations {
       attachment_id: number;
     };
     response: void;
+  };
+  "PUT /api/canvas/folders/{folder}/name": {
+    path: {
+      folder: string;
+    };
+    body: CanvasFolderNameWrite;
+    response: FileNode;
   };
   "GET /api/canvas/workspace": {
     response: CanvasWorkspace;

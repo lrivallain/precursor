@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class CanvasWorkspace(BaseModel):
@@ -28,3 +28,9 @@ class CanvasState(BaseModel):
     """JSON a canvas page keeps between visits (``precursor.state`` in the SDK)."""
 
     state: Any = None
+
+
+class CanvasFolderNameWrite(BaseModel):
+    """A canvas folder's display name; ``null`` or blank clears it."""
+
+    name: str | None = Field(default=None, max_length=200)

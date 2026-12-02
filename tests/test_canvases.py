@@ -233,7 +233,46 @@ async def test_files_label_conversation_folders_with_their_title() -> None:
         ws = client.get("/api/canvas/workspace").json()
         nodes = client.get(f"/api/workspaces/{ws['id']}/files").json()
     by_path = {n["path"]: n for n in nodes}
-    assert by_path[chat.public_id]["label"] == "Chat: Canvas chat"
+    folder = by_path[chat.public_id]
+    assert folder["label"] == "Chat: Canvas chat"
+    assert folder["display_name"] == "Canvas chat"
+    assert folder["custom_name"] is False
+    assert folder["conversation"] == {"kind": "chat", "id": chat.id, "title": "Canvas chat"}
     # A folder whose conversation is gone, and the files, keep no label.
     assert by_path[orphan]["label"] is None
+    assert by_path[orphan]["display_name"] is None
     assert by_path[f"{chat.public_id}/sim.canvas.html"]["label"] is None
+    assert by_path[f"{chat.public_id}/sim.canvas.html"]["display_name"] is None
+
+
+async def test_canvas_folder_display_name_overrides_and_clears() -> None:
+    chat = await _chat()
+    canvases.write_canvas(chat.public_id, "sim", "html", "<p>x</p>")
+    orphan = str(uuid.uuid4())
+    canvases.write_canvas(orphan, "gone", "svg", "<svg/>")
+    with TestClient(create_app()) as client:
+        ws = client.get("/api/canvas/workspace").json()
+
+        def folder(path: str) -> dict:
+            nodes = client.get(f"/api/workspaces/{ws['id']}/files").json()
+            return next(n for n in nodes if n["path"] == path)
+
+        url = f"/api/canvas/folders/{chat.public_id}/name"
+        named = client.put(url, json={"name": "  Network   diagrams "}).json()
+        assert named["display_name"] == "Network diagrams"
+        assert named["custom_name"] is True
+        assert folder(chat.public_id)["display_name"] == "Network diagrams"
+        # Renaming again updates the row; the folder on disk keeps its id.
+        client.put(url, json={"name": "Diagrams"})
+        assert folder(chat.public_id)["display_name"] == "Diagrams"
+        assert (canvases.canvas_root() / chat.public_id).is_dir()
+        # Clearing it falls back to the conversation's title.
+        cleared = client.put(url, json={"name": " "}).json()
+        assert cleared["display_name"] == "Canvas chat"
+        assert cleared["custom_name"] is False
+        # A folder without a conversation can be named too.
+        client.put(f"/api/canvas/folders/{orphan}/name", json={"name": "Old work"})
+        assert folder(orphan)["display_name"] == "Old work"
+        assert folder(orphan)["conversation"] is None
+        bad = client.put("/api/canvas/folders/not-a-folder/name", json={"name": "x"})
+        assert bad.status_code == 400

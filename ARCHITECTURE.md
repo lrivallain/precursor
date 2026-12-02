@@ -72,6 +72,7 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | An Entra ID token from the Azure CLI sign-in (`az login`, optional tenant) | `AzureCliTokenProvider(tenant, resource)`; narrow its `error` to your own type | `services/azure_cli.py` |
 | Sign an MCP server's requests with an Azure CLI Entra token; read the tenant and resource it advertises | `build_auth`, `AzureCliBearerAuth`, `detect_server_auth` | `services/mcp/entra_auth.py` |
 | A conversation's canvases (built-in `canvas` workspace, one folder per conversation), their state and prompt block | `canvases.py` (`write_canvas`, `list_canvases`, `ensure_canvas_workspace`) | `services/canvases.py` |
+| A canvas folder's display name in the Files tree (user override, else the conversation's title) | `canvas_folders.describe_folders`, `set_folder_name` | `services/canvas_folders.py` |
 | A skill shipped with Precursor | a `SKILL.md` in `builtin_skills/<name>/`; `skills.builtin_instructions(name)` reads it | `builtin_skills/`, `services/skills.py` |
 | Links to topics, chats and messages | `app_base_url`, `topic_paths`, `message_path` | `services/links.py`, `services/message_links.py` |
 

@@ -11,7 +11,16 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { CanvasFolderActions, CanvasSearch } from "./CanvasFolderActions";
 import { InlineTitle } from "./InlineTitle";
+import { setCanvasFolderName } from "../lib/canvasApi";
+import {
+  filterByQuery,
+  folderHint,
+  isCanvasFolder,
+  nodeTitle,
+  sortByTitle,
+} from "../lib/canvasFolders";
 import { revealPath } from "../lib/fileTreePaths";
 import type { WorkspaceFileNode } from "../lib/types";
 
@@ -24,7 +33,9 @@ interface TreeNode {
   children: TreeNode[];
 }
 
-function buildTree(files: WorkspaceFileNode[]): TreeNode[] {
+// `byTitle` orders each level by what it shows (canvas folders show a display
+// name, not the id they are sorted by on disk).
+function buildTree(files: WorkspaceFileNode[], byTitle = false): TreeNode[] {
   const roots: TreeNode[] = [];
   const byPath = new Map<string, TreeNode>();
   for (const node of files) {
@@ -39,7 +50,7 @@ function buildTree(files: WorkspaceFileNode[]): TreeNode[] {
       else roots.push(tn);
     }
   }
-  return roots;
+  return byTitle ? sortByTitle(roots) : roots;
 }
 
 // One inline "type the name here" row rendered in the tree at the create
@@ -143,6 +154,7 @@ export function FileTree({
   onRename,
   onMove,
   onDeleteFolder,
+  onCanvasFolderNamed,
 }: {
   files: WorkspaceFileNode[];
   activePath: string | null;
@@ -155,8 +167,24 @@ export function FileTree({
   onRename: (path: string, newName: string) => Promise<void>;
   onMove: (src: string, targetDir: string) => Promise<void>;
   onDeleteFolder?: (path: string) => void;
+  // Set in the canvas workspace: its folders are named in the database, not
+  // renamed on disk, and the tree can be searched. Reloads the tree.
+  onCanvasFolderNamed?: () => Promise<unknown>;
 }) {
-  const tree = useMemo(() => buildTree(files), [files]);
+  const canvas = onCanvasFolderNamed !== undefined;
+  const [query, setQuery] = useState("");
+  const searching = canvas && query.trim() !== "";
+  const tree = useMemo(
+    () => buildTree(searching ? filterByQuery(files, query) : files, canvas),
+    [files, query, searching, canvas],
+  );
+  const nameFolder = async (path: string, name: string | null): Promise<void> => {
+    await setCanvasFolderName(path, name);
+    await onCanvasFolderNamed?.();
+  };
+  const isFolderCollapsed = (path: string) => !searching && collapsed.has(path);
+  const renameFolder = (node: WorkspaceFileNode, name: string) =>
+    canvas && isCanvasFolder(node) ? nameFolder(node.path, name) : onRename(node.path, name);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // Drag-and-drop move state: the path being dragged and the folder ("" = root)
   // currently hovered as a drop target.
@@ -291,7 +319,8 @@ export function FileTree({
       const { node } = tn;
       const indent = { paddingLeft: `${depth * 12 + 8}px` };
       if (node.type === "dir") {
-        const isCollapsed = collapsed.has(node.path);
+        const isCollapsed = isFolderCollapsed(node.path);
+        const named = canvas && isCanvasFolder(node);
         const isDropHere = dropTarget === node.path;
         return (
           <div key={node.path}>
@@ -300,7 +329,7 @@ export function FileTree({
                 isDropHere ? "bg-accent/15 ring-1 ring-inset ring-accent/50" : "hover:bg-surface"
               }`}
               style={indent}
-              data-tooltip={node.label ?? undefined}
+              data-tooltip={folderHint(node)}
               onClick={() => toggle(node.path)}
               {...dragProps(node.path)}
               {...dropProps(node.path)}
@@ -316,11 +345,14 @@ export function FileTree({
                 <FolderOpen size={14} className="shrink-0" />
               )}
               <InlineTitle
-                title={node.name}
-                onRename={(name) => onRename(node.path, name)}
+                title={nodeTitle(node)}
+                onRename={(name) => renameFolder(node, name)}
                 className="flex-1 truncate py-1"
               />
               <div className="hover-reveal flex items-center gap-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                {named && (
+                  <CanvasFolderActions node={node} onResetName={() => void nameFolder(node.path, null)} />
+                )}
                 <button
                   className="p-0.5 rounded hover:bg-bg text-muted hover:text-text"
                   aria-label={`New file in ${node.name}`}
@@ -411,8 +443,12 @@ export function FileTree({
       className={`min-h-full ${rootActive ? "ring-1 ring-inset ring-accent/40" : ""}`}
       {...dropProps("")}
     >
+      {canvas && <CanvasSearch query={query} onChange={setQuery} />}
       {renderCreateRow("", 0)}
       {renderNodes(tree, 0)}
+      {searching && tree.length === 0 && (
+        <p className="px-3 py-2 text-xs text-muted">No canvas matches “{query.trim()}”.</p>
+      )}
     </div>
   );
 }
