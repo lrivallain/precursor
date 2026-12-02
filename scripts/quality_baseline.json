@@ -8,7 +8,7 @@
     "frontend/src/components/TopicSettingsPanel.tsx": 870,
     "frontend/src/components/WorkflowStepEditor.tsx": 817,
     "frontend/src/components/WorkflowView.tsx": 1658,
-    "frontend/src/components/WorkspaceView.tsx": 1789,
+    "frontend/src/components/WorkspaceView.tsx": 1600,
     "frontend/src/lib/api.ts": 1706,
     "frontend/src/lib/types.ts": 2066,
     "precursor/backend/__main__.py": 847,
@@ -20,7 +20,7 @@
     "precursor/backend/services/conversation_turn.py": 893,
     "precursor/backend/services/definitions/migration.py": 1068,
     "precursor/backend/services/mcp/client.py": 1570,
-    "precursor/backend/services/mcp/drawio_server.py": 1020,
+    "precursor/backend/services/mcp/drawio_server.py": 1013,
     "precursor/backend/services/mcp/workiq_preview.py": 2285,
     "precursor/backend/services/scheduled_commands.py": 947,
     "precursor/backend/services/step_plan_llm.py": 1385,
@@ -272,7 +272,7 @@
     "frontend/src/lib/workflows.ts::eslint(complexity)": 2
   },
   "duplication": {
-    "duplicated-lines": 2401
+    "duplicated-lines": 2382
   },
   "untyped-responses": {
     "DELETE /api/plugins/installed/{plugin_id}": 1,

@@ -48,11 +48,11 @@ from xml.sax.saxutils import escape
 from mcp.server.mcpserver import MCPServer
 from sqlalchemy import select
 
-from precursor.backend.config import get_settings
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import Workspace
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services.mcp.workspace_links import with_open_link
+from precursor.backend.services.workspace_paths import browse_root
 
 mcp = MCPServer("drawio")
 
@@ -775,15 +775,8 @@ def normalize_path(path: str) -> str:
 
 
 def _browse_root(ws: Workspace) -> Path:
-    """File root for a workspace: ``workspaces_dir/<slug>[/<subdir>]``.
-
-    Mirrors ``services.workspaces.browse_root`` — same reason: we don't want to
-    import the workspaces router and drag in the LLM/git stack.
-    """
-    root = Path(get_settings().workspaces_dir) / ws.slug
-    if ws.subdir:
-        root = root / ws.subdir.strip("/")
-    return root
+    """File root for a workspace (``services.workspace_paths``, free of the git stack)."""
+    return browse_root(ws)
 
 
 async def _load_workspace(workspace_id: int) -> Workspace | None:

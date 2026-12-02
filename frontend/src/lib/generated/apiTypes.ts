@@ -3528,6 +3528,13 @@ export interface WorkiqPreviewToggle {
   enabled: boolean;
 }
 
+/** Make an existing folder on this machine a workspace, in place. */
+export interface WorkspaceAttach {
+  path: string;
+  name?: string | null;
+  subdir?: string | null;
+}
+
 export interface WorkspaceCreate {
   name: string;
   kind?: "git" | "local";
@@ -3545,6 +3552,7 @@ export interface WorkspaceRead {
   repo_url: string | null;
   branch: string;
   subdir: string | null;
+  path: string | null;
   cloned_at: string | null;
   last_synced_at: string | null;
   hosts_definitions: boolean;
@@ -5949,6 +5957,10 @@ export interface Operations {
   };
   "POST /api/workspaces": {
     body: WorkspaceCreate;
+    response: WorkspaceRead;
+  };
+  "POST /api/workspaces/attach": {
+    body: WorkspaceAttach;
     response: WorkspaceRead;
   };
   "GET /api/workspaces/resolve": {

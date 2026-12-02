@@ -23,6 +23,8 @@ from precursor.backend.models import Workspace
 from precursor.backend.services import workspace_git as git
 from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.slugs import slugify
+from precursor.backend.services.workspace_paths import browse_root as browse_root
+from precursor.backend.services.workspace_paths import workspace_root as workspace_root
 
 # ``precursor`` MCP tools that only read workspace trees, and those that change
 # them (or create a workspace). Shared by the nested-turn tool filter and the
@@ -38,19 +40,6 @@ class WorkspaceError(Exception):
 
 
 _RESERVED_SLUGS = frozenset({DEFINITIONS_WORKSPACE_SLUG, CANVAS_WORKSPACE_SLUG})
-
-
-def workspace_root(ws: Workspace) -> Path:
-    """Repository working-copy root on disk."""
-    return Path(get_settings().workspaces_dir) / ws.slug
-
-
-def browse_root(ws: Workspace) -> Path:
-    """File-browser root (repo root, or the configured subdir within it)."""
-    root = workspace_root(ws)
-    if ws.subdir:
-        return root / ws.subdir.strip("/")
-    return root
 
 
 async def allocate_slug(session: AsyncSession, base: str) -> str:
@@ -116,6 +105,67 @@ async def create_workspace(
 
     ws.cloned_at = utcnow()
     ws.last_synced_at = ws.cloned_at
+    await session.commit()
+    await session.refresh(ws)
+    return ws
+
+
+def check_attachable(raw: str) -> Path:
+    """The folder ``raw`` names, if it may become a workspace; else ``WorkspaceError``.
+
+    It must be an existing directory given as an absolute path, and must not
+    overlap Precursor's data directory (its own workspaces, database, blobs).
+    """
+    text = (raw or "").strip()
+    if not text:
+        raise WorkspaceError("A folder path is required.")
+    given = Path(text).expanduser()
+    if not given.is_absolute():
+        raise WorkspaceError("Give the folder's absolute path.")
+    folder = given.resolve()
+    if not folder.is_dir():
+        raise WorkspaceError(f"No folder at {folder}.")
+    if folder == Path(folder.anchor):
+        raise WorkspaceError("The filesystem root can't be a workspace.")
+    data = Path(get_settings().data_dir).resolve()
+    if folder == data or data in folder.parents or folder in data.parents:
+        raise WorkspaceError("This folder overlaps Precursor's data directory.")
+    return folder
+
+
+async def attach_folder(
+    session: AsyncSession,
+    *,
+    path: str,
+    name: str | None = None,
+    subdir: str | None = None,
+) -> Workspace:
+    """Make an existing folder a workspace, in place. Its files are never moved or deleted.
+
+    A folder holding a git repository becomes a git workspace on its checked-out
+    branch; any other folder a local one.
+    """
+    folder = check_attachable(path)
+    taken = (
+        await session.execute(select(Workspace.id).where(Workspace.path == str(folder)))
+    ).first()
+    if taken is not None:
+        raise WorkspaceError("This folder is already a workspace.")
+    is_git = (folder / ".git").exists() and git.git_available()
+    branch = (await git.current_branch(folder) if is_git else None) or "main"
+    label = (name or "").strip() or folder.name
+    now = utcnow()
+    ws = Workspace(
+        name=label,
+        slug=await allocate_slug(session, slugify(label)),
+        kind="git" if is_git else "local",
+        branch=branch,
+        subdir=(subdir or "").strip() or None,
+        path=str(folder),
+        cloned_at=now,
+        last_synced_at=now,
+    )
+    session.add(ws)
     await session.commit()
     await session.refresh(ws)
     return ws

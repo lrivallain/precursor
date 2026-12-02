@@ -24,6 +24,7 @@ from precursor.backend.clock import utcnow
 from precursor.backend.config import DEFINITIONS_WORKSPACE_SLUG, get_settings
 from precursor.backend.models import Workspace
 from precursor.backend.services.definitions.loader import kind_for
+from precursor.backend.services.workspace_paths import workspace_root
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +92,8 @@ def has_definition_files(workspace_root: Path) -> bool:
 
 
 def workspace_folder(ws: Workspace) -> Path:
-    """A workspace's working copy (what ``routers.workspaces.workspace_root`` is)."""
-    return Path(get_settings().workspaces_dir) / ws.slug
+    """A workspace's working copy (``services.workspace_paths.workspace_root``)."""
+    return workspace_root(ws)
 
 
 async def definitions_workspace(session: AsyncSession) -> Workspace | None:

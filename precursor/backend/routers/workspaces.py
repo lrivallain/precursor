@@ -20,6 +20,7 @@ from precursor.backend.config import CANVAS_WORKSPACE_SLUG, get_settings
 from precursor.backend.db import get_session
 from precursor.backend.lookups import get_or_404
 from precursor.backend.models import Workspace
+from precursor.backend.routers.deps import require_local
 from precursor.backend.schemas import (
     BranchRequest,
     CommitRequest,
@@ -39,6 +40,7 @@ from precursor.backend.schemas import (
     GitStatus,
     LocalPath,
     ResolveRequest,
+    WorkspaceAttach,
     WorkspaceCreate,
     WorkspaceRead,
 )
@@ -53,6 +55,7 @@ from precursor.backend.services.definitions.loader import kind_for
 from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.workspaces import (
     WorkspaceError,
+    attach_folder,
 )
 from precursor.backend.services.workspaces import (
     browse_root as browse_root,
@@ -134,6 +137,26 @@ async def create_workspace(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
 
+@router.post(
+    "/attach",
+    response_model=WorkspaceRead,
+    status_code=status.HTTP_201_CREATED,
+    # Reaching into the host's filesystem is for the person at this machine,
+    # not a paired phone.
+    dependencies=[Depends(require_local)],
+)
+async def attach_workspace(
+    payload: WorkspaceAttach,
+    session: AsyncSession = Depends(get_session),
+) -> Workspace:
+    try:
+        return await attach_folder(
+            session, path=payload.path, name=payload.name, subdir=payload.subdir
+        )
+    except WorkspaceError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
 @router.delete("/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_workspace(workspace_id: int, session: AsyncSession = Depends(get_session)) -> None:
     ws = await _get_workspace(workspace_id, session)
@@ -147,8 +170,9 @@ async def delete_workspace(workspace_id: int, session: AsyncSession = Depends(ge
     await redirects.forget_workspace(session, ws.id)
     await session.delete(ws)
     await session.commit()
-    # Remove the working copy from disk after the row is gone.
-    if dest.exists():
+    # Remove the working copy from disk after the row is gone; an attached
+    # folder belongs to the user and stays.
+    if not ws.path and dest.exists():
         shutil.rmtree(dest, ignore_errors=True)
 
 

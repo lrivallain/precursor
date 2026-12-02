@@ -34,6 +34,7 @@ from precursor.backend.db import SessionLocal
 from precursor.backend.models import Workspace
 from precursor.backend.services import cmd_runner
 from precursor.backend.services.app_settings import resolve_cmd_runner_config
+from precursor.backend.services.workspace_paths import browse_root
 
 mcp = MCPServer("cmd-runner")
 
@@ -65,9 +66,7 @@ async def _resolve_workdir(
         ws = await session.get(Workspace, workspace_id)
     if ws is None:
         return None, f"Workspace {workspace_id} not found"
-    root = Path(settings.workspaces_dir) / ws.slug
-    if ws.subdir:
-        root = root / ws.subdir.strip("/")
+    root = browse_root(ws)
     if not root.exists():
         return None, f"Workspace {workspace_id} is not ready yet"
     return root, None
