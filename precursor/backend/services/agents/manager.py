@@ -120,6 +120,7 @@ from precursor.backend.services.events import (
     publish_agent_changed,
     set_current_client_id,
 )
+from precursor.backend.services.loop_lock import LoopLock
 
 # The pure helpers and the live-session record moved to their own modules;
 # listing them here keeps existing ``from …agents.manager import …`` callers
@@ -166,7 +167,7 @@ class AgentManager:
         self._events: dict[int, list[AgentEvent]] = {}
         # Agents whose DB archive has been hydrated into ``_events`` this process.
         self._loaded: set[int] = set()
-        self._events_lock = asyncio.Lock()
+        self._events_lock = LoopLock()
         # Per-agent count of archive truncations (rewinds, clears), and a nonce
         # for this process, together naming the archive a reader's cursor counts
         # into (see ``Timeline.epoch``).
@@ -206,7 +207,7 @@ class AgentManager:
         # creds (so a later token expiry re-announces) or the agent is forgotten.
         self._auth_announced: dict[int, set[str]] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
-        self._lock = asyncio.Lock()
+        self._lock = LoopLock()
         self._watchdog_task: asyncio.Task[Any] | None = None
         # Collaborators owning cohesive method groups. Each reads the shared
         # state above through its back-reference, so tests that swap ``_live``
