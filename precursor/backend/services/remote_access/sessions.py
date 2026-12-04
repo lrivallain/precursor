@@ -6,11 +6,9 @@ kept, so a copy of the database doesn't let anyone in.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import secrets
-import weakref
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
@@ -19,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
 from precursor.backend.models import AppSetting
+from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.setting_rows import store_setting
 
 SETTING_KEY = "remote_access"
@@ -170,10 +169,8 @@ def revoke(state: RemoteAccessState, session_id: str | None = None) -> bool:
 
 # One writer at a time: every change is a read-modify-write of the whole row,
 # so two interleaved writers would undo each other (a revoked device coming
-# back, a new pairing lost). One lock per event loop: tests run several.
-_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
-    weakref.WeakKeyDictionary()
-)
+# back, a new pairing lost).
+_lock = LoopLock()
 
 
 # Bumped on every change, so a long-lived response (the event stream) knows
@@ -185,14 +182,6 @@ def generation() -> int:
     return _generation
 
 
-def _lock() -> asyncio.Lock:
-    loop = asyncio.get_running_loop()
-    lock = _locks.get(loop)
-    if lock is None:
-        lock = _locks[loop] = asyncio.Lock()
-    return lock
-
-
 async def update[T](mutate: Callable[[RemoteAccessState], T]) -> tuple[RemoteAccessState, T]:
     """Load, change and commit the state as one serialized step.
 
@@ -201,7 +190,7 @@ async def update[T](mutate: Callable[[RemoteAccessState], T]) -> tuple[RemoteAcc
     """
     from precursor.backend.db import SessionLocal
 
-    async with _lock(), SessionLocal() as db:
+    async with _lock, SessionLocal() as db:
         state = await load(db)
         result = mutate(state)
         await _save(db, state)
