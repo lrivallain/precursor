@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import gc
+import weakref
 
 from precursor.backend.services.agents.manager import AgentManager
 from precursor.backend.services.loop_lock import LoopLock
@@ -29,6 +31,22 @@ def test_a_lock_contended_in_one_loop_still_works_in_the_next() -> None:
     assert asyncio.run(_contend(lock)) == ["first", "second"]
     # A plain asyncio.Lock raises "bound to a different event loop" here.
     assert asyncio.run(_contend(lock)) == ["first", "second"]
+
+
+def test_a_closed_loop_is_not_kept_alive_by_its_lock() -> None:
+    lock = LoopLock()
+    loops: list[weakref.ref[asyncio.AbstractEventLoop]] = []
+
+    async def contend_and_note_loop() -> None:
+        loops.append(weakref.ref(asyncio.get_running_loop()))
+        await _contend(lock)
+
+    asyncio.run(contend_and_note_loop())
+    # The next loop's first use drops the closed one's lock.
+    asyncio.run(contend_and_note_loop())
+    gc.collect()
+    assert loops[0]() is None
+    assert len(lock._locks) == 1
 
 
 def test_agent_manager_lifecycle_lock_is_per_loop() -> None:
