@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import threading
+import time
 import weakref
 
 from precursor.backend.services.agents.manager import AgentManager
@@ -47,6 +49,38 @@ def test_a_closed_loop_is_not_kept_alive_by_its_lock() -> None:
     gc.collect()
     assert loops[0]() is None
     assert len(lock._locks) == 1
+
+
+def test_loops_in_several_threads_share_one_lock_safely() -> None:
+    # A TestClient's loop runs in its own thread, next to pytest's: the cache
+    # of per-loop locks is pruned and filled from several threads at once.
+    class _SlowClosedLoop:
+        """A closed loop whose check is slow enough for both threads to see it."""
+
+        def is_closed(self) -> bool:
+            time.sleep(0.2)
+            return True
+
+    lock = LoopLock()
+    lock._locks[_SlowClosedLoop()] = asyncio.Lock()  # type: ignore[index]
+    errors: list[BaseException] = []
+    start = threading.Barrier(2)
+
+    def worker() -> None:
+        start.wait()
+        try:
+            assert asyncio.run(_contend(lock)) == ["first", "second"]
+        except BaseException as exc:  # surfaced in the main thread below
+            errors.append(exc)
+
+    # Unguarded, both threads would pick the slow key to prune and the second
+    # delete would raise KeyError.
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
 
 
 def test_agent_manager_lifecycle_lock_is_per_loop() -> None:

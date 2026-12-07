@@ -11,6 +11,7 @@ keeps a lock per running loop: in the app it behaves exactly like one lock.
 from __future__ import annotations
 
 import asyncio
+import threading
 from types import TracebackType
 
 
@@ -21,16 +22,20 @@ class LoopLock:
         # Not a WeakKeyDictionary: a contended lock holds its loop strongly, so
         # the key would never die. Closed loops are dropped on the next use.
         self._locks: dict[asyncio.AbstractEventLoop, asyncio.Lock] = {}
+        # A TestClient runs its loop in another thread, so two loops can reach
+        # the cache at once; this guards the lookup, pruning and insertion.
+        self._guard = threading.Lock()
 
     def current(self) -> asyncio.Lock:
         """The running loop's lock, created on first use."""
         loop = asyncio.get_running_loop()
-        lock = self._locks.get(loop)
-        if lock is None:
-            for old in [old for old in self._locks if old.is_closed()]:
-                del self._locks[old]
-            lock = self._locks[loop] = asyncio.Lock()
-        return lock
+        with self._guard:
+            lock = self._locks.get(loop)
+            if lock is None:
+                for old in [old for old in self._locks if old.is_closed()]:
+                    del self._locks[old]
+                lock = self._locks[loop] = asyncio.Lock()
+            return lock
 
     async def __aenter__(self) -> None:
         await self.current().acquire()
