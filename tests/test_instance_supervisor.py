@@ -658,7 +658,15 @@ def test_a_detached_run_is_stopped_even_with_a_login_item(monkeypatch: pytest.Mo
     import subprocess
     import sys
 
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    # Its own process group, as `service start` spawns it: on Windows the stop
+    # sends Ctrl+Break to the pid's group, which would otherwise be the test
+    # runner's console (and its shell).
+    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        creationflags=flags,
+        start_new_session=os.name != "nt",
+    )
     try:
         supervisor._write_state(_state(child.pid, 8000))
         monkeypatch.setattr(supervisor, "managed_unit", lambda *_a: autostart.APP)
