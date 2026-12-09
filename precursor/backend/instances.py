@@ -203,8 +203,17 @@ _IN_USE_FILENAME = "in-use.lock"
 _claimed: dict[str, IO[bytes]] = {}
 
 
+class DataDirInUseError(RuntimeError):
+    """Another live process already serves this data directory."""
+
+
 def claim_data_dir(data_dir: str) -> None:
-    """Mark ``data_dir`` as in use by this process until it exits (best effort)."""
+    """Mark ``data_dir`` as in use by this process until it exits.
+
+    Raises :class:`DataDirInUseError` when another process holds it: a second
+    server on the same data (another port, another host) would be invisible to
+    `remove` once the first exits, and two writers share one database.
+    """
     path = Path(data_dir).resolve() / _IN_USE_FILENAME
     if str(path) in _claimed:
         return
@@ -212,11 +221,14 @@ def claim_data_dir(data_dir: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         handle = path.open("a+b")
     except OSError:
-        return
-    if file_lock.lock(handle, blocking=False):
-        _claimed[str(path)] = handle
-    else:
+        return  # Unwritable data dir: startup fails on its own, more clearly.
+    if not file_lock.lock(handle, blocking=False):
         handle.close()
+        raise DataDirInUseError(
+            f"Another Precursor is already running on {path.parent}. "
+            "Stop it first (`precursor service stop`, or Ctrl-C in its terminal)."
+        )
+    _claimed[str(path)] = handle
 
 
 def data_dir_in_use(data_dir: str) -> bool:

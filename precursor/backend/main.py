@@ -108,7 +108,8 @@ class _Lifecycle(Protocol):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # Before touching the database: tells `precursor instance remove` this data is live.
+    # Before touching the database: marks this data as live for `instance remove`,
+    # and refuses to start when another process already serves it.
     instances.claim_data_dir(get_settings().data_dir)
     await init_db()
     async with SessionLocal() as session:
