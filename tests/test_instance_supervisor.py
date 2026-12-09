@@ -512,15 +512,21 @@ def test_a_login_item_comes_back_with_its_own_configuration(
     assert "port" not in seen and "host" not in seen
 
 
-def test_the_default_settings_follow_its_data_dir(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _relocated_default(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """An installed default moved by PRECURSOR_DATA_DIR, whose .env pins 8555."""
     monkeypatch.setattr(config, "is_source_checkout", lambda: False)
     monkeypatch.setattr(instances, "is_source_checkout", lambda: False)
     data = tmp_path / "elsewhere"
     data.mkdir()
     (data / ".env").write_text("PRECURSOR_PORT=8555\n", encoding="utf-8")
     monkeypatch.setenv("PRECURSOR_DATA_DIR", str(data))
+    return data
+
+
+def test_the_default_settings_follow_its_data_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    data = _relocated_default(monkeypatch, tmp_path)
     default = instances.default_instance()
     cfg = default.settings()
     # Its `.env` is the one in its data directory, where the supervisor runs it.
@@ -566,12 +572,7 @@ def test_a_login_item_that_will_not_stop_is_an_error(monkeypatch: pytest.MonkeyP
 def test_a_relocated_default_keeps_its_port(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(config, "is_source_checkout", lambda: False)
-    monkeypatch.setattr(instances, "is_source_checkout", lambda: False)
-    data = tmp_path / "elsewhere"
-    data.mkdir()
-    (data / ".env").write_text("PRECURSOR_PORT=8555\n", encoding="utf-8")
-    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(data))
+    _relocated_default(monkeypatch, tmp_path)
     assert instances.port_of(instances.default_instance()) == 8555
     _, port = instances.add("work")
     assert port == 8556  # never the default's own port
