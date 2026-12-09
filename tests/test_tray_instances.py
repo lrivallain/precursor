@@ -79,9 +79,9 @@ def test_an_undecodable_env_file_fails_alone() -> None:
     work.env_file.write_bytes(b"PRECURSOR_PORT=9100\n\xff=x\n")
     rows = ti.poll()
     assert [r.instance.name for r in rows] == ["default", "work"]
-    assert rows[1].error
-    assert ti.startable(rows)  # default still is
-    assert not ti.startable(rows[1:])
+    # Stopped, so it can't have started with those settings: it reads as such,
+    # and starting it reports the file.
+    assert not rows[1].running
 
 
 def test_actions_use_the_instances_own_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -171,3 +171,30 @@ def test_several_instances_get_a_submenu_each(monkeypatch: pytest.MonkeyPatch) -
     assert {"Open", "Stop", "Restart"} <= set(_labels(work.submenu))
     default = next(i for i in menu if str(i.text) == "⚪ default — stopped")
     assert "Start" in _labels(default.submenu)
+
+
+def test_an_undecodable_env_never_stops_the_others(monkeypatch: pytest.MonkeyPatch) -> None:
+    broken, _ = instances.add("broken")
+    instances.add("work")
+    broken.env_file.write_bytes(b"\xff=x\n")
+    started: list[str] = []
+
+    def start(*, cfg: config.Settings, **_: object) -> supervisor.Status:
+        started.append(cfg.instance)
+        return supervisor.Status(True, None)
+
+    monkeypatch.setattr(supervisor, "start", start)
+    actions, errors = _inline()
+    actions.start_all()
+    assert started == ["default", "work"]
+    assert errors and "broken" in errors[0] and "UTF-8" in errors[0]
+
+
+def test_a_named_instance_on_a_newer_build_marks_the_icon_stale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instances.add("work")
+    _running(monkeypatch, "work")
+    monkeypatch.setattr(tray.supervisor, "status", lambda: supervisor.Status(False, None))
+    monkeypatch.setattr(tray, "_OWN_VERSION", "2025.1.0")
+    assert tray.TrayApp(check_updates=False)._stale_build() == "2026.1.0"

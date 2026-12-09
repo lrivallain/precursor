@@ -330,14 +330,16 @@ class TrayApp:
         icon, not the app, is the stale one — detected within a poll interval,
         with no extra network call and no new state.
         """
-        state = self._status.state
-        if not self._status.running or state is None:
-            # A stopped instance is no evidence either way.
-            return None
-        version = state.version.strip()
-        if not version or version == _OWN_VERSION:
-            return None
-        return version
+        # Any running instance will do: they all run the one install.
+        statuses = [self._status, *(row.status for row in self._rows)]
+        for status in statuses:
+            if not status.running or status.state is None:
+                # A stopped instance is no evidence either way.
+                continue
+            version = status.state.version.strip()
+            if version and version != _OWN_VERSION:
+                return version
+        return None
 
     def _refresh(self) -> None:
         self._status = supervisor.status()
