@@ -527,15 +527,23 @@ def stop(*, timeout: float = _STOP_TIMEOUT_SECONDS, cfg: Settings | None = None)
                 break
             time.sleep(0.2)
         else:
-            # Still alive: its record stays, and nobody may act as if it stopped
-            # (an update would replace the install under it).
-            raise SupervisorError(
-                f"The {unit.title} login item did not stop within {int(timeout)}s. "
-                f"See {_log_path(cfg)}."
-            )
+            if not status(cfg).running:
+                # A claim with no pid on record: nobody may act as if it stopped
+                # (an update would replace the install under it).
+                raise SupervisorError(
+                    f"The {unit.title} login item did not stop within {int(timeout)}s. "
+                    f"See {_log_path(cfg)}."
+                )
+            # The recorded pid outlived the job: a run started with an override
+            # (`service start --port`), which the unit never owned. Signal it.
+            return _stop_recorded(timeout, cfg)
         _clear_state(cfg=cfg)
         return was_running
+    return _stop_recorded(timeout, cfg)
 
+
+def _stop_recorded(timeout: float, cfg: Settings | None) -> bool:
+    """Stop the process ``runtime.json`` records, gracefully then not."""
     current = status(cfg)
     if not current.running or current.state is None:
         _clear_state(cfg=cfg)

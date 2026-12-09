@@ -16,8 +16,14 @@ from precursor.backend.config import Settings
 from precursor.backend.instances import Instance
 
 # What one instance's start/stop may raise without stopping the others: a login
-# item (launchd/systemd) can refuse as well as the supervisor.
-_LIFECYCLE_ERRORS = (supervisor.SupervisorError, autostart.AutostartError, OSError)
+# item (launchd/systemd) can refuse as well as the supervisor, and an instance's
+# `.env` can be invalid.
+_LIFECYCLE_ERRORS = (
+    supervisor.SupervisorError,
+    autostart.AutostartError,
+    instances.InstanceError,
+    OSError,
+)
 
 
 @dataclass(frozen=True)

@@ -635,12 +635,54 @@ def test_stopping_a_yielded_login_item_ignores_the_terminal_runs_claim(
 
 
 def test_a_login_item_that_will_not_stop_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    supervisor._write_state(_state(os.getpid(), 8000))
+    """Its record is gone but its claim isn't: nothing may act as if it stopped."""
+    running = iter([True])
+    monkeypatch.setattr(
+        supervisor, "status", lambda *_a: supervisor.Status(next(running, False), None)
+    )
+    monkeypatch.setattr(instances, "data_dir_in_use", lambda _d: True)
     monkeypatch.setattr(supervisor, "managed_unit", lambda *_a: autostart.APP)
     monkeypatch.setattr(autostart, "stop_unit", lambda _unit: None)
     with pytest.raises(supervisor.SupervisorError, match="did not stop"):
         supervisor.stop(timeout=0)
-    assert supervisor.status().running is True  # its record is kept
+
+
+def test_a_detached_run_is_stopped_even_with_a_login_item(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`service start --port` runs it outside the unit: booting the unit out can't stop it."""
+    import subprocess
+    import sys
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        supervisor._write_state(_state(child.pid, 8000))
+        monkeypatch.setattr(supervisor, "managed_unit", lambda *_a: autostart.APP)
+        monkeypatch.setattr(autostart, "stop_unit", lambda _unit: None)
+        assert supervisor.stop(timeout=0.5) is True
+        assert child.wait(timeout=10) is not None
+        assert supervisor.status().running is False
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_one_invalid_env_file_fails_alone_in_all(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work = _work()
+    with work.env_file.open("a", encoding="utf-8") as handle:
+        handle.write("PRECURSOR_LOG_FILE_BACKUPS=three\n")
+    with pytest.raises(instances.InstanceError, match="work: invalid settings"):
+        work.settings()
+    service_cli.main(["status", "--all"])
+    out = capsys.readouterr().out
+    assert "default: stopped" in out
+    assert "work: invalid" in out
+    monkeypatch.setattr(supervisor, "start", lambda **_k: supervisor.Status(True, None))
+    outcomes = supervisor_fleet.start()
+    assert [(o.instance.name, bool(o.error)) for o in outcomes] == [
+        ("default", False),
+        ("work", True),
+    ]
 
 
 def test_a_relocated_default_keeps_its_port(

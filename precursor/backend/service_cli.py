@@ -14,8 +14,9 @@ import os
 import sys
 import time
 from collections.abc import Sequence
+from typing import Any
 
-from precursor.backend import autostart, desktop, supervisor, supervisor_fleet
+from precursor.backend import autostart, desktop, instances, supervisor, supervisor_fleet
 from precursor.backend.config import get_settings
 from precursor.backend.services import updates
 
@@ -113,11 +114,13 @@ def _cmd_restart(args: argparse.Namespace) -> int:
 
 
 def _status_all(as_json: bool) -> int:
-    from precursor.backend import instances
-
-    rows = []
+    rows: list[dict[str, Any]] = []
     for instance in instances.all_instances():
-        status = supervisor.status(instance.settings())
+        try:
+            status = supervisor.status(instance.settings())
+        except instances.InstanceError as exc:
+            rows.append({"name": instance.name, "state": "invalid", "url": None, "error": str(exc)})
+            continue
         # `state_of` also sees a foreground run, which records no runtime state.
         state, url = instances.state_of(instance)
         rows.append(
@@ -134,8 +137,12 @@ def _status_all(as_json: bool) -> int:
         print(json.dumps(rows, indent=2))
     else:
         for row in rows:
-            print(f"{row['name']}: {row['state']}" + (f" at {row['url']}" if row["url"] else ""))
-    return 0 if any(row["state"] != "stopped" for row in rows) else 1
+            where = f" at {row['url']}" if row["url"] else ""
+            print(
+                f"{row['name']}: {row['state']}{where}"
+                + (f" ({row['error']})" if "error" in row else "")
+            )
+    return 0 if any(row["state"] not in ("stopped", "invalid") for row in rows) else 1
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
@@ -430,6 +437,7 @@ def main(argv: Sequence[str]) -> int:
     except (
         supervisor.SupervisorError,
         autostart.AutostartError,
+        instances.InstanceError,
         updates.UpdateError,
         desktop.RevealError,
     ) as exc:

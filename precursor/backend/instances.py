@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from dotenv import dotenv_values
+from pydantic import ValidationError
 
 from precursor.backend import file_lock
 from precursor.backend.config import Settings, get_settings, is_source_checkout, user_data_dir
@@ -85,7 +86,16 @@ class Instance:
         A database set in the instance's ``.env`` wins, as in :func:`select`.
         So does its port, unless this process *is* the instance: a
         ``PRECURSOR_PORT`` in the caller's environment is the caller's own.
+
+        Raises :class:`InstanceError` for a value its ``.env`` gets wrong, so
+        one broken instance fails alone in ``--all`` instead of crashing it.
         """
+        try:
+            return self._settings()
+        except ValidationError as exc:
+            raise InstanceError(f"{self.name}: invalid settings ({_first_error(exc)})") from exc
+
+    def _settings(self) -> Settings:
         if self.name != DEFAULT:
             own = os.environ.get(INSTANCE_ENV_VAR, "").strip() == self.name
             port: dict[str, Any] = {} if own else {"port": port_of(self)}
@@ -99,6 +109,12 @@ class Instance:
             )
         with _default_environ():
             return Settings(_env_file=_runtime_env_file(self), data_dir=self.data_dir)
+
+
+def _first_error(exc: ValidationError) -> str:
+    error = exc.errors()[0]
+    field = ".".join(str(part) for part in error["loc"]) or "?"
+    return f"{field}: {error['msg']}"
 
 
 def root() -> Path:
