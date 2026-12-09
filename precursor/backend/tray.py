@@ -330,9 +330,11 @@ class TrayApp:
         icon, not the app, is the stale one — detected within a poll interval,
         with no extra network call and no new state.
         """
-        # Any running instance will do: they all run the one install.
-        statuses = [self._status, *(row.status for row in self._rows)]
-        for status in statuses:
+        # This icon's own instance first; another one (they all run the one
+        # install) only when it is stopped, so an instance left on an older
+        # build after a manual upgrade can't make a current icon look stale.
+        candidates = [self._status] if self._status.running else [r.status for r in self._rows]
+        for status in candidates:
             if not status.running or status.state is None:
                 # A stopped instance is no evidence either way.
                 continue

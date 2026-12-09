@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from pathlib import Path
 
@@ -198,3 +199,18 @@ def test_a_named_instance_on_a_newer_build_marks_the_icon_stale(
     monkeypatch.setattr(tray.supervisor, "status", lambda: supervisor.Status(False, None))
     monkeypatch.setattr(tray, "_OWN_VERSION", "2025.1.0")
     assert tray.TrayApp(check_updates=False)._stale_build() == "2026.1.0"
+
+
+def test_the_icons_own_instance_decides_staleness(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `work` left on an older build after a manual upgrade; default is current.
+    instances.add("work")
+    current = supervisor.Status(True, runtime_state(8000))
+    monkeypatch.setattr(tray.supervisor, "status", lambda: current)
+    monkeypatch.setattr(tray, "_OWN_VERSION", "2026.1.0")
+    work_old = dataclasses.replace(runtime_state(8001), version="2025.9.0")
+    monkeypatch.setattr(
+        supervisor_fleet,
+        "status_of",
+        lambda i: supervisor.Status(True, work_old if i.name == "work" else runtime_state(8000)),
+    )
+    assert tray.TrayApp(check_updates=False)._stale_build() is None
