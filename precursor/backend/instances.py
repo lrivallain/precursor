@@ -21,6 +21,7 @@ import importlib
 import json
 import os
 import re
+import shutil
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -360,11 +361,27 @@ def _add(name: str, port: int | None, color: str) -> tuple[Instance, int]:
     return instance, port_of(instance)
 
 
-def remove(name: str) -> Instance:
-    """Drop ``name`` from the registry (its data directory is left alone)."""
+def remove(name: str, *, delete_data: bool = False) -> tuple[Instance, bool]:
+    """Drop ``name`` from the registry; with ``delete_data``, its directory too.
+
+    Returns the instance and whether its data was deleted: only a directory
+    ``add`` created is, never one somebody pointed the registry at. Both happen
+    under the registry lock, so a concurrent ``add`` can't re-register the
+    directory in between.
+    """
     validate_name(name)
     with _registry_lock():
-        return _remove(name)
+        instance = _remove(name)
+        data_dir = Path(instance.data_dir)
+        if not delete_data or data_dir.parent != root() / "instances":
+            return instance, False
+        try:
+            shutil.rmtree(data_dir)
+        except OSError as exc:
+            raise InstanceError(
+                f"Instance {name!r} was removed, but {data_dir} could not be fully deleted: {exc}"
+            ) from exc
+        return instance, True
 
 
 def _remove(name: str) -> Instance:

@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 
 from precursor.backend import instances
 
@@ -50,19 +48,11 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 
 def _cmd_remove(args: argparse.Namespace) -> int:
-    instance = instances.remove(args.name)
+    instance, deleted = instances.remove(args.name, delete_data=args.delete_data)
     print(f"Instance {instance.name!r} removed from the registry.")
-    data_dir = Path(instance.data_dir)
-    # Only ever delete a directory `add` created, never one somebody pointed at.
-    if args.delete_data and data_dir.parent == instances.root() / "instances":
-        try:
-            shutil.rmtree(data_dir)
-        except OSError as exc:
-            print(f"error: could not delete all of {data_dir}: {exc}", file=sys.stderr)
-            return 1
-        print(f"Deleted {data_dir}")
-    else:
-        print(f"Its data is still in {data_dir}")
+    print(
+        f"Deleted {instance.data_dir}" if deleted else f"Its data is still in {instance.data_dir}"
+    )
     return 0
 
 
