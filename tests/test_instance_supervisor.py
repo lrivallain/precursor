@@ -315,7 +315,11 @@ def test_an_update_restarts_exactly_the_running_instances(monkeypatch: pytest.Mo
     assert [o.instance.name for o in outcomes] == ["default", "work"]
 
 
-def test_a_failed_update_still_brings_the_instances_back(monkeypatch: pytest.MonkeyPatch) -> None:
+# Ctrl-C too: the previous build is likely intact.
+@pytest.mark.parametrize("error", [RuntimeError("uv failed"), KeyboardInterrupt()])
+def test_a_failed_update_still_brings_the_instances_back(
+    monkeypatch: pytest.MonkeyPatch, error: BaseException
+) -> None:
     started: list[str] = []
     monkeypatch.setattr(supervisor, "status", lambda *_a: supervisor.Status(True, _state(1, 8000)))
     monkeypatch.setattr(supervisor, "stop", lambda **_k: True)
@@ -326,9 +330,9 @@ def test_a_failed_update_still_brings_the_instances_back(monkeypatch: pytest.Mon
     )
 
     def _fail() -> str:
-        raise RuntimeError("uv failed")
+        raise error
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(type(error)):
         supervisor_fleet.while_stopped(_fail)
     assert started == ["default"]
 

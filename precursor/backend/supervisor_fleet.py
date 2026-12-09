@@ -99,12 +99,16 @@ def while_stopped[T](apply: Callable[[], T]) -> tuple[T, list[Outcome]]:
     stopped = stop_running()
     try:
         result = apply()
-    except Exception as exc:
-        # The update's own error comes first; which instances stayed down too.
-        if recovery := failures(start_as_before(stopped)):
+    except BaseException as exc:
+        # Ctrl-C included: the previous build is likely intact, bring them back.
+        recovery = failures(start_as_before(stopped))
+        if recovery and isinstance(exc, Exception):
+            # The update's own error comes first; which instances stayed down too.
             raise supervisor.SupervisorError(
                 f"{exc}; and could not start again {recovery}"
             ) from exc
+        if recovery:
+            exc.add_note(f"Could not start again {recovery}")
         raise
     return result, start_as_before(stopped)
 
