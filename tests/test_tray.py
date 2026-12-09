@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from precursor.backend import supervisor, tray
+from precursor.backend import instances, supervisor, tray
 from precursor.backend.services import update_prefs, updates
 
 requires_gui = pytest.mark.skipif(
@@ -783,8 +783,7 @@ def test_a_finished_windows_update_is_reported_once(
 ) -> None:
     import json
 
-    _isolated_data.mkdir(parents=True)
-    (_isolated_data / updates.WINDOWS_UPDATE_RESULT).write_text(
+    (instances.root() / updates.WINDOWS_UPDATE_RESULT).write_text(
         json.dumps({"ok": False, "message": "No solution found", "log": "C:/logs/update.log"}),
         encoding="utf-8",
     )

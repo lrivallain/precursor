@@ -503,8 +503,10 @@ def test_only_a_windows_tool_install_updates_out_of_process() -> None:
 
 
 def test_the_updaters_result_is_read_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path))
-    config.get_settings.cache_clear()
+    from precursor.backend import instances
+
+    # Shared by every instance: whichever ran the update, the tray reads it.
+    monkeypatch.setattr(instances, "root", lambda: tmp_path)
     assert updates.take_windows_update_result() is None
     (tmp_path / updates.WINDOWS_UPDATE_RESULT).write_text('{"ok": true}', encoding="utf-8")
     assert updates.take_windows_update_result() == {"ok": True}

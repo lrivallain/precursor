@@ -531,6 +531,14 @@ def _base_interpreter() -> str:
     return str(console if console.is_file() else base)
 
 
+def _update_result_path() -> Path:
+    """Beside the instance registry, like the update preferences: any instance
+    can run the update, and the tray that reports it serves them all."""
+    from precursor.backend import instances
+
+    return instances.root() / WINDOWS_UPDATE_RESULT
+
+
 def _default_settings() -> Settings:
     from precursor.backend import instances
 
@@ -560,8 +568,7 @@ def _apply_out_of_process(
     settings = get_settings()
     logs = Path(settings.logs_dir)
     logs.mkdir(parents=True, exist_ok=True)
-    data = Path(settings.data_dir)
-    result = data / WINDOWS_UPDATE_RESULT
+    result = _update_result_path()
     with contextlib.suppress(OSError):
         result.unlink()
 
@@ -633,7 +640,7 @@ def _apply_out_of_process(
 
 def take_windows_update_result() -> dict[str, Any] | None:
     """The outcome the Windows updater left behind, consumed on read."""
-    path = Path(get_settings().data_dir) / WINDOWS_UPDATE_RESULT
+    path = _update_result_path()
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
