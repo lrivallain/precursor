@@ -30,24 +30,28 @@ _SPAWN = ("precursor", "spawn_session")
 _LIST_CHILDREN = ("precursor", "list_sub_sessions")
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class TurnCaller:
-    """The chat or topic a turn runs in; its public id is read once, when needed."""
+    """The chat or topic a turn runs in, by the public id it had when the turn began.
+
+    Read once, up front, never by numeric id afterwards: if the conversation is
+    deleted mid-turn, SQLite may hand its id to the next one created, and a
+    spawn must not land under that stranger.
+    """
 
     kind: ContainerKind
     container_id: int
-    public_id: str | None = None
+    public_id: str | None
 
-    async def resolve_public_id(self) -> str | None:
-        if self.public_id is None:
-            async with SessionLocal() as session:
-                row: Topic | Chat | None
-                if self.kind == "topic":
-                    row = await session.get(Topic, self.container_id)
-                else:
-                    row = await session.get(Chat, self.container_id)
-            self.public_id = row.public_id if row is not None else None
-        return self.public_id
+    @classmethod
+    async def capture(cls, kind: ContainerKind, container_id: int) -> TurnCaller:
+        async with SessionLocal() as session:
+            row: Topic | Chat | None
+            if kind == "topic":
+                row = await session.get(Topic, container_id)
+            else:
+                row = await session.get(Chat, container_id)
+        return cls(kind, container_id, row.public_id if row is not None else None)
 
 
 def _args(call: Any) -> dict[str, Any] | None:
@@ -82,7 +86,7 @@ def ground_plan_calls(
         call.arguments = json.dumps(args, ensure_ascii=False)
 
 
-async def ground_session_calls(
+def ground_session_calls(
     calls: list[Any], tool_to_server: dict[str, tuple[str, str]], caller: TurnCaller | None
 ) -> None:
     """A sub-session spawned in this turn is this conversation's child, whatever
@@ -96,13 +100,12 @@ async def ground_session_calls(
             continue
         if target == _LIST_CHILDREN and args.get("parent_conversation_id"):
             continue
-        # Gone mid-turn: a marker the tools refuse, never the model's own pick.
-        public_id = await caller.resolve_public_id() or "deleted-conversation"
-        args["parent_conversation_id"] = public_id
+        # Gone before the turn began: a marker the tools refuse, never the model's pick.
+        args["parent_conversation_id"] = caller.public_id or "deleted-conversation"
         call.arguments = json.dumps(args, ensure_ascii=False)
 
 
-async def ground_calls(
+def ground_calls(
     calls: list[Any],
     tool_to_server: dict[str, tuple[str, str]],
     *,
@@ -110,4 +113,4 @@ async def ground_calls(
     caller: TurnCaller | None,
 ) -> None:
     ground_plan_calls(calls, tool_to_server, source_message)
-    await ground_session_calls(calls, tool_to_server, caller)
+    ground_session_calls(calls, tool_to_server, caller)

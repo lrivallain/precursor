@@ -53,7 +53,7 @@ async def test_a_spawn_is_always_the_running_conversations_child(
         "precursor__spawn_session", {"kind": "chat", "prompt": "x", "parent_conversation_id": OTHER}
     )
     omitted = _call("precursor__spawn_session", {"kind": "chat", "prompt": "y"})
-    await ground_session_calls([named, omitted], TOOLS, TurnCaller(kind, row_id))
+    ground_session_calls([named, omitted], TOOLS, await TurnCaller.capture(kind, row_id))
     for call in (named, omitted):
         assert json.loads(call.arguments)["parent_conversation_id"] == public_id
 
@@ -62,7 +62,7 @@ async def test_listing_children_defaults_to_the_running_conversation_only() -> N
     row_id, public_id = await _conversation("chat")
     explicit = _call("precursor__list_sub_sessions", {"parent_conversation_id": OTHER})
     omitted = _call("precursor__list_sub_sessions", {})
-    await ground_session_calls([explicit, omitted], TOOLS, TurnCaller("chat", row_id))
+    ground_session_calls([explicit, omitted], TOOLS, await TurnCaller.capture("chat", row_id))
     assert json.loads(explicit.arguments)["parent_conversation_id"] == OTHER
     assert json.loads(omitted.arguments)["parent_conversation_id"] == public_id
 
@@ -72,21 +72,28 @@ async def test_other_servers_bad_arguments_and_no_caller_are_left_alone() -> Non
     foreign = _call("other__spawn_session", {"parent_conversation_id": OTHER})
     broken = _call("precursor__spawn_session", "not json")
     listed = _call("precursor__spawn_session", "[1, 2]")
-    await ground_session_calls([foreign, broken, listed], TOOLS, TurnCaller("chat", row_id))
+    caller = await TurnCaller.capture("chat", row_id)
+    ground_session_calls([foreign, broken, listed], TOOLS, caller)
     assert json.loads(foreign.arguments) == {"parent_conversation_id": OTHER}
     assert (broken.arguments, listed.arguments) == ("not json", "[1, 2]")
 
     untouched = _call("precursor__spawn_session", {"parent_conversation_id": OTHER})
-    await ground_session_calls([untouched], TOOLS, None)
+    ground_session_calls([untouched], TOOLS, None)
     assert json.loads(untouched.arguments)["parent_conversation_id"] == OTHER
 
 
-async def test_the_public_id_is_read_once_per_turn(monkeypatch: pytest.MonkeyPatch) -> None:
-    caller = TurnCaller("chat", 1, public_id="known")
-    monkeypatch.setattr("precursor.backend.services.tool_grounding.SessionLocal", None)
-    calls = [_call("precursor__spawn_session", {}) for _ in range(2)]
-    await ground_session_calls(calls, TOOLS, caller)
-    assert all(json.loads(c.arguments)["parent_conversation_id"] == "known" for c in calls)
+async def test_a_conversation_deleted_mid_turn_never_lends_its_id_to_a_new_one() -> None:
+    row_id, public_id = await _conversation("chat")
+    caller = await TurnCaller.capture("chat", row_id)
+    async with SessionLocal() as session:
+        await session.delete(await session.get(Chat, row_id))
+        await session.flush()
+        # SQLite hands a deleted max rowid to the next row: force that reuse.
+        session.add(Chat(id=row_id, title="Stranger", slug=f"stranger-{row_id}"))
+        await session.commit()
+    call = _call("precursor__spawn_session", {})
+    ground_session_calls([call], TOOLS, caller)
+    assert json.loads(call.arguments)["parent_conversation_id"] == public_id
 
 
 async def test_the_tool_loop_runs_and_records_the_pinned_parent(
@@ -121,7 +128,7 @@ async def test_the_tool_loop_runs_and_records_the_pinned_parent(
 
 async def test_a_spawn_from_a_deleted_conversation_keeps_no_parent_of_the_models() -> None:
     call = _call("precursor__spawn_session", {"parent_conversation_id": OTHER})
-    await ground_session_calls([call], TOOLS, TurnCaller("chat", 10**9))
+    ground_session_calls([call], TOOLS, await TurnCaller.capture("chat", 10**9))
     assert json.loads(call.arguments)["parent_conversation_id"] == "deleted-conversation"
 
 

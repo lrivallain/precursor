@@ -1090,7 +1090,7 @@ async def run_tool_loop(
     if extra_permissions and gate is not None and decline_note is None:
         raise ValueError("Gated extra tools require a decline handler.")
     tool_to_server = active.tool_to_server  # qualified -> (server, raw_name)
-    turn_caller = TurnCaller(*caller) if caller is not None else None
+    turn_caller = await TurnCaller.capture(*caller) if caller is not None else None
     extra_names = {t.name for t in extra_tools}
     tool_defs = {t.qualified_name: t for t in active.tools}
     offers_intent = gate is not None and gate.offers_intent and decline_note is None
@@ -1175,9 +1175,7 @@ async def run_tool_loop(
             yield steered
             continue
 
-        await ground_calls(
-            tool_calls, tool_to_server, source_message=source_message, caller=turn_caller
-        )
+        ground_calls(tool_calls, tool_to_server, source_message=source_message, caller=turn_caller)
         openai_tool_calls = [
             {
                 "id": c.id,
