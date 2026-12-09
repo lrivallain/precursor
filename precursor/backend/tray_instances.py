@@ -42,7 +42,7 @@ class Row:
     def label(self) -> str:
         name = self.instance.name
         if self.error:
-            return f"{_MARK_ERROR} {name} — needs attention"
+            return f"{_MARK_ERROR} {name} — running, settings unreadable"
         state = self.status.state
         if self.running and state is not None:
             return f"{_MARK_RUNNING} {name} — :{state.port}"
@@ -54,9 +54,22 @@ def poll() -> list[Row]:
     for instance in instances.all_instances():
         try:
             rows.append(Row(instance, supervisor_fleet.status_of(instance)))
-        except (supervisor.SupervisorError, instances.InstanceError, OSError) as exc:
-            rows.append(Row(instance, supervisor.Status(False, None), str(exc)))
+        except Exception as exc:
+            # Whatever one instance's files hold (a `.env` that isn't UTF-8, say),
+            # it fails alone: the icon goes on showing the others.
+            rows.append(
+                Row(instance, supervisor.Status(False, None), str(exc) or type(exc).__name__)
+            )
     return rows
+
+
+def first_running(rows: list[Row]) -> Row | None:
+    return next((row for row in rows if row.running), None)
+
+
+def startable(rows: list[Row]) -> bool:
+    """Whether "Start all" has anything to start (an unreadable one can't be)."""
+    return any(not row.running and not row.error for row in rows)
 
 
 def summary(rows: list[Row]) -> str:
@@ -138,6 +151,6 @@ def _log_file(row: Row) -> Path:
         return Path(state.log_file)
     try:
         return log_path(cfg=row.instance.settings())
-    except instances.InstanceError:
+    except Exception:
         # Its `.env` is broken, which is what its log would explain.
         return Path(row.instance.data_dir) / "logs"

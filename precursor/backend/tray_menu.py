@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from precursor.backend import tray_instances
 from precursor.backend.tray_instances import Row
 
 if TYPE_CHECKING:
@@ -72,18 +73,27 @@ def _single(app: TrayApp, pystray: Any) -> list[Any]:
 
 def _several(app: TrayApp, pystray: Any) -> list[Any]:
     rows = list(app._rows)
+    busy = app._busy is not None
+    first = tray_instances.first_running(rows)
     return [
+        # A click on the icon (Windows) opens the first running instance.
+        pystray.MenuItem(
+            "Open Precursor",
+            lambda *_: app.actions.open(first) if first else None,
+            default=True,
+            visible=False,
+        ),
         *(pystray.MenuItem(row.label, _submenu(app, pystray, row)) for row in rows),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(
             "Start all",
             lambda *_: app.actions.start_all(),
-            enabled=lambda _: app._busy is None and not all(r.running for r in app._rows),
+            enabled=not busy and tray_instances.startable(rows),
         ),
         pystray.MenuItem(
             "Stop all",
             lambda *_: app.actions.stop_all(),
-            enabled=lambda _: app._busy is None and any(r.running for r in app._rows),
+            enabled=not busy and first is not None,
         ),
     ]
 
@@ -99,14 +109,15 @@ def _submenu(app: TrayApp, pystray: Any, row: Row) -> Any:
         ]
     else:
         status = []
-    lifecycle = (
-        [
+    lifecycle: list[Any] = []
+    if row.running:
+        lifecycle = [
             pystray.MenuItem("Stop", lambda *_: actions.stop(instance), enabled=idle),
             pystray.MenuItem("Restart", lambda *_: actions.restart(instance), enabled=idle),
         ]
-        if row.running
-        else [pystray.MenuItem("Start", lambda *_: actions.start(instance), enabled=idle)]
-    )
+    elif not row.error:
+        # An unreadable instance can't be started; it shows only while it runs.
+        lifecycle = [pystray.MenuItem("Start", lambda *_: actions.start(instance), enabled=idle)]
     return pystray.Menu(
         *status,
         pystray.MenuItem("Open", lambda *_: actions.open(row), enabled=lambda _: row.running),

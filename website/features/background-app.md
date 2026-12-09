@@ -315,10 +315,11 @@ already open picks up a newly added instance when it is reloaded.
 
 One menu-bar icon drives them all. With a single instance its menu is the one
 described above; once a second one is registered, the menu lists every
-instance with its state (🟢 running and its port, ⚪ stopped, 🔴 when its
-settings can't be read) and opens a submenu for each: Open, Start or Stop and
+instance with its state (🟢 running and its port, ⚪ stopped, 🔴 running but
+its settings can't be read, so it can only be stopped) and opens a submenu for each: Open, Start or Stop and
 Restart, its data folder and its log. **Start all** and **Stop all** act on
-every instance, and the icon shows as running while any of them runs. An
+every instance, and the icon shows as running while any of them runs. A click
+on the icon itself (Windows) opens the first running instance. An
 instance added or removed from the command line appears in the menu within a
 few seconds. `precursor tray --start` still starts only the `default`
 instance; give a named instance its own login item to start it at login.

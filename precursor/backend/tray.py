@@ -668,7 +668,11 @@ class TrayApp:
         elapsed = 0.0
         first = True
         while not self._stop.wait(_POLL_SECONDS):
-            self._refresh()
+            try:
+                self._refresh()
+            except Exception:
+                # A dead poll thread would freeze the icon on stale state.
+                logger.exception("Could not refresh the instances' state")
             if first:
                 first = False
                 self._report_finished_update()

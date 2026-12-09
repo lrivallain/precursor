@@ -71,7 +71,17 @@ def test_an_unreadable_instance_is_a_row_not_a_crash(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(supervisor_fleet, "status_of", status_of)
     work = ti.poll()[1]
     assert work.error == "work: invalid settings (port)"
-    assert work.label == "🔴 work — needs attention"
+    assert work.label == "🔴 work — running, settings unreadable"
+
+
+def test_an_undecodable_env_file_fails_alone() -> None:
+    work, _ = instances.add("work")
+    work.env_file.write_bytes(b"PRECURSOR_PORT=9100\n\xff=x\n")
+    rows = ti.poll()
+    assert [r.instance.name for r in rows] == ["default", "work"]
+    assert rows[1].error
+    assert ti.startable(rows)  # default still is
+    assert not ti.startable(rows[1:])
 
 
 def test_actions_use_the_instances_own_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -153,6 +163,9 @@ def test_several_instances_get_a_submenu_each(monkeypatch: pytest.MonkeyPatch) -
     assert "⚪ default — stopped" in labels
     assert {"Start all", "Stop all"} <= set(labels)
     assert "Open Precursor" not in labels
+
+    # A click on the icon opens the running one.
+    assert next(i for i in menu._items[0]() if i.default).visible is False
 
     work = next(i for i in menu if str(i.text) == "🟢 work — :9100")
     assert {"Open", "Stop", "Restart"} <= set(_labels(work.submenu))
