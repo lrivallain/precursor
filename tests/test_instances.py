@@ -310,7 +310,7 @@ def test_a_failed_delete_is_reported(
     def _fail(_path: object) -> None:
         raise PermissionError("locked")
 
-    monkeypatch.setattr(instances.shutil, "rmtree", _fail)
+    monkeypatch.setattr(instances, "_delete_contents", lambda _dir, keep: _fail(_dir))
     assert instance_cli.main(["remove", "work", "--delete-data"]) == 1
     assert "could not be fully deleted" in capsys.readouterr().err
 
@@ -380,27 +380,27 @@ def test_list_shows_a_foreground_instance_as_listening(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock probe")
-def test_data_is_deleted_while_the_registry_is_locked(
-    monkeypatch: pytest.MonkeyPatch, _isolated: Path
-) -> None:
+def test_data_is_deleted_under_both_locks(monkeypatch: pytest.MonkeyPatch, _isolated: Path) -> None:
     import fcntl
 
     instances.add("work")
-    seen: list[bool] = []
+    seen: list[tuple[bool, bool]] = []
 
-    def _probe(_path: object) -> None:
-        with (_isolated / "instances.lock").open("a+b") as handle:
+    def _held(path: Path) -> bool:
+        with path.open("a+b") as handle:
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                seen.append(True)
-            else:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-                seen.append(False)
+                return True
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            return False
 
-    monkeypatch.setattr(instances.shutil, "rmtree", _probe)
+    def _probe(directory: Path, keep: str) -> None:
+        seen.append((_held(_isolated / "instances.lock"), _held(directory / "in-use.lock")))
+
+    monkeypatch.setattr(instances, "_delete_contents", _probe)
     assert instances.remove("work", delete_data=True)[1] is True
-    assert seen == [True]
+    assert seen == [(True, True)]
 
 
 def test_a_live_process_on_any_port_blocks_removal(capsys: pytest.CaptureFixture) -> None:
@@ -437,7 +437,7 @@ def test_a_live_process_on_any_port_blocks_removal(capsys: pytest.CaptureFixture
             text=True,
         )
         assert second.returncode != 0
-        assert "already running" in second.stderr
+        assert "Another Precursor is using" in second.stderr
         with pytest.raises(instances.InstanceError, match="is running"):
             instances.remove("work", delete_data=True)
         assert Path(work.data_dir).is_dir()
@@ -456,3 +456,19 @@ def test_claiming_twice_in_one_process_is_harmless(tmp_path: Path) -> None:
     instances.claim_data_dir(str(tmp_path))
     assert instances.data_dir_in_use(str(tmp_path)) is True
     assert instances.data_dir_in_use(str(tmp_path / "other")) is False
+
+
+def test_a_server_starting_after_removal_finds_it_unregistered() -> None:
+    work, _ = instances.add("work")
+    instances.select(["--instance", "work"])
+    instances.remove("work")
+    with pytest.raises(instances.DataDirInUseError, match="no longer registered"):
+        instances.claim_data_dir(work.data_dir)
+
+
+def test_remove_deletes_everything_including_the_claim_file() -> None:
+    work, _ = instances.add("work")
+    Path(work.data_dir, "workspaces", "x").mkdir(parents=True)
+    Path(work.data_dir, "precursor.db").write_text("", encoding="utf-8")
+    assert instances.remove("work", delete_data=True)[1] is True
+    assert not Path(work.data_dir).exists()
