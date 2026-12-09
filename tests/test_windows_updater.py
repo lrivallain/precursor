@@ -68,6 +68,33 @@ def test_a_successful_install_restarts_the_app_and_the_tray(tmp_path: Path) -> N
     assert icon.read_text() == "ran"
 
 
+def test_the_update_lock_is_held_through_the_install_and_released_after(tmp_path: Path) -> None:
+    from precursor.backend import file_lock
+
+    lock, probe = tmp_path / "update.lock", tmp_path / "probe"
+    code = f"""
+import os
+f = open({str(lock)!r}, "a+b")
+try:
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    state = "free"
+except OSError:
+    state = "held"
+open({str(probe)!r}, "w").write(state)
+"""
+    job = _job(tmp_path, lock=str(lock), commands=[_py(code)])
+    assert windows_updater.run(job, io.StringIO())["ok"] is True
+    assert probe.read_text() == "held"
+    with file_lock.held(lock, blocking=False) as free:
+        assert free
+
+
 def test_every_instance_that_was_running_is_started_again(tmp_path: Path) -> None:
     default, work = tmp_path / "default", tmp_path / "work"
     job = _job(tmp_path, app_commands=[_write(default), _write(work)])

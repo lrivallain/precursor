@@ -474,6 +474,12 @@ def test_a_second_update_is_refused_while_one_runs() -> None:
     ):
         supervisor_fleet.while_stopped(lambda: "done")
     assert supervisor_fleet.while_stopped(lambda: "done")[0] == "done"
+    # The Windows update keeps it until its helper takes over.
+    release = supervisor_fleet.hold_update_until_exit()
+    with pytest.raises(supervisor.SupervisorError, match="already running"):
+        supervisor_fleet.while_stopped(lambda: "done")
+    release()
+    assert supervisor_fleet.while_stopped(lambda: "done")[0] == "done"
 
 
 def test_an_instance_with_a_login_item_is_not_removed(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -575,66 +575,76 @@ def _apply_out_of_process(
     with contextlib.suppress(OSError):
         result.unlink()
 
-    # Every instance runs from the environment the update replaces.
-    with supervisor_fleet.one_update():
+    # Held until this process exits, when the helper takes it over: no second
+    # update until the install and the restarts are done.
+    release = supervisor_fleet.hold_update_until_exit()
+    try:
+        # Every instance runs from the environment the update replaces.
         supervisor_fleet.refuse_unmanaged()
         stopped = supervisor_fleet.stop_running()
-    was_running = bool(stopped)
-    caller_is_tray = tray.is_current_process()
-    tray_was_running = caller_is_tray or tray.stop_running()
+        was_running = bool(stopped)
+        caller_is_tray = tray.is_current_process()
+        tray_was_running = caller_is_tray or tray.stop_running()
 
-    helper = logs / "windows-updater.py"
-    helper.write_text(
-        (Path(__file__).resolve().parents[1] / "windows_updater.py").read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    job = {
-        "wait_pids": [os.getpid()],
-        "commands": commands,
-        "summaries": summaries,
-        # The console interpreter, under the helper's hidden console: its
-        # output is what the update log records about the restart.
-        "app_commands": [
-            [
-                winproc.console_interpreter(),
-                "-P",
-                "-m",
-                "precursor.backend",
-                # Explicit, `default` included: the helper inherits the
-                # environment of whichever instance ran the update.
-                "--instance",
-                i.name,
-                "service",
-                "start",
-                # Where it ran, which may not be its configured port.
-                "--host",
-                state.host,
-                "--port",
-                str(state.port),
-            ]
-            for i, state in stopped
-        ],
-        # Each instance from its own directory, where its `.env` is read.
-        "app_cwds": [str(supervisor.working_dir(i.settings())) for i, _ in stopped],
-        "tray_command": _default_scoped(windows_command(TRAY)) if tray_was_running else None,
-        "cwd": str(supervisor.working_dir()),
-        # The tray is the default instance's: its own directory, where a `.env`
-        # is read, not the one of whichever instance ran the update.
-        "tray_cwd": str(supervisor.working_dir(_default_settings())),
-        "log": str(logs / WINDOWS_UPDATE_LOG),
-        "result": str(result),
-        "from_version": info.current_version,
-        "to_version": info.latest_version,
-    }
-    job_file = logs / "windows-update.json"
-    job_file.write_text(json.dumps(job, indent=2), encoding="utf-8")
-    winproc.spawn_detached(
-        [_base_interpreter(), "-I", str(helper), str(job_file)],
-        cwd=str(logs),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+        helper = logs / "windows-updater.py"
+        helper.write_text(
+            (Path(__file__).resolve().parents[1] / "windows_updater.py").read_text(
+                encoding="utf-8"
+            ),
+            encoding="utf-8",
+        )
+        job = {
+            "wait_pids": [os.getpid()],
+            # Taken over from this process as it exits (hold_update_until_exit).
+            "lock": str(supervisor_fleet.update_lock_path()),
+            "commands": commands,
+            "summaries": summaries,
+            # The console interpreter, under the helper's hidden console: its
+            # output is what the update log records about the restart.
+            "app_commands": [
+                [
+                    winproc.console_interpreter(),
+                    "-P",
+                    "-m",
+                    "precursor.backend",
+                    # Explicit, `default` included: the helper inherits the
+                    # environment of whichever instance ran the update.
+                    "--instance",
+                    i.name,
+                    "service",
+                    "start",
+                    # Where it ran, which may not be its configured port.
+                    "--host",
+                    state.host,
+                    "--port",
+                    str(state.port),
+                ]
+                for i, state in stopped
+            ],
+            # Each instance from its own directory, where its `.env` is read.
+            "app_cwds": [str(supervisor.working_dir(i.settings())) for i, _ in stopped],
+            "tray_command": _default_scoped(windows_command(TRAY)) if tray_was_running else None,
+            "cwd": str(supervisor.working_dir()),
+            # The tray is the default instance's: its own directory, where a `.env`
+            # is read, not the one of whichever instance ran the update.
+            "tray_cwd": str(supervisor.working_dir(_default_settings())),
+            "log": str(logs / WINDOWS_UPDATE_LOG),
+            "result": str(result),
+            "from_version": info.current_version,
+            "to_version": info.latest_version,
+        }
+        job_file = logs / "windows-update.json"
+        job_file.write_text(json.dumps(job, indent=2), encoding="utf-8")
+        winproc.spawn_detached(
+            [_base_interpreter(), "-I", str(helper), str(job_file)],
+            cwd=str(logs),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except BaseException:
+        release()
+        raise
     invalidate()
     restarting = " and restarts it" if was_running else ""
     return (

@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 from precursor.backend import autostart, file_lock, instances, supervisor
 from precursor.backend.config import Settings
@@ -122,6 +123,13 @@ def while_stopped[T](apply: Callable[[], T]) -> tuple[T, list[Outcome]]:
         return result, start_as_before(stopped)
 
 
+def update_lock_path() -> Path:
+    return instances.root() / "update.lock"
+
+
+_ANOTHER_UPDATE = "Another update is already running."
+
+
 @contextlib.contextmanager
 def one_update() -> Iterator[None]:
     """Refuse a second update (the tray's and a terminal's) while one runs.
@@ -129,10 +137,27 @@ def one_update() -> Iterator[None]:
     Otherwise one restarts the instances while the other still replaces the
     install under them.
     """
-    with file_lock.held(instances.root() / "update.lock", blocking=False) as held:
+    with file_lock.held(update_lock_path(), blocking=False) as held:
         if not held:
-            raise supervisor.SupervisorError("Another update is already running.")
+            raise supervisor.SupervisorError(_ANOTHER_UPDATE)
         yield
+
+
+def hold_update_until_exit() -> Callable[[], None]:
+    """Take the update lock and keep it until this process exits.
+
+    For the Windows update, finished by a helper once this process is gone:
+    the helper takes the lock as the OS drops ours, and holds it through the
+    install and the restarts. Returns the release, for a failure before the
+    helper is started (the tray lives on after it).
+    """
+    path = update_lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = path.open("a+b")
+    if not file_lock.lock(handle, blocking=False):
+        handle.close()
+        raise supervisor.SupervisorError(_ANOTHER_UPDATE)
+    return handle.close
 
 
 def stop_running() -> list[tuple[Instance, supervisor.RuntimeState]]:

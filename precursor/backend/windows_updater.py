@@ -95,6 +95,40 @@ def _wait_for_exit(pids: list[int], log: _Log, *, timeout: float = _WAIT_SECONDS
             time.sleep(0.25)
 
 
+def _try_lock(handle: Any) -> bool:
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _take_lock(path: str | None, log: _Log, *, timeout: float = _WAIT_SECONDS) -> Any:
+    """Take the update lock over from the caller, as it exits; held until we do.
+
+    The same byte ``file_lock`` locks (this script runs ``-I``, stdlib only), so
+    no second update starts during the install and the restarts.
+    """
+    if not path:
+        return None
+    handle = Path(path).open("a+b")  # noqa: SIM115 - held for the run
+    deadline = time.monotonic() + timeout
+    while not _try_lock(handle):
+        if time.monotonic() >= deadline:
+            log("The update lock is still held; installing anyway.")
+            break
+        time.sleep(0.05)
+    return handle
+
+
 def _tail(output: str, lines: int = 12) -> str:
     kept = [line for line in output.strip().splitlines() if line.strip()]
     return "\n".join(kept[-lines:])
@@ -180,6 +214,16 @@ def _restart(job: dict[str, Any], log: _Log) -> None:
 def run(job: dict[str, Any], stream: TextIO) -> dict[str, Any]:
     log = _Log(stream)
     log(f"Updating Precursor {job.get('from_version') or '?'} → {job.get('to_version') or '?'}")
+    # Closed when the run ends (the OS drops the lock), after the restarts.
+    lock = _take_lock(job.get("lock"), log)
+    try:
+        return _run_locked(job, log)
+    finally:
+        if lock is not None:
+            lock.close()
+
+
+def _run_locked(job: dict[str, Any], log: _Log) -> dict[str, Any]:
     _wait_for_exit([int(pid) for pid in job.get("wait_pids", [])], log)
     ok, index, output = _install([list(argv) for argv in job["commands"]], log)
     summaries = list(job.get("summaries") or [])
