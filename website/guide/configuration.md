@@ -204,5 +204,8 @@ PRECURSOR_PORT=8000
 PRECURSOR_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/precursor
 ```
 
+A [named instance](/features/background-app#several-instances) reads the `.env`
+in its own directory instead.
+
 PostgreSQL needs the `postgres` extra (`asyncpg`). All variables, including
 the agent concurrency cap and retry backoff: [configuration reference](/reference/configuration).

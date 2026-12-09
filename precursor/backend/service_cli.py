@@ -16,6 +16,7 @@ import time
 from collections.abc import Sequence
 
 from precursor.backend import autostart, desktop, supervisor
+from precursor.backend.config import get_settings
 from precursor.backend.services import updates
 
 
@@ -68,7 +69,20 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0 if status.running else 1
 
 
+def _default_instance_only(action: str) -> None:
+    # Login items still have one fixed name (launchd label, systemd unit, Run
+    # value), so installing them for a named instance would replace or remove
+    # the default instance's. Per-instance units come with #569's second step.
+    name = get_settings().instance
+    if name != "default":
+        raise autostart.AutostartError(
+            f"`service {action}` is not supported for a named instance yet ({name!r}); "
+            f"use `precursor --instance {name} service start` instead."
+        )
+
+
 def _cmd_install(args: argparse.Namespace) -> int:
+    _default_instance_only("install")
     # Before the login item exists, so the unit it registers starts on a port it
     # can actually bind. launchd/systemd start the job as part of registering it,
     # and a busy port would otherwise leave them retrying a doomed bind forever.
@@ -130,6 +144,7 @@ def _cmd_install(args: argparse.Namespace) -> int:
 
 
 def _cmd_uninstall(_args: argparse.Namespace) -> int:
+    _default_instance_only("uninstall")
     for info in autostart.uninstall_all():
         print(f"Autostart removed ({info.kind}): {info.unit}")
     if os.name == "nt":

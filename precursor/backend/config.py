@@ -72,6 +72,12 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # Which named instance this process is (backend/instances.py). Set by
+    # `--instance` / PRECURSOR_INSTANCE before the settings load; the colour
+    # comes from the instance registry.
+    instance: str = "default"
+    instance_color: str = ""
+
     # Server
     host: str = "127.0.0.1"
     port: int = 8000
@@ -454,4 +460,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    # A named instance reads the `.env` in its own data directory, wherever the
+    # command was typed (backend/instances.py exports the path).
+    env_file = os.environ.get("PRECURSOR_ENV_FILE", "").strip()
+    return Settings(_env_file=env_file) if env_file else Settings()

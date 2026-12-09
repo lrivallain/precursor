@@ -32,6 +32,7 @@ from typing import Any
 from precursor.backend import winproc
 from precursor.backend.clock import utcnow
 from precursor.backend.config import Settings, get_settings
+from precursor.backend.instances import ENV_FILE_ENV_VAR, env_file_port
 
 logger = logging.getLogger(__name__)
 
@@ -169,24 +170,17 @@ def instance_settings() -> Settings:
 
 
 def _env_file() -> Path:
-    """The ``.env`` the supervised instance reads (it runs in :func:`working_dir`)."""
-    return working_dir() / ".env"
+    """The ``.env`` the supervised instance reads (it runs in :func:`working_dir`).
+
+    A named instance carries its own, in its data directory (``instances.py``).
+    """
+    explicit = os.environ.get(ENV_FILE_ENV_VAR, "").strip()
+    return Path(explicit) if explicit else working_dir() / ".env"
 
 
 def _env_file_port() -> int | None:
     """The port assigned by an uncommented ``PRECURSOR_PORT`` line, if any."""
-    try:
-        lines = _env_file().read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    for line in lines:
-        key, sep, value = line.strip().partition("=")
-        if sep and key.strip().upper() == _PORT_ENV_VAR:
-            try:
-                return int(value.strip().strip("\"'"))
-            except ValueError:
-                return None
-    return None
+    return env_file_port(_env_file())
 
 
 def port_is_pinned() -> bool:
@@ -351,7 +345,12 @@ def managed_unit() -> Any | None:
     it directly means the manager immediately starts a replacement while we
     start our own, and the two race for the port — one wins, the loser retries
     on a throttle forever.
+
+    The login item belongs to the default instance: a named one (``instances.py``)
+    never goes through it, or stopping it would stop the default one.
     """
+    if get_settings().instance != "default":
+        return None
     try:
         from precursor.backend import autostart
 
