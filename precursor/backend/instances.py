@@ -95,6 +95,9 @@ class Instance:
             return self._settings()
         except ValidationError as exc:
             raise InstanceError(f"{self.name}: invalid settings ({_first_error(exc)})") from exc
+        except UnicodeDecodeError as exc:
+            env_file = self.env_file if self.name != DEFAULT else _runtime_env_file(self)
+            raise InstanceError(f"{self.name}: {env_file} is not UTF-8 text") from exc
 
     def _settings(self) -> Settings:
         if self.name != DEFAULT:

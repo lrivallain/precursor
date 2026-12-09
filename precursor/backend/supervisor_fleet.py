@@ -53,7 +53,7 @@ def each(
     return outcomes
 
 
-def _status(instance: Instance) -> supervisor.Status:
+def status_of(instance: Instance) -> supervisor.Status:
     """Its status, or "not running" when its `.env` can't be read and nothing
     holds its data directory: it can't have started with those settings."""
     try:
@@ -65,7 +65,7 @@ def _status(instance: Instance) -> supervisor.Status:
 
 
 def running() -> list[Instance]:
-    return [i for i in instances.all_instances() if _status(i).running]
+    return [i for i in instances.all_instances() if status_of(i).running]
 
 
 def start(items: Iterable[Instance] | None = None) -> list[Outcome]:
@@ -93,7 +93,7 @@ def refuse_unmanaged() -> None:
     unmanaged = [
         i.name
         for i in instances.all_instances()
-        if instances.data_dir_in_use(i.data_dir) and not _status(i).running
+        if instances.data_dir_in_use(i.data_dir) and not status_of(i).running
     ]
     if unmanaged:
         names = ", ".join(unmanaged)
@@ -188,7 +188,7 @@ def stop_running() -> list[tuple[Instance, supervisor.RuntimeState]]:
     """
     states = []
     for instance in instances.all_instances():
-        current = _status(instance)
+        current = status_of(instance)
         if current.running and current.state is not None:
             states.append((instance, current.state))
     outcomes = stop([i for i, _ in states])

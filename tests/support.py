@@ -98,3 +98,18 @@ def isolate_instances(monkeypatch: Any, tmp_path: Path) -> Path:
         monkeypatch.delenv(key)
     config.get_settings.cache_clear()
     return root
+
+
+def runtime_state(port: int, *, pid: int = 1, log_file: str = "") -> Any:
+    """A supervisor ``RuntimeState`` for an instance on ``port``."""
+    from precursor.backend import supervisor
+
+    return supervisor.RuntimeState(
+        pid=pid,
+        host="127.0.0.1",
+        port=port,
+        url=f"http://127.0.0.1:{port}/",
+        version="2026.1.0",
+        started_at="2026-01-01T00:00:00+00:00",
+        log_file=log_file,
+    )
