@@ -6,8 +6,11 @@ is a reliable "someone is alive here" signal that a pid file is not.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
+from collections.abc import Iterator
+from pathlib import Path
 from typing import IO, Any
 
 
@@ -46,3 +49,15 @@ def unlock(handle: IO[bytes]) -> None:
     import fcntl
 
     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def held(path: Path) -> Iterator[None]:
+    """Hold an exclusive lock on the file at ``path`` (created) for the block."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        lock(handle)
+        try:
+            yield
+        finally:
+            unlock(handle)

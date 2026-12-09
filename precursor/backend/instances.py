@@ -181,14 +181,8 @@ def _registry_lock() -> Iterator[None]:
     Two `instance add` at once would otherwise read the same list, pick the same
     port and each save over the other.
     """
-    path = root() / "instances.lock"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        file_lock.lock(handle)
-        try:
-            yield
-        finally:
-            file_lock.unlock(handle)
+    with file_lock.held(root() / "instances.lock"):
+        yield
 
 
 # The serving process holds this lock in its data directory for its lifetime

@@ -569,6 +569,9 @@ def _apply_out_of_process(
     logs = Path(settings.logs_dir)
     logs.mkdir(parents=True, exist_ok=True)
     result = _update_result_path()
+    # Before anything stops: a relocated install may not have the registry
+    # directory yet, and the helper must be able to write its result there.
+    result.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
         result.unlink()
 

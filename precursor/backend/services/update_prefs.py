@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
+from precursor.backend import file_lock
 from precursor.backend.config import get_settings
 
 Channel = Literal["stable", "nightly"]
@@ -93,15 +94,16 @@ def save(**changes: Any) -> UpdatePrefs:
     """Merge ``changes`` into the saved preferences and write them.
 
     Written to a temporary file and renamed, so the tray never reads half a file.
+    Locked from load to rename: every instance's Settings panel saves here.
     """
-    prefs = replace(load(), **changes)
     path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(prefs)), encoding="utf-8")
-    try:
-        os.replace(tmp, path)
-    finally:
-        with contextlib.suppress(OSError):
-            tmp.unlink()
+    with file_lock.held(path.with_suffix(".lock")):
+        prefs = replace(load(), **changes)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(prefs)), encoding="utf-8")
+        try:
+            os.replace(tmp, path)
+        finally:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
     return prefs

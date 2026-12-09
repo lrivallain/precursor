@@ -333,6 +333,44 @@ def test_a_failed_update_still_brings_the_instances_back(monkeypatch: pytest.Mon
     assert started == ["default"]
 
 
+def test_a_failed_update_reports_the_instances_left_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(supervisor, "status", lambda *_a: supervisor.Status(True, _state(1, 8000)))
+    monkeypatch.setattr(supervisor, "stop", lambda **_k: True)
+
+    def _refuse(**_k: object) -> supervisor.Status:
+        raise supervisor.SupervisorError("port taken")
+
+    def _fail() -> str:
+        raise RuntimeError("uv failed")
+
+    monkeypatch.setattr(supervisor, "start", _refuse)
+    with pytest.raises(supervisor.SupervisorError, match=r"uv failed.*default: port taken") as err:
+        supervisor_fleet.while_stopped(_fail)
+    assert isinstance(err.value.__cause__, RuntimeError)
+
+
+def test_concurrent_update_prefs_saves_keep_every_change() -> None:
+    import threading
+
+    errors: list[BaseException] = []
+
+    def _save(key: str) -> None:
+        try:
+            update_prefs.save(**{key: key == "notifications_enabled"})
+        except OSError as exc:  # the unlocked race: another save took the .tmp
+            errors.append(exc)
+
+    keys = ["checks_enabled", "notifications_enabled"] * 10
+    threads = [threading.Thread(target=_save, args=(k,)) for k in keys]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    prefs = update_prefs.load()
+    assert (prefs.checks_enabled, prefs.notifications_enabled) == (False, True)
+
+
 def test_update_prefs_are_shared_and_read_the_old_file_once(_isolated: Path) -> None:
     legacy = Path(config.get_settings().data_dir) / "update-prefs.json"
     legacy.parent.mkdir(parents=True, exist_ok=True)
