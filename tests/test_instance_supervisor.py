@@ -235,7 +235,10 @@ def test_status_all_json_is_a_list(capsys: pytest.CaptureFixture[str]) -> None:
     supervisor._write_state(_state(os.getpid(), 9100), work)
     assert service_cli.main(["status", "--all", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)
-    assert [(r["name"], r["running"]) for r in rows] == [("default", False), ("work", True)]
+    assert [(r["name"], r["running"], r["state"]) for r in rows] == [
+        ("default", False, "stopped"),
+        ("work", True, "running"),
+    ]
 
     assert service_cli.main(["status", "--json"]) == 1
     assert json.loads(capsys.readouterr().out)["running"] is False

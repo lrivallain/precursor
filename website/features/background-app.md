@@ -287,8 +287,8 @@ its data. Add `--delete-data` to delete its directory too; this can't be undone.
 A running instance has to be stopped first.
 
 `start`, `stop`, `restart` and `status` take `--all` to act on every instance
-(`restart --all` restarts the running ones; `status --all --json` prints a
-list):
+(`restart --all` restarts the running ones; `status --all` also shows an
+instance run in a terminal, as *listening*; with `--json` it prints a list):
 
 ```bash
 precursor service start --all

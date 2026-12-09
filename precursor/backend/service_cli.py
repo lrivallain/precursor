@@ -113,14 +113,18 @@ def _cmd_restart(args: argparse.Namespace) -> int:
 def _status_all(as_json: bool) -> int:
     from precursor.backend import instances
 
-    rows = [(i.name, supervisor.status(i.settings())) for i in instances.all_instances()]
+    rows = []
+    for instance in instances.all_instances():
+        status = supervisor.status(instance.settings())
+        # `state_of` also sees a foreground run, which records no runtime state.
+        state, url = instances.state_of(instance)
+        rows.append({"name": instance.name, "state": state, "url": url, **status.as_dict()})
     if as_json:
-        print(json.dumps([{"name": name, **status.as_dict()} for name, status in rows], indent=2))
+        print(json.dumps(rows, indent=2))
     else:
-        for name, status in rows:
-            where = status.state.url if status.running and status.state else "not running"
-            print(f"{name}: {where}")
-    return 0 if any(status.running for _name, status in rows) else 1
+        for row in rows:
+            print(f"{row['name']}: {row['state']}" + (f" at {row['url']}" if row["url"] else ""))
+    return 0 if any(row["state"] != "stopped" for row in rows) else 1
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
