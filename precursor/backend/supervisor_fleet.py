@@ -120,8 +120,9 @@ def stop_running() -> list[tuple[Instance, supervisor.RuntimeState]]:
     done = [(i, state) for i, state in states if i.name in stopped]
     if failed := failures(outcomes):
         # Never upgrade under a running instance: bring back what was stopped.
-        start_as_before(done)
-        raise supervisor.SupervisorError(f"Not updating: could not stop {failed}")
+        recovery = failures(start_as_before(done))
+        detail = f"; and could not start again {recovery}" if recovery else ""
+        raise supervisor.SupervisorError(f"Not updating: could not stop {failed}{detail}")
     return done
 
 

@@ -490,6 +490,15 @@ def test_an_update_aborts_and_restores_when_an_instance_will_not_stop(
         supervisor_fleet.while_stopped(lambda: calls.append("apply"))
     assert calls == ["stop default", "start default"]
 
+    # A failed recovery is reported too.
+    calls.clear()
+    monkeypatch.setattr(
+        supervisor, "start", lambda **_k: (_ for _ in ()).throw(OSError("port gone"))
+    )
+    with pytest.raises(supervisor.SupervisorError, match="could not start again default: port"):
+        supervisor_fleet.while_stopped(lambda: calls.append("apply"))
+    assert "apply" not in calls
+
 
 def test_a_login_item_comes_back_with_its_own_configuration(
     monkeypatch: pytest.MonkeyPatch,

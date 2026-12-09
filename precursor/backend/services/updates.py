@@ -531,6 +531,14 @@ def _base_interpreter() -> str:
     return str(console if console.is_file() else base)
 
 
+def _default_scoped(command: list[str]) -> list[str]:
+    """``command`` selecting ``default`` explicitly: the helper runs it with the
+    environment of whichever instance ran the update, and the tray is the
+    default instance's (``-m precursor.backend`` is followed by its args)."""
+    at = command.index("precursor.backend") + 1
+    return [*command[:at], "--instance", "default", *command[at:]]
+
+
 def _apply_out_of_process(
     info: UpdateInfo, commands: list[list[str]], summaries: list[str]
 ) -> str:  # pragma: no cover - Windows-only path
@@ -589,7 +597,7 @@ def _apply_out_of_process(
             ]
             for i, state in stopped
         ],
-        "tray_command": windows_command(TRAY) if tray_was_running else None,
+        "tray_command": _default_scoped(windows_command(TRAY)) if tray_was_running else None,
         "cwd": str(supervisor.working_dir()),
         "log": str(logs / WINDOWS_UPDATE_LOG),
         "result": str(result),

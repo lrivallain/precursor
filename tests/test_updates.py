@@ -564,4 +564,17 @@ def test_a_windows_update_stops_everything_and_hands_off(
         "--port",
         "8123",
     ]
-    assert job["tray_command"][-1] == "tray"
+    assert job["tray_command"][-3:] == ["--instance", "default", "tray"]
+
+
+def test_the_helpers_tray_restart_selects_default() -> None:
+    cmd = ["pythonw.exe", "-P", "-m", "precursor.backend", "tray"]
+    assert updates._default_scoped(cmd) == [
+        "pythonw.exe",
+        "-P",
+        "-m",
+        "precursor.backend",
+        "--instance",
+        "default",
+        "tray",
+    ]
