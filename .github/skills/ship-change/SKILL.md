@@ -41,8 +41,10 @@ Skip this step for a change without an issue.
    gate or raise `scripts/quality_baseline.json`.
 6. **Local review, before the first push.** Have a subagent (or a fresh
    session) run the `review` skill on your diff, given the diff, the issue and
-   its spec but not your reasoning. Fix every `blocker` and `should`, rerun the gates, and repeat
-   until it finds nothing new. A round here takes minutes; the same finding
+   its spec but not your reasoning. Fix every `blocker` and `should`, rerun
+   the gates, and repeat until it finds nothing new, for at most 3 rounds
+   (ADR-0001): if findings remain after the third, stop and ask the
+   maintainer how to proceed. A round here takes minutes; the same finding
    after a push costs a CI run and a review round. (In Claude Code,
    `/code-review` at high effort is a further check, not a replacement: it
    doesn't walk the repository's checklist or the hazard families.) This is
