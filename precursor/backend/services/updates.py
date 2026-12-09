@@ -40,7 +40,7 @@ import httpx
 
 from precursor import __version__
 from precursor.backend import uv_receipt, winproc
-from precursor.backend.config import get_settings, is_source_checkout
+from precursor.backend.config import Settings, get_settings, is_source_checkout
 from precursor.backend.services import update_prefs
 from precursor.backend.services.update_prefs import Channel
 
@@ -531,6 +531,28 @@ def _base_interpreter() -> str:
     return str(console if console.is_file() else base)
 
 
+def _update_result_path() -> Path:
+    """Beside the instance registry, like the update preferences: any instance
+    can run the update, and the tray that reports it serves them all."""
+    from precursor.backend import instances
+
+    return instances.root() / WINDOWS_UPDATE_RESULT
+
+
+def _default_settings() -> Settings:
+    from precursor.backend import instances
+
+    return instances.default_instance().settings()
+
+
+def _default_scoped(command: list[str]) -> list[str]:
+    """``command`` selecting ``default`` explicitly: the helper runs it with the
+    environment of whichever instance ran the update, and the tray is the
+    default instance's (``-m precursor.backend`` is followed by its args)."""
+    at = command.index("precursor.backend") + 1
+    return [*command[:at], "--instance", "default", *command[at:]]
+
+
 def _apply_out_of_process(
     info: UpdateInfo, commands: list[list[str]], summaries: list[str]
 ) -> str:  # pragma: no cover - Windows-only path
@@ -540,62 +562,99 @@ def _apply_out_of_process(
     properly; the tray (unless it is the caller) is stopped too, and both are
     started again by the helper once the new build is in place.
     """
-    from precursor.backend import supervisor, tray
+    from precursor.backend import autostart, instances, supervisor, supervisor_fleet, tray
     from precursor.backend.autostart import TRAY, windows_command
 
     settings = get_settings()
     logs = Path(settings.logs_dir)
     logs.mkdir(parents=True, exist_ok=True)
-    data = Path(settings.data_dir)
-    result = data / WINDOWS_UPDATE_RESULT
+    result = _update_result_path()
+    # Before anything stops: a relocated install may not have the registry
+    # directory yet, and the helper must be able to write its result there.
+    result.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
         result.unlink()
 
-    was_running = supervisor.status().running
-    if was_running:
-        supervisor.stop()
-    caller_is_tray = tray.is_current_process()
-    tray_was_running = caller_is_tray or tray.stop_running()
+    # Held until this process exits, when the helper takes it over: no second
+    # update until the install and the restarts are done.
+    release = supervisor_fleet.hold_update_until_exit()
+    stopped: list[tuple[instances.Instance, supervisor.RuntimeState]] = []
+    tray_stopped = False
+    try:
+        # Every instance runs from the environment the update replaces.
+        supervisor_fleet.refuse_unmanaged()
+        stopped = supervisor_fleet.stop_running()
+        was_running = bool(stopped)
+        caller_is_tray = tray.is_current_process()
+        tray_stopped = not caller_is_tray and tray.stop_running()
+        tray_was_running = caller_is_tray or tray_stopped
 
-    helper = logs / "windows-updater.py"
-    helper.write_text(
-        (Path(__file__).resolve().parents[1] / "windows_updater.py").read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    job = {
-        "wait_pids": [os.getpid()],
-        "commands": commands,
-        "summaries": summaries,
-        # The console interpreter, under the helper's hidden console: its
-        # output is what the update log records about the restart.
-        "app_command": (
-            [
-                winproc.console_interpreter(),
-                "-P",
-                "-m",
-                "precursor.backend",
-                "service",
-                "start",
-            ]
-            if was_running
-            else None
-        ),
-        "tray_command": windows_command(TRAY) if tray_was_running else None,
-        "cwd": str(supervisor.working_dir()),
-        "log": str(logs / WINDOWS_UPDATE_LOG),
-        "result": str(result),
-        "from_version": info.current_version,
-        "to_version": info.latest_version,
-    }
-    job_file = logs / "windows-update.json"
-    job_file.write_text(json.dumps(job, indent=2), encoding="utf-8")
-    winproc.spawn_detached(
-        [_base_interpreter(), "-I", str(helper), str(job_file)],
-        cwd=str(logs),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+        helper = logs / "windows-updater.py"
+        helper.write_text(
+            (Path(__file__).resolve().parents[1] / "windows_updater.py").read_text(
+                encoding="utf-8"
+            ),
+            encoding="utf-8",
+        )
+        job = {
+            "wait_pids": [os.getpid()],
+            # Taken over from this process as it exits (hold_update_until_exit).
+            "lock": str(supervisor_fleet.update_lock_path()),
+            "commands": commands,
+            "summaries": summaries,
+            # The console interpreter, under the helper's hidden console: its
+            # output is what the update log records about the restart.
+            "app_commands": [
+                [
+                    winproc.console_interpreter(),
+                    "-P",
+                    "-m",
+                    "precursor.backend",
+                    # Explicit, `default` included: the helper inherits the
+                    # environment of whichever instance ran the update.
+                    "--instance",
+                    i.name,
+                    "service",
+                    "start",
+                    # Where it ran, which may not be its configured port.
+                    "--host",
+                    state.host,
+                    "--port",
+                    str(state.port),
+                ]
+                for i, state in stopped
+            ],
+            # Each instance from its own directory, where its `.env` is read.
+            "app_cwds": [str(supervisor.working_dir(i.settings())) for i, _ in stopped],
+            "tray_command": _default_scoped(windows_command(TRAY)) if tray_was_running else None,
+            "cwd": str(supervisor.working_dir()),
+            # The tray is the default instance's: its own directory, where a `.env`
+            # is read, not the one of whichever instance ran the update.
+            "tray_cwd": str(supervisor.working_dir(_default_settings())),
+            "log": str(logs / WINDOWS_UPDATE_LOG),
+            "result": str(result),
+            "from_version": info.current_version,
+            "to_version": info.latest_version,
+        }
+        job_file = logs / "windows-update.json"
+        job_file.write_text(json.dumps(job, indent=2), encoding="utf-8")
+        winproc.spawn_detached(
+            [_base_interpreter(), "-I", str(helper), str(job_file)],
+            cwd=str(logs),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except BaseException as exc:
+        release()
+        # No helper to start them again: do it here, as `while_stopped` does.
+        recovery = supervisor_fleet.failures(supervisor_fleet.start_as_before(stopped))
+        if tray_stopped:
+            with contextlib.suppress(OSError):
+                autostart.launch(TRAY)
+        if recovery and isinstance(exc, Exception):
+            raise UpdateError(f"{exc}; and could not start again {recovery}") from exc
+        raise
     invalidate()
     restarting = " and restarts it" if was_running else ""
     return (
@@ -607,7 +666,7 @@ def _apply_out_of_process(
 
 def take_windows_update_result() -> dict[str, Any] | None:
     """The outcome the Windows updater left behind, consumed on read."""
-    path = Path(get_settings().data_dir) / WINDOWS_UPDATE_RESULT
+    path = _update_result_path()
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -615,6 +674,26 @@ def take_windows_update_result() -> dict[str, Any] | None:
     with contextlib.suppress(OSError):
         path.unlink()
     return raw if isinstance(raw, dict) else None
+
+
+def ensure_applicable(info: UpdateInfo) -> None:
+    """Raise :class:`UpdateError` when this install can't apply ``info``.
+
+    Called by :func:`apply`, and by callers before they stop any instance for
+    an update that would only fail.
+    """
+    if info.install_mode == "source":
+        return
+    if info.install_mode != "uv-tool":
+        raise UpdateError(
+            "This installation was not made with `uv tool install`, so Precursor "
+            "cannot upgrade itself safely. Reinstall with "
+            f'`uv tool install --force "{_requirement()}"`.'
+        )
+    if shutil.which("uv") is None:
+        raise UpdateError("`uv` is not on PATH, so the wheel cannot be reinstalled.")
+    if info.channel == "nightly" and not info.wheel_url:
+        raise UpdateError("The nightly release did not advertise a wheel to install.")
 
 
 def apply(info: UpdateInfo | None = None) -> str:
@@ -626,6 +705,7 @@ def apply(info: UpdateInfo | None = None) -> str:
     """
     info = info or check(force=True)
     mode = info.install_mode
+    ensure_applicable(info)
 
     if mode == "source":
         root = repo_root()
@@ -636,19 +716,7 @@ def apply(info: UpdateInfo | None = None) -> str:
         invalidate()
         return f"Updated the checkout at {root}."
 
-    if mode != "uv-tool":
-        raise UpdateError(
-            "This installation was not made with `uv tool install`, so Precursor "
-            "cannot upgrade itself safely. Reinstall with "
-            f'`uv tool install --force "{_requirement()}"`.'
-        )
-
-    uv = shutil.which("uv")
-    if uv is None:
-        raise UpdateError("`uv` is not on PATH, so the wheel cannot be reinstalled.")
-
-    if info.channel == "nightly" and not info.wheel_url:
-        raise UpdateError("The nightly release did not advertise a wheel to install.")
+    uv = shutil.which("uv") or "uv"  # found by ensure_applicable
 
     extras = _extras()
     with_arguments = _with_arguments(info)

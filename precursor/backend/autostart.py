@@ -8,6 +8,8 @@ Windows.
 There are two things worth starting at login, and they are genuinely separate
 processes: the **app** (``service start --foreground``), which serves the UI and
 owns the data, and the **tray** (``tray``), which is only a menu-bar control.
+Each named instance (``instances.py``) has its own app unit, named after it;
+``default`` keeps the names it always had, and there is one tray for all.
 Registering them as separate units keeps that separation honest — quitting the
 icon must not stop the app, and a machine with no GUI (or without the ``tray``
 extra) simply has no tray unit rather than a login item that fails every boot.
@@ -38,6 +40,8 @@ from typing import Any
 from xml.parsers.expat import ExpatError
 
 from precursor.backend import winproc
+from precursor.backend.config import Settings, get_settings
+from precursor.backend.instances import DEFAULT
 from precursor.backend.supervisor import working_dir
 
 LAUNCHD_LABEL = "io.github.lrivallain.precursor"
@@ -70,35 +74,81 @@ class Unit:
     title: str
     # Arguments appended to the resolved console script.
     args: tuple[str, ...]
+    # The instance an app unit runs (`instances.py`); the tray serves them all.
+    instance: str = DEFAULT
+
+    @property
+    def _suffix(self) -> str | None:
+        """What tells this unit's names apart; ``None`` for the default app.
+
+        The default app keeps the original names so upgrades don't orphan it.
+        ``instances.validate_name`` reserves ``tray``, so no instance collides
+        with the tray's names.
+        """
+        if self.key != "app":
+            return self.key
+        return None if self.instance == DEFAULT else self.instance
 
     @property
     def label(self) -> str:
-        """launchd label. The app keeps the original so upgrades don't orphan it."""
-        return LAUNCHD_LABEL if self.key == "app" else f"{LAUNCHD_LABEL}.{self.key}"
+        """launchd label."""
+        return LAUNCHD_LABEL if self._suffix is None else f"{LAUNCHD_LABEL}.{self._suffix}"
 
     @property
     def systemd_name(self) -> str:
-        return SYSTEMD_UNIT if self.key == "app" else f"precursor-{self.key}.service"
+        return SYSTEMD_UNIT if self._suffix is None else f"precursor-{self._suffix}.service"
 
     @property
     def windows_name(self) -> str:
         """The Startup-folder script earlier releases wrote; now only cleaned up."""
-        return "precursor.cmd" if self.key == "app" else f"precursor-{self.key}.cmd"
+        return "precursor.cmd" if self._suffix is None else f"precursor-{self._suffix}.cmd"
 
     @property
     def windows_value(self) -> str:
         """Name of the value under :data:`WINDOWS_RUN_KEY`."""
-        return "Precursor" if self.key == "app" else f"Precursor {self.key.capitalize()}"
+        if self._suffix is None:
+            return "Precursor"
+        return f"Precursor {self.instance}" if self.key == "app" else "Precursor Tray"
 
     @property
     def windows_args(self) -> tuple[str, ...]:
         # Detached, not --foreground: see the module docstring.
-        return ("service", "start") if self.key == "app" else self.args
+        if self.key != "app":
+            return self.args
+        return tuple(arg for arg in self.args if arg != "--foreground")
+
+
+def _instance_flag(name: str) -> tuple[str, ...]:
+    return () if name == DEFAULT else ("--instance", name)
+
+
+def app_unit(instance: str = DEFAULT) -> Unit:
+    """The login item that runs ``instance``."""
+    if instance == DEFAULT:
+        return APP
+    return Unit(
+        key="app",
+        title=f"Precursor ({instance})",
+        args=(*_instance_flag(instance), "service", "start", "--foreground"),
+        instance=instance,
+    )
 
 
 APP = Unit(key="app", title="Precursor", args=("service", "start", "--foreground"))
 TRAY = Unit(key="tray", title="Precursor tray", args=("tray",))
 UNITS = (APP, TRAY)
+
+
+def _unit_cfg(unit: Unit) -> Settings | None:
+    """The settings of the instance ``unit`` runs; ``None`` for this process's own."""
+    if unit.instance == get_settings().instance:
+        return None
+    from precursor.backend import instances
+
+    found = instances.find(unit.instance)
+    if found is None:
+        raise AutostartError(f"Unknown instance {unit.instance!r}.")
+    return found.settings()
 
 
 @dataclass(frozen=True)
@@ -300,7 +350,7 @@ def _windows_info(unit: Unit) -> AutostartInfo:  # pragma: no cover - Windows-on
     )
 
 
-def _ensure_working_dir() -> Path:
+def _ensure_working_dir(unit: Unit) -> Path:
     """:func:`working_dir`, created if missing — every login item runs in it.
 
     A fresh install whose default port was free has written nothing there yet,
@@ -308,7 +358,7 @@ def _ensure_working_dir() -> Path:
     ``status=200/CHDIR`` before Precursor runs at all, Windows with "The
     directory name is invalid".
     """
-    cwd = working_dir()
+    cwd = working_dir(_unit_cfg(unit))
     cwd.mkdir(parents=True, exist_ok=True)
     return cwd
 
@@ -320,10 +370,15 @@ def launch(unit: Unit) -> None:
     entry fires at the next login, whereas launchd (RunAtLoad) and systemd
     (``--now``) start the unit as part of registering it.
     """
-    cwd = _ensure_working_dir()
+    cwd = _ensure_working_dir(unit)
+    from precursor.backend.supervisor import child_env
+
     subprocess.Popen(
         windows_command(unit) if os.name == "nt" else _launch_command(unit),
         cwd=str(cwd),
+        # The unit's own instance, not the caller's: the tray launched from
+        # `--instance work service install` must not inherit `work`.
+        env=child_env(_unit_cfg(unit)),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -351,9 +406,8 @@ def info_all() -> list[AutostartInfo]:
 
 
 def _write_launchd(unit: Unit, path: Path) -> bool:
-    from precursor.backend.config import get_settings
-
-    logs = Path(get_settings().logs_dir)
+    cfg = _unit_cfg(unit)
+    logs = Path((cfg or get_settings()).logs_dir)
     logs.mkdir(parents=True, exist_ok=True)
     plist: dict[str, object] = {
         "Label": unit.label,
@@ -366,7 +420,7 @@ def _write_launchd(unit: Unit, path: Path) -> bool:
         "KeepAlive": {"SuccessfulExit": False},
         "ThrottleInterval": 30,
         "ProcessType": "Interactive",
-        "WorkingDirectory": str(_ensure_working_dir()),
+        "WorkingDirectory": str(_ensure_working_dir(unit)),
         "StandardOutPath": str(logs / f"launchd.{unit.key}.out.log"),
         "StandardErrorPath": str(logs / f"launchd.{unit.key}.err.log"),
         # launchd hands the agent a bare PATH; `precursor service update` and
@@ -390,7 +444,7 @@ def _write_launchd(unit: Unit, path: Path) -> bool:
 
 def _write_systemd(unit: Unit, path: Path) -> None:
     exec_start = " ".join(_launch_command(unit))
-    cwd = _ensure_working_dir()
+    cwd = _ensure_working_dir(unit)
     path.parent.mkdir(parents=True, exist_ok=True)
     # `default.target` rather than `graphical-session.target` even for the tray:
     # not every desktop reaches the latter for user units, and an icon that

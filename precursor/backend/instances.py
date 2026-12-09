@@ -24,12 +24,13 @@ import shutil
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from dotenv import dotenv_values
+from pydantic import ValidationError
 
 from precursor.backend import file_lock
-from precursor.backend.config import get_settings, is_source_checkout, user_data_dir
+from precursor.backend.config import Settings, get_settings, is_source_checkout, user_data_dir
 
 DEFAULT = "default"
 INSTANCE_ENV_VAR = "PRECURSOR_INSTANCE"
@@ -38,7 +39,7 @@ _PORT_ENV_VAR = "PRECURSOR_PORT"
 _DATA_DIR_ENV_VAR = "PRECURSOR_DATA_DIR"
 _DATABASE_ENV_VAR = "PRECURSOR_DATABASE_URL"
 # What `select` exports for a named instance, and clears again for `default`.
-_EXPORTED = (
+EXPORTED_VARS = (
     INSTANCE_ENV_VAR,
     _DATA_DIR_ENV_VAR,
     _DATABASE_ENV_VAR,
@@ -48,6 +49,9 @@ _EXPORTED = (
 _MAX_PORT = 65535
 _REGISTRY_FILENAME = "instances.json"
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+# Taken by the login item of the one tray (autostart.TRAY): an instance of that
+# name would share its launchd label, systemd unit and Run value.
+_RESERVED = frozenset({"tray"})
 # How far `add` scans for a free port above the highest one already taken.
 _PORT_SCAN = 100
 
@@ -73,6 +77,45 @@ class Instance:
         # database where it is.
         return f"sqlite+aiosqlite:///{(Path(self.data_dir) / 'precursor.db').as_posix()}"
 
+    def settings(self) -> Settings:
+        """This instance's settings, whichever instance the calling process is.
+
+        What lets one process (``service … --all``, the tray) drive several
+        instances: each call reads the instance's own ``.env``, and the
+        explicit values win over whatever this process exported for itself.
+        A database set in the instance's ``.env`` wins, as in :func:`select`.
+        So does its port, unless this process *is* the instance: a
+        ``PRECURSOR_PORT`` in the caller's environment is the caller's own.
+
+        Raises :class:`InstanceError` for a value its ``.env`` gets wrong, so
+        one broken instance fails alone in ``--all`` instead of crashing it.
+        """
+        try:
+            return self._settings()
+        except ValidationError as exc:
+            raise InstanceError(f"{self.name}: invalid settings ({_first_error(exc)})") from exc
+
+    def _settings(self) -> Settings:
+        if self.name != DEFAULT:
+            own = os.environ.get(INSTANCE_ENV_VAR, "").strip() == self.name
+            port: dict[str, Any] = {} if own else {"port": port_of(self)}
+            return Settings(
+                _env_file=self.env_file,
+                data_dir=self.data_dir,
+                database_url=env_file_value(self.env_file, _DATABASE_ENV_VAR) or self.database_url,
+                instance=self.name,
+                instance_color=self.color,
+                **port,
+            )
+        with _default_environ():
+            return Settings(_env_file=_runtime_env_file(self), data_dir=self.data_dir)
+
+
+def _first_error(exc: ValidationError) -> str:
+    error = exc.errors()[0]
+    field = ".".join(str(part) for part in error["loc"]) or "?"
+    return f"{field}: {error['msg']}"
+
 
 def root() -> Path:
     """Where the registry and the named instances' directories live.
@@ -96,9 +139,31 @@ def _default_env_file() -> Path:
     return root().parent / ".env" if is_source_checkout() else root() / ".env"
 
 
+@contextlib.contextmanager
+def _default_environ() -> Iterator[None]:
+    """The environment as the ``default`` instance sees it.
+
+    A process that selected a named instance exported that instance's data
+    directory and database, and may carry the port it bound; ``default`` must
+    not read them. Only that case touches ``os.environ`` (briefly, while
+    settings are built): otherwise the variables are the default instance's own.
+    """
+    if not os.environ.get(INSTANCE_ENV_VAR):
+        yield
+        return
+    keys = (*EXPORTED_VARS, _PORT_ENV_VAR)
+    saved = {key: os.environ.pop(key) for key in keys if key in os.environ}
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
+
+
 def validate_name(name: str) -> str:
     if name == DEFAULT:
         raise InstanceError(f"'{DEFAULT}' is the built-in instance and can't be added or removed.")
+    if name in _RESERVED:
+        raise InstanceError(f"{name!r} is reserved; choose another name.")
     if not _NAME_RE.match(name):
         raise InstanceError(
             f"Invalid instance name {name!r}: use 1-32 lowercase letters, digits or dashes."
@@ -132,14 +197,8 @@ def _registry_lock() -> Iterator[None]:
     Two `instance add` at once would otherwise read the same list, pick the same
     port and each save over the other.
     """
-    path = root() / "instances.lock"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        file_lock.lock(handle)
-        try:
-            yield
-        finally:
-            file_lock.unlock(handle)
+    with file_lock.held(root() / "instances.lock"):
+        yield
 
 
 # The serving process holds this lock in its data directory for its lifetime
@@ -239,6 +298,15 @@ def _default_setting(key: str) -> str | None:
     return env_file_value(_default_env_file(), key)
 
 
+def _runtime_env_file(instance: Instance) -> Path:
+    """The ``.env`` the supervised ``default`` reads: the one in its working
+    directory, which for an installed wheel is its data directory, wherever
+    ``PRECURSOR_DATA_DIR`` moved it (the repository root in a checkout)."""
+    if is_source_checkout():
+        return _default_env_file()
+    return Path(instance.data_dir) / ".env"
+
+
 def default_instance() -> Instance:
     configured = _default_setting(_DATA_DIR_ENV_VAR)
     if not configured:
@@ -290,13 +358,24 @@ def env_file_port(path: Path) -> int | None:
 
 def port_of(instance: Instance) -> int:
     if instance.name == DEFAULT:
-        port = _as_port(_default_setting(_PORT_ENV_VAR))
+        port = _as_port(_default_port_setting(instance))
     else:
         port = env_file_port(instance.env_file)
     if port is not None:
         return port
     default: int = type(get_settings()).model_fields["port"].default
     return default
+
+
+def _default_port_setting(instance: Instance) -> str | None:
+    """``default``'s port, from the ``.env`` it actually reads (see
+    :meth:`Instance.settings`), unless this process is ``default`` and its
+    environment sets one."""
+    if not os.environ.get(INSTANCE_ENV_VAR, "").strip():
+        value = os.environ.get(_PORT_ENV_VAR, "").strip()
+        if value:
+            return value
+    return env_file_value(_runtime_env_file(instance), _PORT_ENV_VAR)
 
 
 def port_in_use(port: int) -> bool:
@@ -412,6 +491,13 @@ def remove(name: str, *, delete_data: bool = False) -> tuple[Instance, bool]:
                     f"Instance {name!r} is running: stop it first "
                     f"(`precursor --instance {name} service stop`)."
                 )
+            if _has_login_item(name):
+                # Removed first, it would start an unknown instance at every login,
+                # and `--instance <name> service uninstall` could no longer reach it.
+                raise InstanceError(
+                    f"Instance {name!r} has a login item: remove it first "
+                    f"(`precursor --instance {name} service uninstall`)."
+                )
             _save([i for i in existing if i.name != name])
             if not delete_data or not _owned_by_registry(name, data_dir):
                 return instance, False
@@ -455,6 +541,12 @@ def _delete_contents(directory: Path, *, keep: str) -> None:
             child.unlink()
 
 
+def _has_login_item(name: str) -> bool:
+    from precursor.backend import autostart
+
+    return autostart.info(autostart.app_unit(name)).installed
+
+
 def _take_flag(args: list[str]) -> tuple[str | None, list[str]]:
     """Pull leading ``--instance NAME`` / ``--instance=NAME`` off ``args``."""
     name: str | None = None
@@ -488,7 +580,7 @@ def select(argv: Sequence[str]) -> list[str]:
         # Inherited from a named instance (a command run from inside one): what it
         # exported points at that instance, not at `default`.
         if os.environ.get(INSTANCE_ENV_VAR, "").strip() not in ("", DEFAULT):
-            for key in _EXPORTED:
+            for key in EXPORTED_VARS:
                 os.environ.pop(key, None)
         os.environ.pop(INSTANCE_ENV_VAR, None)
         get_settings.cache_clear()

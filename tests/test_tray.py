@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from precursor.backend import supervisor, tray
+from precursor.backend import instances, supervisor, tray
 from precursor.backend.services import update_prefs, updates
 
 requires_gui = pytest.mark.skipif(
@@ -318,7 +318,7 @@ def _running_at(version: str, *, running: bool = True) -> supervisor.Status:
 def _app(status: supervisor.Status, monkeypatch: pytest.MonkeyPatch) -> tray.TrayApp:
     """A tray whose view of the supervisor is fixed, and which runs its actions
     inline so a test doesn't have to join a daemon thread."""
-    monkeypatch.setattr(tray.supervisor, "status", lambda: status)
+    monkeypatch.setattr(tray.supervisor, "status", lambda *_a, **_k: status)
     app = tray.TrayApp(check_updates=False)
     monkeypatch.setattr(app, "_in_background", lambda _label, fn: fn())
     return app
@@ -505,7 +505,7 @@ def test_the_status_line_admits_it_has_not_looked_yet(monkeypatch: pytest.Monkey
 
 def test_the_status_line_says_when_checks_are_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """`--no-update-check` must not look like "still checking" forever."""
-    monkeypatch.setattr(tray.supervisor, "status", lambda: _running_at("2026.9.0"))
+    monkeypatch.setattr(tray.supervisor, "status", lambda *_a, **_k: _running_at("2026.9.0"))
     monkeypatch.setattr(tray, "_OWN_VERSION", "2026.9.0")
     app = tray.TrayApp(check_updates=False)
     assert "off" in app._update_status()
@@ -618,7 +618,7 @@ def test_announcements_can_be_turned_off(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_settings_can_turn_background_checks_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tray.supervisor, "status", lambda: _running_at("2026.9.0"))
+    monkeypatch.setattr(tray.supervisor, "status", lambda *_a, **_k: _running_at("2026.9.0"))
     monkeypatch.setattr(tray, "_OWN_VERSION", "2026.9.0")
     app = tray.TrayApp(check_updates=True)
     assert app._background_check_due(tray._UPDATE_POLL_SECONDS)
@@ -631,7 +631,7 @@ def test_settings_can_turn_background_checks_off(monkeypatch: pytest.MonkeyPatch
 def test_a_channel_switch_rechecks_straight_away(monkeypatch: pytest.MonkeyPatch) -> None:
     """The cached answer was for the other channel; waiting half an hour to
     replace it would leave the menu describing builds the user opted out of."""
-    monkeypatch.setattr(tray.supervisor, "status", lambda: _running_at("2026.9.0"))
+    monkeypatch.setattr(tray.supervisor, "status", lambda *_a, **_k: _running_at("2026.9.0"))
     app = tray.TrayApp(check_updates=True)
     app._update = _update_info(latest_version="2026.9.1")
     invalidated: list[bool] = []
@@ -783,8 +783,7 @@ def test_a_finished_windows_update_is_reported_once(
 ) -> None:
     import json
 
-    _isolated_data.mkdir(parents=True)
-    (_isolated_data / updates.WINDOWS_UPDATE_RESULT).write_text(
+    (instances.root() / updates.WINDOWS_UPDATE_RESULT).write_text(
         json.dumps({"ok": False, "message": "No solution found", "log": "C:/logs/update.log"}),
         encoding="utf-8",
     )

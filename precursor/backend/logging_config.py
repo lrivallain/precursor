@@ -33,7 +33,10 @@ import logging.config
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from precursor.backend.config import Settings
 
 # Third-party loggers pinned to a fixed level regardless of the app log_level,
 # so running the app at DEBUG doesn't drown the terminal in library internals.
@@ -296,7 +299,7 @@ def configure_logging(
 _configured = False
 
 
-def log_path(filename: str = LOG_FILENAME) -> Path:
+def log_path(filename: str = LOG_FILENAME, *, cfg: Settings | None = None) -> Path:
     """The canonical log file for this data directory.
 
     One accessor so the writer (:func:`configure_logging` via the run paths),
@@ -304,10 +307,13 @@ def log_path(filename: str = LOG_FILENAME) -> Path:
     supervisor's ``runtime.json`` can never drift onto different files — which
     is exactly what happened while the file was only ever written by whoever
     owned the process's stdio.
+
+    ``cfg`` names another instance's settings (``instances.py``); by default,
+    the instance this process runs as.
     """
     from precursor.backend.config import get_settings
 
-    return Path(get_settings().logs_dir) / filename
+    return Path((cfg or get_settings()).logs_dir) / filename
 
 
 def logging_is_configured() -> bool:

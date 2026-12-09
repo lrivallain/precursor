@@ -293,7 +293,7 @@ def test_restart_is_refused_when_the_instance_is_not_supervised(monkeypatch) -> 
 
     Better a 409 the panel can explain than a button that appears to work.
     """
-    monkeypatch.setattr(supervisor, "_read_state", lambda: None)
+    monkeypatch.setattr(supervisor, "_read_state", lambda *_a, **_k: None)
 
     app = create_app()
     with TestClient(app) as client:
@@ -313,9 +313,9 @@ def test_capability_probe_never_evicts_the_runtime_state_file(monkeypatch) -> No
     reporting "not running" for a server that is plainly serving.
     """
     monkeypatch.setattr(
-        supervisor, "status", lambda: pytest.fail("the probe must not call status()")
+        supervisor, "status", lambda *_a, **_k: pytest.fail("the probe must not call status()")
     )
-    monkeypatch.setattr(supervisor, "_read_state", lambda: None)
+    monkeypatch.setattr(supervisor, "_read_state", lambda *_a, **_k: None)
 
     app = create_app()
     with TestClient(app) as client:
@@ -326,7 +326,7 @@ def test_capability_probe_never_evicts_the_runtime_state_file(monkeypatch) -> No
 
 def test_restart_hands_off_to_a_detached_child(monkeypatch) -> None:
     """The child is about to kill us, so it must not be in our process group."""
-    monkeypatch.setattr(supervisor, "restartable", lambda: (True, "ready"))
+    monkeypatch.setattr(supervisor, "restartable", lambda *_a, **_k: (True, "ready"))
     seen: dict[str, object] = {}
 
     def fake_popen(cmd, **kwargs):
@@ -340,7 +340,14 @@ def test_restart_hands_off_to_a_detached_child(monkeypatch) -> None:
     with TestClient(app) as client:
         assert client.post("/api/agents/runtime/restart").status_code == 202
 
-    assert seen["cmd"][1:] == ["-m", "precursor.backend", "service", "restart"]
+    assert seen["cmd"][1:] == [
+        "-m",
+        "precursor.backend",
+        "--instance",
+        "default",
+        "service",
+        "restart",
+    ]
     kwargs = seen["kwargs"]
     assert kwargs.get("start_new_session") or kwargs.get("creationflags")
 

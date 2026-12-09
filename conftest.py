@@ -66,6 +66,9 @@ _units_label = f"io.github.precursor-tests.{uuid.uuid4().hex[:12]}"
 _units_run_root = r"Software\Precursor-tests"
 _units_run_parent = rf"{_units_run_root}\{uuid.uuid4().hex}"
 _units_run_key = rf"{_units_run_parent}\Run"
+# The instance registry and the shared update preferences sit in
+# `instances.root()`: a checkout's `.precursor`, or the user's data directory.
+_instances_root = tempfile.mkdtemp(prefix="precursor-test-instances-")
 
 
 @atexit.register
@@ -75,6 +78,7 @@ def _cleanup_tmp_db() -> None:
     shutil.rmtree(_skills_dir, ignore_errors=True)
     shutil.rmtree(_data_dir, ignore_errors=True)
     shutil.rmtree(_units_dir, ignore_errors=True)
+    shutil.rmtree(_instances_root, ignore_errors=True)
     if os.name == "nt":
         import winreg
 
@@ -119,6 +123,22 @@ def _isolated_autostart_units(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda unit: Path(_units_dir) / f"{unit.label}.plist",
     )
     monkeypatch.setattr(autostart, "_run_key", lambda: _units_run_key)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_instances_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the developer's own instance registry (and update preferences) out.
+
+    Without it, every supervisor test would see the named instances registered
+    on this machine, and saving update preferences would overwrite theirs.
+    """
+    from pathlib import Path
+
+    from precursor.backend import instances
+
+    shutil.rmtree(_instances_root, ignore_errors=True)
+    os.makedirs(_instances_root, exist_ok=True)
+    monkeypatch.setattr(instances, "root", lambda: Path(_instances_root))
 
 
 @pytest.fixture(scope="session", autouse=True)

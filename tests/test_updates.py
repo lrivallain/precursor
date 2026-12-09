@@ -503,8 +503,10 @@ def test_only_a_windows_tool_install_updates_out_of_process() -> None:
 
 
 def test_the_updaters_result_is_read_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path))
-    config.get_settings.cache_clear()
+    from precursor.backend import instances
+
+    # Shared by every instance: whichever ran the update, the tray reads it.
+    monkeypatch.setattr(instances, "root", lambda: tmp_path)
     assert updates.take_windows_update_result() is None
     (tmp_path / updates.WINDOWS_UPDATE_RESULT).write_text('{"ok": true}', encoding="utf-8")
     assert updates.take_windows_update_result() == {"ok": True}
@@ -522,8 +524,19 @@ def test_a_windows_update_stops_everything_and_hands_off(
     _install_extras(monkeypatch, tmp_path, ["tray", "kanban"])
     monkeypatch.setattr(updates.shutil, "which", lambda _name: "C:/uv/uv.exe")
     stopped: list[str] = []
-    monkeypatch.setattr(supervisor, "status", lambda: supervisor.Status(running=True, state=None))
-    monkeypatch.setattr(supervisor, "stop", lambda: stopped.append("app") or True)
+    ran = supervisor.RuntimeState(
+        pid=1,
+        host="127.0.0.1",
+        port=8123,
+        url="http://127.0.0.1:8123/",
+        version="2026.9.1",
+        started_at="",
+        log_file="",
+    )
+    monkeypatch.setattr(
+        supervisor, "status", lambda *_a, **_k: supervisor.Status(running=True, state=ran)
+    )
+    monkeypatch.setattr(supervisor, "stop", lambda **_k: stopped.append("app") or True)
     monkeypatch.setattr(tray, "stop_running", lambda: stopped.append("tray") or True)
     spawned: list[list[str]] = []
     monkeypatch.setattr(winproc, "spawn_detached", lambda argv, **_kw: spawned.append(argv))
@@ -541,5 +554,29 @@ def test_a_windows_update_stops_everything_and_hands_off(
     # The plugin-less retry rides along, as it does in-process.
     assert len(job["commands"]) == 2
     assert "kanban" in job["summaries"][1]
-    assert job["app_command"][-2:] == ["service", "start"]
-    assert job["tray_command"][-1] == "tray"
+    [app_command] = job["app_commands"]  # one per instance that was running
+    # Named explicitly, and back where it ran.
+    assert app_command[-8:] == [
+        "--instance",
+        "default",
+        "service",
+        "start",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8123",
+    ]
+    assert job["tray_command"][-3:] == ["--instance", "default", "tray"]
+
+
+def test_the_helpers_tray_restart_selects_default() -> None:
+    cmd = ["pythonw.exe", "-P", "-m", "precursor.backend", "tray"]
+    assert updates._default_scoped(cmd) == [
+        "pythonw.exe",
+        "-P",
+        "-m",
+        "precursor.backend",
+        "--instance",
+        "default",
+        "tray",
+    ]
