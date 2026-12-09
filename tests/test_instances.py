@@ -472,3 +472,18 @@ def test_remove_deletes_everything_including_the_claim_file() -> None:
     Path(work.data_dir, "precursor.db").write_text("", encoding="utf-8")
     assert instances.remove("work", delete_data=True)[1] is True
     assert not Path(work.data_dir).exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_a_symlinked_instance_directory_is_never_deleted_through(
+    _isolated: Path, tmp_path: Path
+) -> None:
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (target / "precious.txt").write_text("keep me", encoding="utf-8")
+    (_isolated / "instances").mkdir()
+    (_isolated / "instances" / "work").symlink_to(target, target_is_directory=True)
+
+    instances.add("work")
+    assert instances.remove("work", delete_data=True)[1] is False
+    assert (target / "precious.txt").read_text(encoding="utf-8") == "keep me"
