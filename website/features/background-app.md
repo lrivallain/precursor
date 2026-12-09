@@ -301,7 +301,7 @@ ones unless you separate them in that instance's `.env`
 | [Skills](/features/skills-memory) in `~/.copilot/skills` | `PRECURSOR_SKILLS_DIR=/path/to/work-skills` |
 | The Playwright browser profile, and the sign-ins saved in it | `PRECURSOR_PLAYWRIGHT_PROFILE_DIR=/path/to/work-profile` |
 | The active GitHub CLI account | `PRECURSOR_GITHUB_CLI_USER=your_work_login` ([see below](#pinning-the-github-account)) |
-| The Azure CLI sign-in (`az login`) | `AZURE_CONFIG_DIR=/path/to/work-azure`, then `az login` with that variable set |
+| The Azure CLI sign-in (`az login`) | Shared for now. `AZURE_CONFIG_DIR` is read by `az` itself, not by Precursor, so a line in the instance's `.env` doesn't reach it: it has to be in the environment that starts the instance (`AZURE_CONFIG_DIR=/path/to/work-azure precursor --instance work service start`, after `az login` with the same variable) |
 | The `devtunnel` sign-in for [mobile access](/features/mobile) | Shared: each instance creates its own tunnel, under the same account |
 
 Each instance's database counts as one installation for
