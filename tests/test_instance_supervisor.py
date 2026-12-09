@@ -20,19 +20,14 @@ from precursor.backend import (
     supervisor_ports,
 )
 from precursor.backend.services import update_prefs
+from tests.support import isolate_instances
 
 _EXPORTED = (*instances.EXPORTED_VARS, "PRECURSOR_PORT")
 
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    root = tmp_path / "root"
-    root.mkdir()
-    monkeypatch.setattr(instances, "root", lambda: root)
-    monkeypatch.setattr(entry, "_port_free", lambda _host, _port: True)
-    for key in _EXPORTED:
-        monkeypatch.setenv(key, "")
-        monkeypatch.delenv(key)
+    root = isolate_instances(monkeypatch, tmp_path)
     monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path / "default"))
     config.get_settings.cache_clear()
     yield root

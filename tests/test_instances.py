@@ -10,6 +10,7 @@ import pytest
 
 from precursor.backend import __main__ as entry
 from precursor.backend import config, instance_cli, instances, supervisor
+from tests.support import isolate_instances
 
 _EXPORTED = (
     "PRECURSOR_INSTANCE",
@@ -23,17 +24,7 @@ _EXPORTED = (
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    root = tmp_path / "root"
-    root.mkdir()
-    monkeypatch.setattr(instances, "root", lambda: root)
-    monkeypatch.setattr(entry, "_port_free", lambda _host, _port: True)
-    # `select` writes these into os.environ. Set then delete, so monkeypatch
-    # records each one (it ignores deleting an absent key) and restores it.
-    for key in _EXPORTED:
-        monkeypatch.setenv(key, "")
-        monkeypatch.delenv(key)
-    config.get_settings.cache_clear()
-    yield root
+    yield isolate_instances(monkeypatch, tmp_path)
     config.get_settings.cache_clear()
 
 
