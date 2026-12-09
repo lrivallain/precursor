@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 
 import anyio
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import Chat, Message, MessageRole, Topic
@@ -40,6 +41,8 @@ from precursor.backend.services.events import (
     publish_stream_started_chat,
 )
 from precursor.backend.services.mcp.client import get_mcp_client_manager
+from precursor.backend.services.mcp.server import TOOL_SECTIONS
+from precursor.backend.services.sub_sessions import status as sub_session_status
 from precursor.backend.services.turn_engine import (
     ApprovalsRequested,
     AssistantFinalTurn,
@@ -63,6 +66,7 @@ from precursor.backend.services.unattended_approvals import announce_parked
 from precursor.backend.services.workspaces import WORKSPACE_READ_TOOLS, WORKSPACE_WRITE_TOOLS
 
 SKILL_READ_TOOLS = frozenset({"list_skills", "get_skill"})
+SESSION_TOOLS = frozenset(name for name, section in TOOL_SECTIONS.items() if section == "sessions")
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +125,10 @@ async def run_container_turn(
     clear_context: bool = False,
     llm_prompt: str | None = None,
     message_kind: str | None = None,
+    sub_session: bool = False,
 ) -> TurnResult:
+    """One headless turn. ``sub_session`` marks a turn the sub-session runner
+    started (a child's, or a parent's hand-back): only those may delegate."""
     if kind == "topic":
         await publish_stream_started(container_id)
     else:
@@ -134,12 +141,35 @@ async def run_container_turn(
             clear_context=clear_context,
             llm_prompt=llm_prompt,
             message_kind=message_kind,
+            sub_session=sub_session,
         )
     finally:
         if kind == "topic":
             await publish_stream_ended(container_id)
         else:
             await publish_stream_ended_chat(container_id)
+
+
+async def _headless_precursor_tools(
+    session: AsyncSession, container: Topic | Chat, *, sub_session: bool = False
+) -> frozenset[str]:
+    """The tools of Precursor's own MCP server a programmatically-driven turn keeps.
+
+    Never the whole server: a scheduler or ``post_message`` turn that could call
+    ``post_message`` would recurse. The workspace file tools stay, as they did
+    when they were a separate server. A turn the sub-session runner started
+    keeps the sub-session tools when its conversation is a child under the
+    depth limit, or a parent handed back its children's results: delegation is
+    bounded by its own limits (``services/sub_sessions``). Scheduled, wakeup
+    and ``post_message`` turns never get them.
+    """
+    allowed = WORKSPACE_READ_TOOLS | WORKSPACE_WRITE_TOOLS
+    if isinstance(container, Chat) and (container.step_id or container.step_plan_id):
+        # A step draft must be able to load the skill its step names.
+        allowed |= SKILL_READ_TOOLS
+    if sub_session and await sub_session_status.may_drive(session, container.public_id):
+        allowed |= SESSION_TOOLS
+    return allowed
 
 
 async def _run(
@@ -150,6 +180,7 @@ async def _run(
     clear_context: bool = False,
     llm_prompt: str | None = None,
     message_kind: str | None = None,
+    sub_session: bool = False,
 ) -> TurnResult:
     manager = get_mcp_client_manager()
     result = TurnResult()
@@ -200,18 +231,11 @@ async def _run(
                 session, kind, container_id, prompt_override=llm_prompt
             )
             settings = await resolve_turn_settings(session, topic_id=container_id)
+        allowed = await _headless_precursor_tools(session, container, sub_session=sub_session)
 
     async with manager.acquired(
         settings.enabled_servers, github_token=settings.github_token, advertise_cached=True
     ) as active:
-        # Never let a programmatically-driven turn (scheduler / MCP post_message)
-        # re-expose Precursor's own MCP server to itself — that would let a
-        # post_message-triggered turn recursively call post_message. Only the
-        # workspace file tools stay, as they did when they were a separate server.
-        allowed = WORKSPACE_READ_TOOLS | WORKSPACE_WRITE_TOOLS
-        if isinstance(container, Chat) and (container.step_id or container.step_plan_id):
-            # A step draft must be able to load the skill its step names.
-            allowed |= SKILL_READ_TOOLS
         active.restrict_server_tools("precursor", allowed)
         for server_name, err in active.unavailable:
             logger.warning("Headless run: MCP server %s unavailable: %s", server_name, err)

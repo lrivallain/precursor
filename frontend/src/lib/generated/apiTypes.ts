@@ -2283,6 +2283,9 @@ export interface SettingsPayload {
   show_chat_stats?: boolean | null;
   show_quick_actions?: boolean | null;
   tabs_max_mounted?: number | null;
+  sub_sessions_max_depth?: number | null;
+  sub_sessions_max_children?: number | null;
+  sub_sessions_max_running?: number | null;
   notifications_enabled?: boolean | null;
   completion_sound_enabled?: boolean | null;
   max_tool_rounds?: number | null;
@@ -2369,6 +2372,9 @@ export interface SettingsRead {
   show_chat_stats: boolean;
   show_quick_actions: boolean;
   tabs_max_mounted: number;
+  sub_sessions_max_depth: number;
+  sub_sessions_max_children: number;
+  sub_sessions_max_running: number;
   notifications_enabled: boolean;
   completion_sound_enabled: boolean;
   max_tool_rounds: number;
@@ -2751,6 +2757,78 @@ export interface StoppedTurn {
   content?: string;
   tool_call_ids?: string[];
   reasoning?: string;
+}
+
+export interface SubSessionCancelled {
+  cancelled: string[];
+}
+
+export interface SubSessionMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  at: string | null;
+}
+
+export interface SubSessionMessages {
+  conversation_id: string;
+  kind: "topic" | "chat" | "agent";
+  title: string;
+  url: string;
+  messages: SubSessionMessage[];
+  next_cursor: number;
+}
+
+/** A conversation by its public id, with what a user recognises it by. */
+export interface SubSessionRef {
+  conversation_id: string;
+  kind: "topic" | "chat" | "agent";
+  title: string;
+  url: string;
+}
+
+export interface SubSessionSend {
+  content: string;
+  notify?: boolean;
+}
+
+export interface SubSessionSent {
+  conversation_id: string;
+  kind: "topic" | "chat" | "agent";
+  title: string;
+  url: string;
+  status: "queued" | "running" | "needs_approval" | "blocked" | "failed" | "cancelled" | "idle";
+  outcome: string | null;
+  last_message_id: number;
+  depth: number;
+  parent: SubSessionRef | null;
+  children: number;
+  created_at: string | null;
+  cursor: number;
+}
+
+export interface SubSessionSpawn {
+  kind: "topic" | "chat" | "agent";
+  prompt: string;
+  title?: string | null;
+  parent_conversation_id?: string | null;
+  model?: string | null;
+  role?: string | null;
+  notify_parent?: boolean;
+}
+
+export interface SubSessionStatus {
+  conversation_id: string;
+  kind: "topic" | "chat" | "agent";
+  title: string;
+  url: string;
+  status: "queued" | "running" | "needs_approval" | "blocked" | "failed" | "cancelled" | "idle";
+  outcome: string | null;
+  last_message_id: number;
+  depth: number;
+  parent: SubSessionRef | null;
+  children: number;
+  created_at: string | null;
 }
 
 /**
@@ -4973,6 +5051,54 @@ export interface Operations {
       limit?: number;
     };
     response: SearchResponse;
+  };
+  "POST /api/sessions": {
+    body: SubSessionSpawn;
+    response: SubSessionSent;
+  };
+  "GET /api/sessions/{public_id}": {
+    path: {
+      public_id: string;
+    };
+    response: SubSessionStatus;
+  };
+  "POST /api/sessions/{public_id}/cancel": {
+    path: {
+      public_id: string;
+    };
+    query?: {
+      cascade?: boolean;
+    };
+    response: SubSessionCancelled;
+  };
+  "GET /api/sessions/{public_id}/children": {
+    path: {
+      public_id: string;
+    };
+    response: SubSessionStatus[];
+  };
+  "GET /api/sessions/{public_id}/messages": {
+    path: {
+      public_id: string;
+    };
+    query?: {
+      since?: number | null;
+      limit?: number;
+    };
+    response: SubSessionMessages;
+  };
+  "POST /api/sessions/{public_id}/notify": {
+    path: {
+      public_id: string;
+    };
+    response: SubSessionStatus;
+  };
+  "POST /api/sessions/{public_id}/send": {
+    path: {
+      public_id: string;
+    };
+    body: SubSessionSend;
+    response: SubSessionSent;
   };
   "GET /api/settings": {
     response: SettingsRead;

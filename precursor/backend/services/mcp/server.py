@@ -66,6 +66,14 @@ _TOOLS_BY_SECTION: dict[str, list[str]] = {
         "cancel_reminder",
     ],
     "wakeups": ["schedule_wakeup", "cancel_wakeup"],
+    "sessions": [
+        "spawn_session",
+        "send_to_session",
+        "get_session_status",
+        "read_session",
+        "list_sub_sessions",
+        "cancel_session",
+    ],
     "workspaces": ["list_workspaces", "list_workspace_files", "read_workspace_file"],
     "workspaces_write": [
         "create_workspace",

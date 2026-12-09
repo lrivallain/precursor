@@ -18,6 +18,7 @@ import { StepPlanTrace } from "./steps/StepPlanTrace";
 import type { PromptRewindActions } from "../lib/useConversation";
 import type { ReplyEditController } from "../lib/useReplyEdit";
 import { messagePermalink } from "../lib/routes";
+import { SubSessionStrip } from "./SubSessionStrip";
 import { WakeupBanner } from "./WakeupIndicator";
 
 interface TranscriptMessageProps {
@@ -276,21 +277,23 @@ function removedLabel(message: Message): string {
   if (message.kind === "compaction") return "Compaction summary";
   if (message.kind === "step_automation") return "Automated plan prompt";
   if (message.kind === "wakeup") return "Wake-up prompt";
+  if (message.kind === "sub_session") return "Sub-session report";
   if (message.role === "user") return "Your message";
   return message.role === "assistant" ? "Assistant reply" : "Message";
 }
 
-/** What sits above the composer: the paused banner and the undo-delete rows. */
+/** What sits above the composer: the paused banner, the sub-sessions and the undo-delete rows. */
 export function ComposerNotices({
   deletion,
   conversation,
 }: {
   deletion: Pick<MessageDeletion, "pendingDeletes" | "undoDelete">;
-  conversation: { kind: "topic" | "chat"; id: number };
+  conversation: { kind: "topic" | "chat"; id: number; publicId: string };
 }) {
   return (
     <>
       <WakeupBanner kind={conversation.kind} id={conversation.id} />
+      <SubSessionStrip publicId={conversation.publicId} />
       <UndoDeleteToasts deletion={deletion} />
     </>
   );

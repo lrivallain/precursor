@@ -52,9 +52,13 @@ Sections → tools:
 - ``canvas``       → canvas_guide, list_canvases, read_canvas, write_canvas,
                      edit_canvas (on by default — only the built-in "canvas"
                      workspace, one folder per conversation)
+- ``sessions``     → spawn_session, send_to_session, get_session_status,
+                     read_session, list_sub_sessions, cancel_session (write —
+                     spawns and drives other conversations, which spends quota)
 
-The two workspace sections are *strict*: first-party agents run this server with
-full access, but file writes and workspace creation must still be opted into.
+The two workspace sections and ``sessions`` are *strict*: first-party agents run
+this server with full access, but file writes, workspace creation and spawning
+other conversations must still be opted into.
 """
 
 from __future__ import annotations
@@ -71,6 +75,7 @@ if TYPE_CHECKING:
 
 # Importing each group registers its tools on the shared registrar, in this
 # order (which is the order ``tools/list`` advertises them).
+from precursor.backend.services.mcp.precursor_tools._app import app_post as _app_post
 from precursor.backend.services.mcp.precursor_tools._core import (
     _GATED,
     _MAX_ROWS,
@@ -173,7 +178,6 @@ from precursor.backend.services.mcp.precursor_tools.state import (
 )
 from precursor.backend.services.mcp.precursor_tools.step_plans import (
     _MAX_PLAN_WAIT_SECONDS,
-    _app_post,
     _http_detail,
     _launch_run,
     _plan_scope_error,

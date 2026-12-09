@@ -95,6 +95,9 @@ class Event(TypedDict, total=False):
     # Carried by ``workflow.changed``: which pipeline changed, and the run state
     # + name the client needs to raise a notification without re-fetching.
     workflow_id: int | None
+    # Carried by ``sub-session.changed``: the public id of the parent whose
+    # sub-sessions changed.
+    parent_id: str | None
     # Carried by ``step-plan.changed``: which step-by-step plan changed.
     step_plan_id: int | None
     status: str | None
@@ -559,3 +562,12 @@ async def publish_workflow_changed(
 async def publish_step_plan_changed(step_plan_id: int | None = None) -> None:
     """Signal that a step-by-step plan (or one of its steps) changed."""
     await _bus.publish({"type": "step-plan.changed", "step_plan_id": step_plan_id})
+
+
+async def publish_sub_session_changed(parent_public_id: str | None = None) -> None:
+    """Signal that a conversation's sub-sessions changed (spawned, started, rested, cancelled).
+
+    Sent to every window: the spawn is decided by a model, not by a window.
+    """
+    with broadcast_events():
+        await _bus.publish({"type": "sub-session.changed", "parent_id": parent_public_id})

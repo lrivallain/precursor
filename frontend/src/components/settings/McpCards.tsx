@@ -100,6 +100,12 @@ export const EXPOSE_SECTIONS: ReadonlyArray<{
     danger: true,
   },
   {
+    key: "sessions",
+    label: "Sub-sessions",
+    hint: "Spawn chats, topics and agents, send them messages and read them; a parent hears back when its sub-session finishes. Applies to Precursor's own agents too.",
+    danger: true,
+  },
+  {
     key: "workspaces",
     label: "Workspaces",
     hint: "List workspaces and read their files.",

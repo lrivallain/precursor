@@ -1005,9 +1005,9 @@ export type ModelCategory = string;
 export type ModelCategoryDef = Api.ModelCategoryDef;
 export type ModelCategories = Api.ModelCategories;
 
-// Typed from the API: Azure AI Speech (the key is never echoed), the tray's update prefs, usage data, the gh account, the mounted-tabs cap.
+// Typed from the API: Azure AI Speech (the key is never echoed), the tray's update prefs, usage data, the gh account, the mounted-tabs cap, the sub-session limits.
 type PickedFields = "azure_speech_endpoint" | "azure_speech_language" | "azure_speech_auth" | "azure_speech_tenant" | "azure_speech_resource_id"
-  | "update_channel" | "update_checks_enabled" | "update_notifications_enabled" | "telemetry_enabled" | "telemetry_errors_enabled" | "github_cli_account" | "tabs_max_mounted";
+  | "update_channel" | "update_checks_enabled" | "update_notifications_enabled" | "telemetry_enabled" | "telemetry_errors_enabled" | "github_cli_account" | "tabs_max_mounted" | "sub_sessions_max_depth" | "sub_sessions_max_children" | "sub_sessions_max_running";
 
 export interface Settings extends Pick<Api.SettingsRead, PickedFields | "stt_azure_ready"> {
   theme: "light" | "dark" | "system";

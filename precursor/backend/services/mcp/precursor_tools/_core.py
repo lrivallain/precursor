@@ -96,7 +96,7 @@ _GATED = (
 
 
 # Sections that always honour their toggle, even for Precursor's own agents.
-_STRICT_SECTIONS = frozenset({"workspaces", "workspaces_write"})
+_STRICT_SECTIONS = frozenset({"workspaces", "workspaces_write", "sessions"})
 
 
 def _iso(dt: datetime | None) -> str | None:

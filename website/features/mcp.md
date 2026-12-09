@@ -243,6 +243,7 @@ Only the tools of exposed sections are advertised.
 | [Step plans](/features/step-by-step) (`step_plans`) | `create_step_plan`, `list_step_plans`, `get_step_plan`, `amend_step_plan`, `edit_step_plan`, `run_step_plan`, `pause_step_plan`. |
 | Skills, memory (`memory_write`), schedules, reminders | Read and manage them. |
 | [Self wakeups](/features/scheduler#self-wakeups) (`wakeups`) | `schedule_wakeup`, `cancel_wakeup`: pause a topic, chat or agent (named by its id) and wake it up later with a prompt. Precursor's own agents always have them. |
+| [Sub-sessions](#sub-sessions) (`sessions`) | `spawn_session`, `send_to_session`, `get_session_status`, `read_session`, `list_sub_sessions`, `cancel_session`: delegate a task to a new chat, topic or agent and get its result back. Opt-in even for Precursor's own agents. |
 | [Agent](/features/agents-mode/artifacts-state#durable-state-the-private-scratchpad) and [workflow](/features/workflows/steps#pipeline-state-what-a-workflow-remembers) state | Durable key/value state. |
 | [Workspaces](/features/workspaces) / Edit workspaces | `list_workspaces`, `list_workspace_files`, `read_workspace_file`; edit adds `create_workspace` (empty or git clone), `create_workspace_file`, `write_workspace_file`, `create_workspace_folder`. Agents still ask before each write. |
 | [Canvases](/features/canvas) (`canvas`, on by default) | `canvas_guide`, `list_canvases`, `read_canvas`, `write_canvas`, `edit_canvas`: visuals shown inline in a reply, kept in the built-in Canvas workspace. |
@@ -266,6 +267,61 @@ behaviour of step plans and the event relay are in the
 | `hash_or_encode` | MD5/SHA hashes; base64, URL, hex and HTML encode/decode. |
 | `count_text` | Characters, words, lines, sentences, paragraphs, estimated tokens. |
 | `get_system_info` | App version, OS, architecture, Python, locale, time zone (no host/user names or paths). |
+
+### Sub-sessions
+
+With the **Sub-sessions** capability on, a model can hand a task to a new chat,
+topic or agent, keep working, and get the result back when the child is done,
+the way sub-agents work in Claude Code or the Copilot app.
+
+| Tool | What it does |
+| --- | --- |
+| `spawn_session` | Create a chat, topic or agent (`kind`) with a `prompt` as its first message, link it to its parent and start it. Returns its `conversation_id`, `title`, `url` and `status` at once; `wait=true` waits for the first reply instead. |
+| `send_to_session` | Send a message to any chat, topic or agent and start its turn. Answers `busy` while a turn runs there; refused at the running limit when the conversation is not a sub-session. Also takes `wait`. |
+| `get_session_status` | `queued`, `running`, `needs_approval`, `blocked`, `failed`, `cancelled` or `idle`, with the newest message id, the parent and the number of children. |
+| `read_session` | The user and assistant messages after `since_message_id`, and the `next_cursor`. |
+| `list_sub_sessions` | The children of a conversation, with their status. |
+| `cancel_session` | Stop a conversation's turn or agent run and, with `cascade` (default), its sub-sessions. Queued children are dropped. |
+
+The child sees nothing of its parent's conversation, so the prompt must be a
+complete brief. A turn is told its own `conversation_id` to pass as
+`parent_conversation_id`; an agent may omit it, and always spawns as itself.
+Only a conversation in the middle of a turn can be named as a parent. A topic
+spawned by a topic sits under it in the topic tree. A `wait` is capped by the
+scheduled run timeout; when it runs out, the parent is notified instead.
+
+**Hand-back.** When a child comes to rest (its turn ends, or its agent run
+stops), its parent gets an automatic turn marked
+`↩ Sub-session report`, with the outcome, an excerpt of the reply and the
+child's id. Children that finish together report in one turn. A parent that is
+busy gets it once it rests, never as a second turn alongside; each report is
+delivered once, even across a restart. A child waiting for a tool approval
+tells its parent once, with a link: **you** approve in the child, the parent
+can't. Once you answer and the child's turn ends, the parent gets its result. `notify_parent=false` (or `notify=false`) turns the report off.
+
+**Limits.** Set in **Settings → System → Sub-sessions**; a refusal names the
+limit and its setting.
+
+| Setting | Default | Limits |
+| --- | --- | --- |
+| `sub_sessions_max_depth` | `2` | How deep the tree goes (1–5). With `2`, a child may spawn its own children, and those may not spawn further. |
+| `sub_sessions_max_children` | `5` | Children one conversation may have working at once (1–20). |
+| `sub_sessions_max_running` | `3` | Sub-sessions running across the app (1–20). Extra spawns are `queued` and start in order as slots free up. |
+
+**In the app.** A conversation with children shows a **Sub-sessions** strip
+above its composer, one chip per child with its status; ⌘/Ctrl-click opens it
+in a background tab. A child shows **Spawned by** with a link to its parent. Reports
+appear in the parent as **Sub-session report** messages.
+
+::: warning A new write surface, off by default
+A model with these tools starts conversations, and those may run tools of
+their own under your [approval policy](/features/approvals). The section is
+off by default, and unlike most sections it also applies to Precursor's own
+agents. Scheduled, wakeup and `post_message` turns never get the tools; a
+sub-session keeps them only below the depth limit, and one spawned without a
+parent (by an external host) never gets them. The REST routes that create, send,
+cancel or return message content are [local only](/reference/api#sub-sessions).
+:::
 
 ### Transports
 

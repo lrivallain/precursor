@@ -769,7 +769,7 @@ export function ChatPanel({ topic, onTopicUpdated, onArchived, onNavigateTopic, 
             streaming={streaming}
             scrollRef={conv.scrollRef}
           />
-          <ComposerNotices deletion={conv.deletion} conversation={{ kind: "topic", id: topic.id }} />
+          <ComposerNotices deletion={conv.deletion} conversation={{ kind: "topic", id: topic.id, publicId: topic.public_id }} />
           <ConversationNotes
             notes={conv.notes}
             container="topic"

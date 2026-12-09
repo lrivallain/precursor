@@ -70,6 +70,7 @@ app (command palette → **Documentation**, About dialog).
 | `…/schedule` | `/api/{topics\|agents}/{id}/schedule` | recurrence and **Run now**. `rules: [{interval_seconds, days_of_week, run_at_minute, timezone}]` replaces the [set](/features/scheduler#several-cadences-on-one-item); legacy flat fields patch the first rule. `next_run_at` is the earliest across rules. Topic schedules take `approval_timeout_minutes`. |
 | `reminders` | `/api/reminders` | one-shot [reminders](/features/scheduler) |
 | `wakeups` | `/api/wakeups` | [paused conversations](/features/scheduler#self-wakeups): `GET` lists them (`kind`: `topic` \| `chat` \| `agent`, `target_id`, `wake_at`, `prompt`, `reason`), `POST /{id}/wake` wakes one now, `DELETE /{id}` cancels it |
+| `sessions` | `/api/sessions` | [sub-sessions](/features/mcp#sub-sessions) ([details](#sub-sessions)) |
 | `agents` | `/api/agents` | [details](#agents) |
 | `workflows` | `/api/workflows` | definitions, steps, `/run` `/pause` `/resume` `/cancel` `/retry`, traces, replay, approvals, state, schedules, public `POST /hooks/{token}`; see the [workflows API](/features/workflows/reference#api-surface) |
 | `workspaces` | `/api/workspaces` | [details](#workspaces) |
@@ -253,6 +254,31 @@ session handles, which belong to a
 | `/{id}/state` | [scratchpad](/features/agents-mode/artifacts-state#durable-state-the-private-scratchpad): `GET`, `PUT` by key, `DELETE /state/{key}`, `DELETE /state` |
 | `/{id}/triggers`, `POST /hooks/{token}` | triggers and the public webhook |
 | `GET /runtime`, `POST /runtime/cli`, `POST /runtime/start`, `POST /runtime/restart` | reachable with Agents mode **off**: capability probe (with the last start error), Copilot CLI download (poll `/runtime`), in-process start retry, supervisor restart (`409` if unsupervised) |
+
+## Sub-sessions
+
+`/api/sessions`: what the built-in MCP server's
+[`sessions` tools](/features/mcp#sub-sessions) call, since turns and agent runs
+live in the app process. Conversations are named by their public id
+(`conversation_id`), whatever their kind (`topic`, `chat`, `agent`). A status
+carries `conversation_id`, `kind`, `title`, `url`, `status` (`queued`,
+`running`, `needs_approval`, `blocked`, `failed`, `cancelled`, `idle`),
+`outcome`, `last_message_id`, `depth`, `parent` and `children` (a count).
+
+| Route | Behaviour |
+| --- | --- |
+| `POST /api/sessions` | `{kind, prompt, title?, parent_conversation_id?, model?, role?, notify_parent?}` creates the conversation, links it to its parent and starts (or queues) its first turn. `201` with the status and `cursor`. Local only |
+| `GET /{id}` | the status |
+| `POST /{id}/send` | `{content, notify?}` starts a turn; returns the status and the `cursor` to read the answer from. Local only |
+| `POST /{id}/notify` | hand the current run's outcome back to the parent after all (a `wait` timed out). Local only |
+| `POST /{id}/cancel?cascade=true` | stops its turn or run and, with `cascade`, its descendants; returns `{cancelled}` (public ids). Local only |
+| `GET /{id}/messages?since=&limit=` | user and assistant messages after `since` (`limit` 1–100, default 20), and `next_cursor`. Local only |
+| `GET /{id}/children` | the statuses of its sub-sessions; feeds the strip above the composer |
+
+`404` for an unknown conversation; `409` for a refusal, worded for the model:
+`busy`, or a [limit](/features/mcp#sub-sessions) reached, naming its setting.
+Local-only routes answer `404` through the [remote access](#remote-access)
+tunnel; the status and children reads stay open for the UI.
 
 ## Workspaces
 
@@ -460,6 +486,7 @@ when none) and never replayed to the model.
 | `meeting.changed` | a [live session](/features/live-sessions) was created, renamed, ended or deleted |
 | `workflow.changed` | a [workflow](/features/workflows) step or status changed, or its definition was edited; carries run status and workflow name |
 | `step-plan.changed` | a [step plan](/features/step-by-step) or step changed; carries `step_plan_id` |
+| `sub-session.changed` | a [sub-session](/features/mcp#sub-sessions) was spawned, started, came to rest or was cancelled; carries the parent's public id as `parent_id`, and goes to every window |
 | `topic-summary.changed` | a [status brief](/features/topic-summary) changed; carries `topic_id` |
 | `approval.changed` / `approval.parked` | a tool approval was created, answered or parked |
 | `mcp.auth_required` / `mcp.auth_url` / `mcp.auth_resolved` | an [MCP server](/features/mcp) needs, opens or completed an interactive sign-in |
