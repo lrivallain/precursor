@@ -14,7 +14,7 @@ import logging
 
 from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.events import broadcast_events
-from precursor.backend.services.sub_sessions.common import Conversation, Kind
+from precursor.backend.services.sub_sessions.common import Conversation, Kind, mark_dispatched
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ def start_turn(conv: Conversation, prompt: str, *, message_kind: str | None = No
     with broadcast_events():
         if conv.kind == "agent":
             manager = get_agent_manager()
+            mark_dispatched(conv.public_id)
             status = getattr(conv.row, "status", "")
             if status == "waiting":
                 # An armed agent starts its task; a message other than that task
@@ -93,6 +94,19 @@ async def stop(conv: Conversation) -> None:
         await get_agent_manager().cancel(conv.id)
         return
     await turn_lifecycle.cancel_running_turns(conv.kind, conv.id)
+    # A turn parked on an approval has no task: settle its cards, or answering
+    # one later would resume the cancelled work.
+    from precursor.backend.db import SessionLocal
+    from precursor.backend.services import approvals
+    from precursor.backend.services.events import publish_approval_changed
+
+    async with SessionLocal() as session:
+        settled = await approvals.abandon_open(session, conv.kind, conv.id)
+    if settled:
+        if conv.kind == "topic":
+            await publish_approval_changed(topic_id=conv.id)
+        else:
+            await publish_approval_changed(chat_id=conv.id)
 
 
 async def shutdown() -> None:

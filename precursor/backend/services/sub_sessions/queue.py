@@ -18,6 +18,7 @@ from precursor.backend.services.sub_sessions.common import (
     Conversation,
     has_pending_approval,
     is_turn_running,
+    is_working,
     last_decision_at,
     load,
 )
@@ -72,11 +73,15 @@ async def start_queued() -> int:
             if conv is None:
                 await session.delete(row)
                 continue
+            if await is_working(session, conv) or await has_pending_approval(session, conv):
+                # The user opened it and started a turn there: wait for it.
+                continue
             started.append((conv, row.prompt or "", row.parent_public_id))
             row.state, row.prompt = "started", None
         await session.commit()
-    for conv, prompt, _parent in started:
-        runner.start_turn(conv, prompt)
+        # Started before the lock is released, so a cancel can't slip between.
+        for conv, prompt, _parent in started:
+            runner.start_turn(conv, prompt)
     for parent in {p for _c, _p, p in started}:
         await publish_sub_session_changed(parent)
     return len(started)

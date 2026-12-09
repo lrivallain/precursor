@@ -128,6 +128,41 @@ async def _spawn(parent: str | None, prompt: str = "Summarise X", **kw: Any) -> 
         return conv.public_id
 
 
+def _hold_turns(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """Fake turns that run until the returned event is set."""
+    release = asyncio.Event()
+
+    async def held(*_a: Any, **_kw: Any) -> TurnResult:
+        await release.wait()
+        return TurnResult()
+
+    monkeypatch.setattr("precursor.backend.services.turn.run_container_turn", held)
+    return release
+
+
+def _link(child: str, parent: str, *, kind: str = "chat", **fields: Any) -> SubSession:
+    """A started link from a chat ``parent`` to ``child``."""
+    return SubSession(
+        child_public_id=child,
+        child_kind=kind,
+        parent_public_id=parent,
+        parent_kind="chat",
+        root_public_id=parent,
+        state="started",
+        **fields,
+    )
+
+
+async def _report_pending_on_busy_parent(monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+    """A child that finished while its parent was streaming: its report waits."""
+    parent_id, parent = await _parent_chat()
+    monkeypatch.setattr(events, "_live_streams", {("chat", parent_id): 1})
+    child = await _spawn(parent)
+    await _drain()
+    assert (await _row(child)).handback_status == "pending"
+    return parent, child
+
+
 async def _agent_child(parent: str, **agent: Any) -> tuple[int, str]:
     """An agent linked as a started child of ``parent``: its id and public id."""
     from tests.test_agents import _make_agent
@@ -136,16 +171,7 @@ async def _agent_child(parent: str, **agent: Any) -> tuple[int, str]:
     async with SessionLocal() as session:
         row = await session.get(AgentSession, agent_id)
         assert row is not None
-        session.add(
-            SubSession(
-                child_public_id=row.public_id,
-                child_kind="agent",
-                parent_public_id=parent,
-                parent_kind="chat",
-                root_public_id=parent,
-                state="started",
-            )
-        )
+        session.add(_link(row.public_id, parent, kind="agent"))
         await session.commit()
         return agent_id, row.public_id
 
@@ -177,11 +203,7 @@ async def test_a_child_spawned_without_notice_does_not_wake_its_parent(turns: li
 async def test_a_busy_parent_gets_its_notice_from_the_ticker_once_free(
     turns: list[Turn], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    parent_id, parent = await _parent_chat()
-    monkeypatch.setattr(events, "_live_streams", {("chat", parent_id): 1})
-    child = await _spawn(parent)
-    await _drain()
-    assert (await _row(child)).handback_status == "pending"
+    _parent, child = await _report_pending_on_busy_parent(monkeypatch)
     assert len(turns) == 1
 
     monkeypatch.setattr(events, "_live_streams", {})
@@ -202,13 +224,7 @@ async def test_depth_limit_refuses_a_grandchild(turns: list[Turn]) -> None:
 
 async def test_children_limit_refuses_while_children_work(monkeypatch: pytest.MonkeyPatch) -> None:
     await _limit("sub_sessions_max_children", 1)
-    release = asyncio.Event()
-
-    async def slow_turn(*_a: Any, **_kw: Any) -> TurnResult:
-        await release.wait()
-        return TurnResult()
-
-    monkeypatch.setattr("precursor.backend.services.turn.run_container_turn", slow_turn)
+    release = _hold_turns(monkeypatch)
     _parent_id, parent = await _parent_chat()
     child = await _spawn(parent)
     with pytest.raises(SubSessionError, match="sub_sessions_max_children"):
@@ -312,17 +328,7 @@ async def test_a_turn_lost_to_a_restart_is_settled_as_failed() -> None:
     _parent_id, parent = await _parent_chat()
     _child_id, child = await _parent_chat("Child")
     async with SessionLocal() as session:
-        session.add(
-            SubSession(
-                child_public_id=child,
-                child_kind="chat",
-                parent_public_id=parent,
-                parent_kind="chat",
-                root_public_id=parent,
-                state="started",
-                updated_at=datetime.now(UTC) - timedelta(minutes=5),
-            )
-        )
+        session.add(_link(child, parent, updated_at=datetime.now(UTC) - timedelta(minutes=5)))
         await session.commit()
     assert await queue.settle_orphans() == [(child, "failed")]
 
@@ -375,6 +381,7 @@ async def test_a_child_parked_on_an_approval_tells_its_parent_then_its_outcome(
         approval = (await session.execute(select(ToolApproval))).scalars().all()[-1]
         approval.status = "approved"
         approval.decided_at = datetime.now(UTC) - timedelta(minutes=1)
+        approval.executed = True
         await session.commit()
     await SubSessionTicker().run_once()
     await _drain()
@@ -456,13 +463,7 @@ async def test_concurrent_spawns_respect_the_running_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await _limit("sub_sessions_max_running", 2)
-    release = asyncio.Event()
-
-    async def slow_turn(*_a: Any, **_kw: Any) -> TurnResult:
-        await release.wait()
-        return TurnResult()
-
-    monkeypatch.setattr("precursor.backend.services.turn.run_container_turn", slow_turn)
+    release = _hold_turns(monkeypatch)
     children = await asyncio.gather(*(_spawn(None, f"job {i}") for i in range(5)))
     states = [(await _row(c)).state for c in children]
     assert states.count("started") == 2 and states.count("queued") == 3
@@ -474,13 +475,7 @@ async def test_send_outside_a_tree_is_refused_at_the_running_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await _limit("sub_sessions_max_running", 1)
-    release = asyncio.Event()
-
-    async def slow_turn(*_a: Any, **_kw: Any) -> TurnResult:
-        await release.wait()
-        return TurnResult()
-
-    monkeypatch.setattr("precursor.backend.services.turn.run_container_turn", slow_turn)
+    release = _hold_turns(monkeypatch)
     await _spawn(None, "busy")
     _other_id, other = await _parent_chat("Somebody's chat")
     async with SessionLocal() as session:
@@ -526,8 +521,13 @@ async def test_an_agent_parent_gets_one_notice_until_its_run_rests(
     from tests.test_agents import _make_agent
 
     sent: list[str] = []
-    monkeypatch.setattr(runner, "start_turn", lambda conv, prompt, **_kw: sent.append(prompt))
-    monkeypatch.setattr(handback, "_HANDED_TO_AGENT", {})
+
+    def start_turn(conv: Any, prompt: str, **_kw: Any) -> None:
+        common.mark_dispatched(conv.public_id)  # as the real runner does for an agent
+        sent.append(prompt)
+
+    monkeypatch.setattr(runner, "start_turn", start_turn)
+    monkeypatch.setattr(common, "_AGENT_DISPATCH", {})
 
     class Ready:
         ready = True
@@ -601,17 +601,7 @@ async def test_cancelling_a_parked_child_frees_its_slot(turns: list[Turn]) -> No
     _parent_id, parent = await _parent_chat()
     child_id, child = await _parent_chat("Parked")
     async with SessionLocal() as session:
-        session.add(
-            SubSession(
-                child_public_id=child,
-                child_kind="chat",
-                parent_public_id=parent,
-                parent_kind="chat",
-                root_public_id=parent,
-                state="started",
-                outcome=queue.PARKED,
-            )
-        )
+        session.add(_link(child, parent, outcome=queue.PARKED))
         session.add(ToolApproval(chat_id=child_id, tool_call_id="c1", tool_name="x__y"))
         await session.commit()
         await svc.cancel(session, child)
@@ -637,3 +627,79 @@ def test_a_title_defaults_to_the_opening_words_of_the_brief() -> None:
     derived = svc._title(None, long)
     assert derived.endswith("…") and len(derived) <= 61
     assert derived.startswith("Please propose exactly three alternative headlines")
+
+
+async def test_an_answered_approval_not_yet_run_keeps_the_child_parked() -> None:
+    _parent_id, parent = await _parent_chat()
+    child_id, child = await _parent_chat("Parked")
+    async with SessionLocal() as session:
+        session.add(
+            _link(
+                child,
+                parent,
+                outcome=queue.PARKED,
+                updated_at=datetime.now(UTC) - timedelta(minutes=5),
+            )
+        )
+        session.add(
+            ToolApproval(
+                chat_id=child_id,
+                tool_call_id="c1",
+                tool_name="x__y",
+                status="approved",
+                decided_at=datetime.now(UTC) - timedelta(minutes=5),
+            )
+        )
+        await session.commit()
+    # Answered, but the browser never asked to resume: not finished.
+    assert await queue.settle_orphans() == []
+
+
+async def test_restarting_a_finished_child_respects_the_children_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _limit("sub_sessions_max_children", 1)
+    release = asyncio.Event()
+    calls = 0
+
+    async def turn(*_a: Any, **_kw: Any) -> TurnResult:
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            await release.wait()
+        return TurnResult()
+
+    monkeypatch.setattr("precursor.backend.services.turn.run_container_turn", turn)
+    _parent_id, parent = await _parent_chat()
+    first = await _spawn(parent, notify_parent=False)
+    await _drain()
+    await _spawn(parent, notify_parent=False)
+    async with SessionLocal() as session:
+        with pytest.raises(SubSessionError, match="sub_sessions_max_children"):
+            await svc.send(session, first, "again")
+    release.set()
+
+
+async def test_cancel_drops_reports_not_yet_delivered(
+    turns: list[Turn], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent, child = await _report_pending_on_busy_parent(monkeypatch)
+    async with SessionLocal() as session:
+        await svc.cancel(session, parent)
+    assert (await _row(child)).handback_status == "skipped"
+
+
+async def test_a_queued_child_the_user_is_talking_to_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _limit("sub_sessions_max_running", 1)
+    release = _hold_turns(monkeypatch)
+    await _spawn(None, "first")
+    second = await _spawn(None, "second")
+    async with SessionLocal() as session:
+        conv = await load(session, second)
+        assert conv is not None
+    monkeypatch.setattr(events, "_live_streams", {("chat", conv.id): 1})
+    release.set()
+    await _drain()
+    assert (await _row(second)).state == "queued"

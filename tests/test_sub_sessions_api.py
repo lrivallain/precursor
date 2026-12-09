@@ -138,9 +138,12 @@ async def test_tools_spawn_wait_and_read(exposed: None) -> None:
 
 async def test_tools_report_refusals_as_errors(exposed: None) -> None:
     assert "must not be empty" in (await tools.send_to_session(await _chat("x"), " "))["error"]
-    missing = await tools.get_session_status("nope")
+    missing = await tools.get_session_status("00000000-0000-0000-0000-000000000000")
     assert "No topic, chat or agent" in missing["error"]
     assert "parent_conversation_id" in (await tools.list_sub_sessions())["error"]
+    crafted = "../workspaces/1/file?path=secret.txt"
+    assert "not a conversation id" in (await tools.get_session_status(crafted))["error"]
+    assert "not a conversation id" in (await tools.read_session(crafted))["error"]
 
 
 async def test_tools_stay_off_until_exposed_even_for_agents(

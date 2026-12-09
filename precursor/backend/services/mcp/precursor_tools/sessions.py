@@ -8,6 +8,7 @@ child they go through the app's local-only REST routes (``routers/sessions``).
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
@@ -45,6 +46,18 @@ async def _call(method: str, path: str, local: Local, payload: dict[str, Any] | 
             return {"error": str(exc.detail)}
     data, error = await app_call(method, path, payload)
     return error if error is not None else data
+
+
+# Public ids are UUIDs. Checked before one goes into a URL path: from a stdio
+# server a crafted id ("../workspaces/...") would otherwise reach another route.
+_PUBLIC_ID = re.compile(r"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$")
+
+
+def _bad_id(*ids: str | None) -> dict[str, Any] | None:
+    for value in ids:
+        if value is not None and not _PUBLIC_ID.match(value):
+            return {"error": f"{value!r} is not a conversation id (a UUID)."}
+    return None
 
 
 async def _gate() -> dict[str, Any] | None:
@@ -113,12 +126,9 @@ async def _last_reply(conversation_id: str, cursor: int) -> str | None:
 
 
 def _still_working(sent: dict[str, Any], status: dict[str, Any]) -> bool:
-    if status is sent or status.get("status") in _WAITING:
-        return True
-    # A message to an agent only queues its run: it reads as at rest until the
-    # run records the message, which moves its cursor.
-    started = (status.get("last_message_id") or 0) > (sent.get("cursor") or 0)
-    return sent.get("kind") == "agent" and not started
+    # An agent sent a message reads as running until its run rests (the app
+    # tracks the dispatch), so a failed or cancelled start returns at once.
+    return status is sent or status.get("status") in _WAITING
 
 
 async def _wait(
@@ -190,11 +200,14 @@ async def spawn_session(
     from precursor.backend.routers import sessions as routes
     from precursor.backend.schemas.sub_session import SubSessionSpawn
 
+    parent = await _caller(parent_conversation_id)
+    if (bad := _bad_id(parent)) is not None:
+        return bad
     payload = {
         "kind": kind,
         "prompt": prompt,
         "title": title,
-        "parent_conversation_id": await _caller(parent_conversation_id),
+        "parent_conversation_id": parent,
         "model": model,
         "role": role,
         "notify_parent": notify_parent and not wait,
@@ -229,6 +242,8 @@ async def send_to_session(
     from precursor.backend.routers import sessions as routes
     from precursor.backend.schemas.sub_session import SubSessionSend
 
+    if (bad := _bad_id(conversation_id)) is not None:
+        return bad
     payload = {"content": content, "notify": notify and not wait}
     try:
         body = SubSessionSend(**payload)
@@ -251,6 +266,8 @@ async def get_session_status(conversation_id: str) -> dict[str, Any]:
     cancelled or idle), its newest message id, its parent and how many children it has."""
     if (gated := await _gate()) is not None:
         return gated
+    if (bad := _bad_id(conversation_id)) is not None:
+        return bad
     return dict(await _status(conversation_id))
 
 
@@ -264,6 +281,8 @@ async def read_session(
     """
     if (gated := await _gate()) is not None:
         return gated
+    if (bad := _bad_id(conversation_id)) is not None:
+        return bad
     return dict(await _read(conversation_id, since_message_id, max(1, min(limit, 100))))
 
 
@@ -277,6 +296,8 @@ async def list_sub_sessions(parent_conversation_id: str | None = None) -> dict[s
     parent = await _caller(parent_conversation_id)
     if parent is None:
         return {"error": "Pass parent_conversation_id (this conversation's id)."}
+    if (bad := _bad_id(parent)) is not None:
+        return bad
     found = await _call(
         "GET",
         f"/api/sessions/{parent}/children",
@@ -297,6 +318,8 @@ async def cancel_session(conversation_id: str, cascade: bool = True) -> dict[str
         return gated
     from precursor.backend.routers import sessions as routes
 
+    if (bad := _bad_id(conversation_id)) is not None:
+        return bad
     return dict(
         await _call(
             "POST",

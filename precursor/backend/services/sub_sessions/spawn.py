@@ -267,6 +267,14 @@ async def _send_locked(
                 "sub_sessions_max_running). Try again once one finishes."
             )
         return conv, None, cursor, True
+    if row.state == "done" and row.parent_public_id is not None:
+        # Restarting a finished child makes it one of its parent's working ones.
+        working = await _active_children(session, row.parent_public_id)
+        if working >= limits.max_children:
+            raise SubSessionError(
+                f"Its parent already has {limits.max_children} sub-sessions working "
+                "(setting sub_sessions_max_children). Wait for one to finish or cancel one."
+            )
     _rearm(row, notify=notify)
     if full:
         row.state, row.prompt = "queued", content
@@ -306,6 +314,19 @@ async def _descendants(session: AsyncSession, public_id: str) -> list[SubSession
 
 async def cancel(session: AsyncSession, public_id: str, *, cascade: bool = True) -> list[str]:
     """Stop the conversation (and its descendants); nobody is told, the caller asked."""
+    async with slot_lock:
+        _conv, rows, targets = await _cancel_rows(session, public_id, cascade=cascade)
+    # Outside the lock: a stopped turn's own report path takes it.
+    for target in targets:
+        await runner.stop(target)
+    for parent in {r.parent_public_id for r in rows}:
+        await publish_sub_session_changed(parent)
+    return [t.public_id for t in targets]
+
+
+async def _cancel_rows(
+    session: AsyncSession, public_id: str, *, cascade: bool
+) -> tuple[Conversation, list[SubSession], list[Conversation]]:
     conv = await require(session, public_id)
     rows = [r for r in [await lineage(session, public_id)] if r is not None]
     if cascade:
@@ -313,6 +334,9 @@ async def cancel(session: AsyncSession, public_id: str, *, cascade: bool = True)
     targets: list[Conversation] = [conv]
     for row in rows:
         row.notify_parent = False
+        if row.handback_status in ("pending", "approval"):
+            # A report not yet delivered would wake the parent after all.
+            row.handback_status = "skipped"
         child = (
             conv if row.child_public_id == public_id else await load(session, row.child_public_id)
         )
@@ -330,8 +354,4 @@ async def cancel(session: AsyncSession, public_id: str, *, cascade: bool = True)
         elif child is not None and child is not conv:
             targets.append(child)
     await session.commit()
-    for target in targets:
-        await runner.stop(target)
-    for parent in {r.parent_public_id for r in rows}:
-        await publish_sub_session_changed(parent)
-    return [t.public_id for t in targets]
+    return conv, rows, targets

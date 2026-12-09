@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -20,7 +21,6 @@ from precursor.backend.models import (
     ToolApproval,
     Topic,
 )
-from precursor.backend.models.tool_approval import APPROVAL_PENDING
 from precursor.backend.services import turn_lifecycle, wakeups
 from precursor.backend.services.events import is_streaming
 from precursor.backend.services.links import app_base_url
@@ -43,6 +43,32 @@ _AGENT_STATUS: dict[str, Status] = {
     # The app stopped mid-turn: resumable by the user, but over for the parent.
     "interrupted": "failed",
 }
+# Agents sent a message by public id, and when: ``send_message`` only queues the
+# run, which reads as at rest for a few awaits. Until the run rests again (the
+# completion seam clears it) or this long, the agent counts as running.
+_AGENT_DISPATCH: dict[str, float] = {}
+_DISPATCH_GRACE = 120.0
+
+
+def mark_dispatched(public_id: str) -> None:
+    _AGENT_DISPATCH[public_id] = time.monotonic()
+
+
+def clear_dispatch(public_id: str) -> bool:
+    """Forget a dispatch (its run rested); whether there was one."""
+    return _AGENT_DISPATCH.pop(public_id, None) is not None
+
+
+def dispatch_pending(public_id: str) -> bool:
+    sent = _AGENT_DISPATCH.get(public_id)
+    if sent is None:
+        return False
+    if time.monotonic() - sent < _DISPATCH_GRACE:
+        return True
+    del _AGENT_DISPATCH[public_id]
+    return False
+
+
 # A status the child is still working in: no hand-back yet, counts against limits.
 BUSY: frozenset[str] = frozenset({"queued", "running"})
 
@@ -117,12 +143,13 @@ async def is_working(session: AsyncSession, conv: Conversation) -> bool:
     """The conversation is in the middle of a turn (or an agent run)."""
     if isinstance(conv.row, AgentSession):
         await session.refresh(conv.row)
-        return conv.row.status in ("pending", "running")
+        return conv.row.status in ("pending", "running") or dispatch_pending(conv.public_id)
     return is_turn_running(conv.kind, conv.id)
 
 
 async def has_pending_approval(session: AsyncSession, conv: Conversation) -> bool:
-    """A chat or topic turn parked on a tool approval the user has not answered."""
+    """A chat or topic turn parked on a tool approval not yet run: unanswered, or
+    answered and waiting for the turn to resume."""
     if conv.kind == "agent":
         return False
     return await _has_pending_approval(session, conv)
@@ -140,9 +167,7 @@ async def last_decision_at(session: AsyncSession, conv: Conversation) -> datetim
 async def _has_pending_approval(session: AsyncSession, conv: Conversation) -> bool:
     column = ToolApproval.topic_id if conv.kind == "topic" else ToolApproval.chat_id
     found = await session.execute(
-        select(ToolApproval.id)
-        .where(column == conv.id, ToolApproval.status == APPROVAL_PENDING)
-        .limit(1)
+        select(ToolApproval.id).where(column == conv.id, ToolApproval.executed.is_(False)).limit(1)
     )
     return found.first() is not None
 
@@ -151,7 +176,10 @@ async def status_of(session: AsyncSession, conv: Conversation, row: SubSession |
     if row is not None and row.state == "queued":
         return "queued"
     if isinstance(conv.row, AgentSession):
-        return _AGENT_STATUS.get(conv.row.status, "idle")
+        status = _AGENT_STATUS.get(conv.row.status, "idle")
+        if status != "needs_approval" and dispatch_pending(conv.public_id):
+            return "running"
+        return status
     if await _has_pending_approval(session, conv):
         return "needs_approval"
     if is_turn_running(conv.kind, conv.id):
