@@ -177,8 +177,12 @@ def claim_data_dir(data_dir: str) -> None:
         return
     try:
         handle = _try_claim(path)
-    except OSError:
-        return  # Unwritable data dir: startup fails on its own, more clearly.
+    except OSError as exc:
+        # Starting unclaimed would let a second server onto the same data.
+        raise DataDirInUseError(
+            f"Could not lock {path} ({exc}). Make the data directory writable "
+            "(or remove whatever is in that file's place) and start again."
+        ) from exc
     if handle is None:
         raise DataDirInUseError(
             f"Another Precursor is using {path.parent} (running, or being removed). "
