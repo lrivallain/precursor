@@ -249,10 +249,63 @@ On Linux, systemd captures stderr to the journal
 *User data dir* is `~/Library/Application Support/Precursor` on macOS,
 `$XDG_DATA_HOME/precursor` (or `~/.local/share/precursor`) on Linux, and
 `%APPDATA%\Precursor` on Windows. `PRECURSOR_DATABASE_URL` and
-`PRECURSOR_DATA_DIR` override both.
+`PRECURSOR_DATA_DIR` override both. A [named instance](#several-instances)
+keeps both in its own directory.
 
 A checkout keeps its own database next to its code and `precursor --dev` picks a
 free port, so development never collides with the installed instance.
+
+## Several instances
+
+Run more than one Precursor side by side, for example one for work and one for
+personal use. Each named instance has its own port, database, data directory
+and `.env`:
+
+```bash
+precursor instance add work
+precursor instance add personal --color "#2f81f7"
+precursor instance list
+```
+
+`add` creates `<user data dir>/instances/<name>/` (in a checkout:
+`.precursor/instances/<name>/`) with a `.env` that pins a port no other
+instance uses. The install you already had is the `default` instance and keeps
+its data and port.
+
+Select an instance for any command with `--instance` (before the subcommand)
+or `PRECURSOR_INSTANCE`:
+
+```bash
+precursor --instance work service start
+precursor --instance personal service logs
+PRECURSOR_INSTANCE=work precursor service status
+```
+
+`precursor instance remove <name>` takes an instance out of the list and leaves
+its data. Add `--delete-data` to delete its directory too; this can't be undone.
+A running instance has to be stopped first.
+
+::: warning Work in progress
+For now, login items (`service install`) and the menu-bar icon only handle the
+`default` instance. Start the named instances with `service start`.
+:::
+
+### What instances still share
+
+Some things live outside the data directory, so every instance uses the same
+ones unless you separate them in that instance's `.env`
+(`<data dir>/instances/<name>/.env`):
+
+| Shared by default | To give an instance its own |
+| --- | --- |
+| [Skills](/features/skills-memory) in `~/.copilot/skills` | `PRECURSOR_SKILLS_DIR=/path/to/work-skills` |
+| The Playwright browser profile, and the sign-ins saved in it | `PRECURSOR_PLAYWRIGHT_PROFILE_DIR=/path/to/work-profile` |
+| The active GitHub CLI account | `PRECURSOR_GITHUB_CLI_USER=your_work_login` ([see below](#pinning-the-github-account)) |
+| The Azure CLI sign-in (`az login`) | Shared for now. `AZURE_CONFIG_DIR` is read by `az` itself, not by Precursor, so a line in the instance's `.env` doesn't reach it: it has to be in the environment that starts the instance (`AZURE_CONFIG_DIR=/path/to/work-azure precursor --instance work service start`, after `az login` with the same variable) |
+| The `devtunnel` sign-in for [mobile access](/features/mobile) | Shared: each instance creates its own tunnel, under the same account |
+
+Each instance's database counts as one installation for
+[anonymous usage data](/features/telemetry), which is opt-in per instance.
 
 ## Pinning the GitHub account
 

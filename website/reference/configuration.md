@@ -23,6 +23,7 @@ an installed instance reads the `.env` in its
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `PRECURSOR_INSTANCE` | `default` | The [named instance](/features/background-app#several-instances) to use, like `--instance`. Sets the data directory, database and `.env` from the instance list. |
 | `PRECURSOR_HOST` | `127.0.0.1` | Bind address. Keep it on loopback unless an authenticating proxy fronts the app. |
 | `PRECURSOR_PORT` | `8000` | The URL you open. A busy port bumps to the next free one; `precursor service install` [writes the chosen port back](/features/background-app#picking-a-port). In `--dev`, Vite serves this port and the backend uses `PORT + 1`. |
 | `PRECURSOR_LOG_LEVEL` | `info` | App and uvicorn log level. |

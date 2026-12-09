@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import errno
+import importlib
 import logging
 import os
 import shutil
@@ -43,7 +44,7 @@ from typing import TypedDict
 
 import uvicorn
 
-from precursor.backend import banner
+from precursor.backend import banner, instances
 from precursor.backend.config import get_settings
 from precursor.backend.logging_config import configure_logging, log_path
 
@@ -743,23 +744,21 @@ def _ensure_stdio() -> None:
         sys.stderr = stream
 
 
+# Dispatched before the main parser, so the flat `precursor [--dev] …` CLI is unchanged.
+_SUBCOMMANDS = {
+    "service": "precursor.backend.service_cli",
+    "tray": "precursor.backend.tray",
+    "validate": "precursor.backend.services.definitions.cli",
+    "instance": "precursor.backend.instance_cli",
+}
+
+
 def main() -> None:
+    sys.argv[1:] = instances.select_or_exit(sys.argv[1:])
     _ensure_stdio()
-    # `service` / `tray` / `validate` are dispatched before the main parser so the flat
-    # `precursor [--dev] …` interface (and every dev workflow built on it) keeps
-    # parsing exactly as before.
-    if sys.argv[1:2] == ["service"]:
-        from precursor.backend.service_cli import main as service_main
-
-        raise SystemExit(service_main(sys.argv[2:]))
-    if sys.argv[1:2] == ["tray"]:
-        from precursor.backend.tray import main as tray_main
-
-        raise SystemExit(tray_main(sys.argv[2:]))
-    if sys.argv[1:2] == ["validate"]:
-        from precursor.backend.services.definitions.cli import main as validate_main
-
-        raise SystemExit(validate_main(sys.argv[2:]))
+    module = _SUBCOMMANDS.get(sys.argv[1] if len(sys.argv) > 1 else "")
+    if module:
+        raise SystemExit(importlib.import_module(module).main(sys.argv[2:]))
 
     cfg = get_settings()
     parser = argparse.ArgumentParser(prog="precursor", description=__doc__)
