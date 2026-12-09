@@ -17,12 +17,16 @@ Stdlib + ``config`` only: this runs first thing in ``main()``.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
+
+from dotenv import dotenv_values
 
 from precursor.backend.config import get_settings, is_source_checkout, user_data_dir
 
@@ -120,6 +124,36 @@ def named() -> list[Instance]:
     return out
 
 
+@contextlib.contextmanager
+def _registry_lock() -> Iterator[None]:
+    """Serialise read-check-write of the registry across processes.
+
+    Two `instance add` at once would otherwise read the same list, pick the same
+    port and each save over the other.
+    """
+    path = root() / "instances.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        if os.name == "nt":  # pragma: no cover - Windows-only path
+            # Typed as Any: mypy on macOS/Linux has no msvcrt stubs.
+            msvcrt: Any = importlib.import_module("msvcrt")
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _save(items: Sequence[Instance]) -> None:
     path = _registry_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -162,16 +196,22 @@ def find(name: str) -> Instance | None:
 
 
 def env_file_value(path: Path, name: str) -> str | None:
-    """The value of an uncommented ``NAME=value`` line in a ``.env``, if any."""
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
+    """``name``'s value in a ``.env``, parsed as the settings parse it.
+
+    Same parser as pydantic-settings (python-dotenv: ``export``, quotes, inline
+    comments, last assignment wins) and case-insensitive like ``Settings``.
+    """
+    if not path.is_file():
         return None
-    for line in lines:
-        key, sep, value = line.strip().partition("=")
-        if sep and key.strip().upper() == name:
-            return value.strip().strip("\"'")
-    return None
+    try:
+        values = dotenv_values(path, encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    found = None
+    for key, value in values.items():
+        if key.upper() == name and value:
+            found = value.strip()
+    return found or None
 
 
 def _as_port(raw: str | None) -> int | None:
@@ -215,6 +255,23 @@ def running_url(instance: Instance) -> str | None:
     return url if pid_alive(pid) else None
 
 
+def state_of(instance: Instance) -> tuple[str, str | None]:
+    """``("running", url)``, ``("listening", url)`` or ``("stopped", None)``.
+
+    *listening*: nothing recorded in ``runtime.json`` but the instance's port
+    answers, which is what a foreground ``precursor --instance <name>`` looks
+    like (it writes no runtime state). It counts as running wherever being
+    wrong would cost data.
+    """
+    url = running_url(instance)
+    if url:
+        return "running", url
+    port = port_of(instance)
+    if port_in_use(port):
+        return "listening", f"http://127.0.0.1:{port}/"
+    return "stopped", None
+
+
 def _pick_port(taken: set[int], requested: int | None) -> int:
     if requested is not None:
         if not 1 <= requested <= _MAX_PORT:
@@ -235,6 +292,11 @@ def _pick_port(taken: set[int], requested: int | None) -> int:
 def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instance, int]:
     """Register ``name`` with its own data directory and a port no other instance uses."""
     validate_name(name)
+    with _registry_lock():
+        return _add(name, port, color)
+
+
+def _add(name: str, port: int | None, color: str) -> tuple[Instance, int]:
     existing = named()
     if any(i.name == name for i in existing):
         raise InstanceError(f"Instance {name!r} already exists.")
@@ -258,13 +320,16 @@ def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instanc
 def remove(name: str) -> Instance:
     """Drop ``name`` from the registry (its data directory is left alone)."""
     validate_name(name)
+    with _registry_lock():
+        return _remove(name)
+
+
+def _remove(name: str) -> Instance:
     existing = named()
     instance = next((i for i in existing if i.name == name), None)
     if instance is None:
         raise InstanceError(f"Unknown instance {name!r}.")
-    # A foreground `precursor --instance <name>` writes no runtime.json, so the
-    # port answering counts as running too.
-    if running_url(instance) or port_in_use(port_of(instance)):
+    if state_of(instance)[0] != "stopped":
         raise InstanceError(
             f"Instance {name!r} is running: stop it first "
             f"(`precursor --instance {name} service stop`)."
@@ -295,7 +360,13 @@ def select(argv: Sequence[str]) -> list[str]:
     :func:`get_settings`; the cache is cleared in case something already did.
     """
     flag, rest = _take_flag(list(argv))
-    name = flag or os.environ.get(INSTANCE_ENV_VAR, "").strip() or DEFAULT
+    inherited = os.environ.get(INSTANCE_ENV_VAR, "").strip() or DEFAULT
+    name = flag or inherited
+    if name != inherited:
+        # A running instance exports the port it bound (`_run_prod`), and its
+        # command runner's shells inherit it. Kept, it would beat the target's
+        # own `.env`; a child of the same instance keeps it. Use --port instead.
+        os.environ.pop(_PORT_ENV_VAR, None)
     if name == DEFAULT:
         # Inherited from a named instance (a command run from inside one): what it
         # exported points at that instance, not at `default`.
