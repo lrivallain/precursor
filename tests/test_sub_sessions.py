@@ -611,10 +611,11 @@ async def test_cancelling_a_parked_child_frees_its_slot(turns: list[Turn]) -> No
 
 async def test_a_parent_parked_on_an_approval_waits_for_its_notices(turns: list[Turn]) -> None:
     parent_id, parent = await _parent_chat()
-    child = await _spawn(parent)
+    # Parked before the spawn: the child's turn may finish before the next await.
     async with SessionLocal() as session:
         session.add(ToolApproval(chat_id=parent_id, tool_call_id="p1", tool_name="x__y"))
         await session.commit()
+    child = await _spawn(parent)
     await _drain()
     assert (await _row(child)).handback_status == "pending"
     assert [t[3] for t in turns] == [None]
