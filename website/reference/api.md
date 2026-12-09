@@ -85,7 +85,9 @@ app (command palette → **Documentation**, About dialog).
 | `telemetry` | `/api/telemetry` | [anonymous usage data](/features/telemetry): `GET` returns whether it can be sent, the user's answer and a preview of the heartbeat; the choice is saved with `PUT /api/settings` (`telemetry_enabled`, `telemetry_errors_enabled`) |
 | `drawio` | `/api/drawio` | [draw.io editor](/features/workspaces#editing-diagrams): `GET /status`, `POST /install`; the editor itself is served at `/drawio/*` |
 
-**Health and version**: `GET /api/health` (liveness + version), `GET /api/version`,
+**Health and version**: `GET /api/health` (liveness + version), `GET /api/version`
+(version, plus `instance_name`, `instance_color` and `instance_count`: which
+[instance](/features/background-app#several-instances) serves the request),
 `GET /api/version/check` (newer build on the active channel and install kind;
 cached, `?force=true` re-asks GitHub; read-only, applying is
 [`precursor service update`](/features/background-app#updating-in-place)).

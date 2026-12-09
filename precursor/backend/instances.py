@@ -49,6 +49,7 @@ EXPORTED_VARS = (
 _MAX_PORT = 65535
 _REGISTRY_FILENAME = "instances.json"
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 # Taken by the login item of the one tray (autostart.TRAY): an instance of that
 # name would share its launchd label, systemd unit and Run value.
 _RESERVED = frozenset({"tray"})
@@ -169,6 +170,11 @@ def validate_name(name: str) -> str:
             f"Invalid instance name {name!r}: use 1-32 lowercase letters, digits or dashes."
         )
     return name
+
+
+def valid_color(color: str) -> str:
+    """``color`` when it is a ``#rgb`` / ``#rrggbb`` hex colour, else empty."""
+    return color if _COLOR_RE.match(color) else ""
 
 
 def named() -> list[Instance]:
@@ -433,6 +439,8 @@ def _pick_port(taken: set[int], requested: int | None) -> int:
 def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instance, int]:
     """Register ``name`` with its own data directory and a port no other instance uses."""
     validate_name(name)
+    if color and not valid_color(color):
+        raise InstanceError(f"Invalid colour {color!r}: use a hex colour such as #2f81f7.")
     with _registry_lock():
         return _add(name, port, color)
 

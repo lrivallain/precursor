@@ -23,6 +23,7 @@ import { useSettings } from "../../lib/settingsStore";
 import { skillsStore } from "../../lib/skillsStore";
 import { getTabsStore } from "../../lib/tabsStore";
 import { useGlobalShortcuts } from "../../lib/useGlobalShortcuts";
+import { useInstanceFavicon } from "../../lib/useInstanceIdentity";
 import { useReadSync } from "../../lib/useReadSync";
 import { RouteSourceProvider } from "../../lib/useRoute";
 import { useWorkspaceEvents } from "../../lib/useWorkspaceEvents";
@@ -90,6 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // the sidebar, home launcher, palette and router at once.
   const pluginDescriptors = usePluginDescriptors();
   const enabledSections = useMemo(() => resolveSections(pluginDescriptors), [pluginDescriptors]);
+  useInstanceFavicon();
   useEffect(() => {
     void skillsStore.load();
     void rolesStore.load();

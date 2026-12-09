@@ -13,6 +13,7 @@ import { api } from "../lib/api";
 import { githubIdentityChanges } from "../lib/githubAccounts";
 import type { CopilotQuota, Me } from "../lib/types";
 import { openMobileAccess, useRemoteContext } from "../lib/mobileAccess";
+import { useInstanceIdentity } from "../lib/useInstanceIdentity";
 import { AboutModal } from "./AboutModal";
 import { ShellContext } from "./shell/shellContext";
 import { MobileAccessHost } from "./MobileAccessModal";
@@ -135,7 +136,16 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
         : ghState === "warn"
           ? "GitHub token configured but identity unavailable"
           : "GitHub not connected";
-  const tooltip = `${label} — ${ghTitle}`;
+  // Which instance this window is (#569), when several are registered.
+  const instance = useInstanceIdentity();
+  const tooltip = `${label} — ${ghTitle}` + (instance ? `\nInstance: ${instance.name}` : "");
+  const instanceMark = instance && (
+    <span
+      aria-hidden="true"
+      className="absolute -top-0.5 -left-0.5 block w-2.5 h-2.5 rounded-full ring-2 ring-bg"
+      style={{ background: instance.color }}
+    />
+  );
   const ariaLabel = `Open user menu — ${tooltip.replace(/\n/g, ". ")}`;
   const avatar = (
     <Avatar
@@ -192,6 +202,7 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
         >
           {avatar}
           {statusMark}
+          {instanceMark}
         </button>
         <button
           type="button"
@@ -234,6 +245,7 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
         <span className="relative inline-block shrink-0">
           {avatar}
           {statusMark}
+          {instanceMark}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm truncate">{label}</span>
