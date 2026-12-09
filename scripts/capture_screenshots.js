@@ -525,6 +525,33 @@ const scenes = {
     },
   },
 
+  // A parent chat after two of its sub-sessions reported back, with the strip of
+  // its children above the composer. Clipped to the main pane so the sidebar
+  // persona stays out.
+  "sub-sessions": {
+    viewport: { width: 1440, height: 900 },
+    async go(page) {
+      // "Running" is live state (an in-memory turn), which a seeded row can't
+      // hold: the seed keeps every row at rest, and one child is shown running here.
+      await page.route("**/api/sessions/*/children", async (route) => {
+        const response = await route.fetch();
+        const children = await response.json();
+        await route.fulfill({
+          response,
+          json: children.map((c) =>
+            c.title === "CircleCI migration effort" ? { ...c, status: "running" } : c,
+          ),
+        });
+      });
+      await page.goto(`${BASE}/chats/compare-ci-providers`, { waitUntil: "networkidle" });
+      const strip = page.getByLabel("Sub-sessions", { exact: true });
+      await strip.getByRole("link").nth(2).waitFor();
+      await page.mouse.move(0, 0);
+      await sleep(300);
+      return clipOf(page, "main");
+    },
+  },
+
   // A reply's collapsed "Thinking" area, opened — just the exchange, so the
   // sidebar and its persona footer stay out of the shot.
   thinking: {

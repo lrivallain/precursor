@@ -313,6 +313,8 @@ above its composer, one chip per child with its status; ⌘/Ctrl-click opens it
 in a background tab. A child shows **Spawned by** with a link to its parent. Reports
 appear in the parent as **Sub-session report** messages.
 
+<Screenshot src="/screenshots/sub-sessions.png" alt="A chat with a Sub-sessions strip above its composer: two finished child chats and one running" caption="A parent chat after its sub-sessions reported back: one chip per child with its status, ⌘/Ctrl-click to open it in a background tab." />
+
 ::: warning A new write surface, off by default
 A model with these tools starts conversations, and those may run tools of
 their own under your [approval policy](/features/approvals). The section is
