@@ -497,3 +497,10 @@ def test_re_adding_appends_the_port_on_its_own_line(_isolated: Path) -> None:
     _, port = instances.add("work")
     assert instances.env_file_value(work.env_file, "PRECURSOR_LOG_LEVEL") == "debug"
     assert instances.env_file_port(work.env_file) == port
+
+
+def test_startup_fails_when_the_claim_cannot_be_taken(tmp_path: Path) -> None:
+    # Something that isn't a file where the lock should be.
+    (tmp_path / "in-use.lock").mkdir()
+    with pytest.raises(instances.DataDirInUseError, match="Could not lock"):
+        instances.claim_data_dir(str(tmp_path))
