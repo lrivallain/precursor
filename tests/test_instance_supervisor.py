@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import plistlib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -474,8 +476,14 @@ def test_a_second_update_is_refused_while_one_runs() -> None:
     ):
         supervisor_fleet.while_stopped(lambda: "done")
     assert supervisor_fleet.while_stopped(lambda: "done")[0] == "done"
-    # The Windows update keeps it until its helper takes over.
-    release = supervisor_fleet.hold_update_until_exit()
+
+    # The Windows update keeps it until its helper takes over, past the return
+    # of the function that took it.
+    def _apply_out_of_process() -> Callable[[], None]:
+        return supervisor_fleet.hold_update_until_exit()
+
+    release = _apply_out_of_process()
+    gc.collect()
     with pytest.raises(supervisor.SupervisorError, match="already running"):
         supervisor_fleet.while_stopped(lambda: "done")
     release()
@@ -691,6 +699,9 @@ def test_one_invalid_env_file_fails_alone_in_all(
     out = capsys.readouterr().out
     assert "default: stopped" in out
     assert "work: invalid" in out
+    # Not running (nothing holds its data dir): updates and restarts go on.
+    assert supervisor_fleet.running() == []
+    assert supervisor_fleet.while_stopped(lambda: "applied") == ("applied", [])
     monkeypatch.setattr(supervisor, "start", lambda **_k: supervisor.Status(True, None))
     outcomes = supervisor_fleet.start()
     assert [(o.instance.name, bool(o.error)) for o in outcomes] == [

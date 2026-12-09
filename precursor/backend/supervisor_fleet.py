@@ -11,6 +11,7 @@ import contextlib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 from precursor.backend import autostart, file_lock, instances, supervisor
 from precursor.backend.config import Settings
@@ -52,8 +53,19 @@ def each(
     return outcomes
 
 
+def _status(instance: Instance) -> supervisor.Status:
+    """Its status, or "not running" when its `.env` can't be read and nothing
+    holds its data directory: it can't have started with those settings."""
+    try:
+        return supervisor.status(instance.settings())
+    except instances.InstanceError as exc:
+        if instances.data_dir_in_use(instance.data_dir):
+            raise supervisor.SupervisorError(f"{exc}; it is running: stop it first.") from exc
+        return supervisor.Status(False, None)
+
+
 def running() -> list[Instance]:
-    return [i for i in instances.all_instances() if supervisor.status(i.settings()).running]
+    return [i for i in instances.all_instances() if _status(i).running]
 
 
 def start(items: Iterable[Instance] | None = None) -> list[Outcome]:
@@ -81,7 +93,7 @@ def refuse_unmanaged() -> None:
     unmanaged = [
         i.name
         for i in instances.all_instances()
-        if instances.data_dir_in_use(i.data_dir) and not supervisor.status(i.settings()).running
+        if instances.data_dir_in_use(i.data_dir) and not _status(i).running
     ]
     if unmanaged:
         names = ", ".join(unmanaged)
@@ -128,6 +140,7 @@ def update_lock_path() -> Path:
 
 
 _ANOTHER_UPDATE = "Another update is already running."
+_held_until_exit: list[IO[bytes]] = []
 
 
 @contextlib.contextmanager
@@ -157,7 +170,14 @@ def hold_update_until_exit() -> Callable[[], None]:
     if not file_lock.lock(handle, blocking=False):
         handle.close()
         raise supervisor.SupervisorError(_ANOTHER_UPDATE)
-    return handle.close
+    # Referenced from the module: a collected handle would close, and unlock.
+    _held_until_exit.append(handle)
+
+    def release() -> None:
+        _held_until_exit.remove(handle)
+        handle.close()
+
+    return release
 
 
 def stop_running() -> list[tuple[Instance, supervisor.RuntimeState]]:
@@ -168,7 +188,7 @@ def stop_running() -> list[tuple[Instance, supervisor.RuntimeState]]:
     """
     states = []
     for instance in instances.all_instances():
-        current = supervisor.status(instance.settings())
+        current = _status(instance)
         if current.running and current.state is not None:
             states.append((instance, current.state))
     outcomes = stop([i for i, _ in states])

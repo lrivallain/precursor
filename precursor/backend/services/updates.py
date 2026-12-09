@@ -562,7 +562,7 @@ def _apply_out_of_process(
     properly; the tray (unless it is the caller) is stopped too, and both are
     started again by the helper once the new build is in place.
     """
-    from precursor.backend import supervisor, supervisor_fleet, tray
+    from precursor.backend import autostart, instances, supervisor, supervisor_fleet, tray
     from precursor.backend.autostart import TRAY, windows_command
 
     settings = get_settings()
@@ -578,13 +578,16 @@ def _apply_out_of_process(
     # Held until this process exits, when the helper takes it over: no second
     # update until the install and the restarts are done.
     release = supervisor_fleet.hold_update_until_exit()
+    stopped: list[tuple[instances.Instance, supervisor.RuntimeState]] = []
+    tray_stopped = False
     try:
         # Every instance runs from the environment the update replaces.
         supervisor_fleet.refuse_unmanaged()
         stopped = supervisor_fleet.stop_running()
         was_running = bool(stopped)
         caller_is_tray = tray.is_current_process()
-        tray_was_running = caller_is_tray or tray.stop_running()
+        tray_stopped = not caller_is_tray and tray.stop_running()
+        tray_was_running = caller_is_tray or tray_stopped
 
         helper = logs / "windows-updater.py"
         helper.write_text(
@@ -642,8 +645,15 @@ def _apply_out_of_process(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    except BaseException:
+    except BaseException as exc:
         release()
+        # No helper to start them again: do it here, as `while_stopped` does.
+        recovery = supervisor_fleet.failures(supervisor_fleet.start_as_before(stopped))
+        if tray_stopped:
+            with contextlib.suppress(OSError):
+                autostart.launch(TRAY)
+        if recovery and isinstance(exc, Exception):
+            raise UpdateError(f"{exc}; and could not start again {recovery}") from exc
         raise
     invalidate()
     restarting = " and restarts it" if was_running else ""
