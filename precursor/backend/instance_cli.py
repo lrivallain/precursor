@@ -52,7 +52,11 @@ def _cmd_remove(args: argparse.Namespace) -> int:
     data_dir = Path(instance.data_dir)
     # Only ever delete a directory `add` created, never one somebody pointed at.
     if args.delete_data and data_dir.parent == instances.root() / "instances":
-        shutil.rmtree(data_dir, ignore_errors=True)
+        try:
+            shutil.rmtree(data_dir)
+        except OSError as exc:
+            print(f"error: could not delete all of {data_dir}: {exc}", file=sys.stderr)
+            return 1
         print(f"Deleted {data_dir}")
     else:
         print(f"Its data is still in {data_dir}")

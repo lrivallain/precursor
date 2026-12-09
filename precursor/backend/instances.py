@@ -30,6 +30,17 @@ DEFAULT = "default"
 INSTANCE_ENV_VAR = "PRECURSOR_INSTANCE"
 ENV_FILE_ENV_VAR = "PRECURSOR_ENV_FILE"
 _PORT_ENV_VAR = "PRECURSOR_PORT"
+_DATA_DIR_ENV_VAR = "PRECURSOR_DATA_DIR"
+_DATABASE_ENV_VAR = "PRECURSOR_DATABASE_URL"
+# What `select` exports for a named instance, and clears again for `default`.
+_EXPORTED = (
+    INSTANCE_ENV_VAR,
+    _DATA_DIR_ENV_VAR,
+    _DATABASE_ENV_VAR,
+    ENV_FILE_ENV_VAR,
+    "PRECURSOR_INSTANCE_COLOR",
+)
+_MAX_PORT = 65535
 _REGISTRY_FILENAME = "instances.json"
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 # How far `add` scans for a free port above the highest one already taken.
@@ -119,8 +130,25 @@ def _save(items: Sequence[Instance]) -> None:
     os.replace(tmp, path)
 
 
+def _default_setting(key: str) -> str | None:
+    """A setting of the ``default`` instance, as its own process would see it.
+
+    The environment counts only when this process *is* the default instance:
+    in a named one, those variables are the named instance's (see :func:`select`).
+    """
+    if not os.environ.get(INSTANCE_ENV_VAR, "").strip():
+        value = os.environ.get(key, "").strip()
+        if value:
+            return value
+    return env_file_value(_default_env_file(), key)
+
+
 def default_instance() -> Instance:
-    return Instance(name=DEFAULT, data_dir=str(root()))
+    configured = _default_setting(_DATA_DIR_ENV_VAR)
+    if not configured:
+        return Instance(name=DEFAULT, data_dir=str(root()))
+    # Relative paths resolve where the supervisor runs `default` (see _default_env_file).
+    return Instance(name=DEFAULT, data_dir=str((_default_env_file().parent / configured).resolve()))
 
 
 def all_instances() -> list[Instance]:
@@ -133,29 +161,46 @@ def find(name: str) -> Instance | None:
     return next((i for i in named() if i.name == name), None)
 
 
-def env_file_port(path: Path) -> int | None:
-    """The port assigned by an uncommented ``PRECURSOR_PORT`` line, if any."""
+def env_file_value(path: Path, name: str) -> str | None:
+    """The value of an uncommented ``NAME=value`` line in a ``.env``, if any."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
     for line in lines:
         key, sep, value = line.strip().partition("=")
-        if sep and key.strip().upper() == _PORT_ENV_VAR:
-            try:
-                return int(value.strip().strip("\"'"))
-            except ValueError:
-                return None
+        if sep and key.strip().upper() == name:
+            return value.strip().strip("\"'")
     return None
 
 
+def _as_port(raw: str | None) -> int | None:
+    try:
+        return int(raw) if raw is not None else None
+    except ValueError:
+        return None
+
+
+def env_file_port(path: Path) -> int | None:
+    """The port assigned by an uncommented ``PRECURSOR_PORT`` line, if any."""
+    return _as_port(env_file_value(path, _PORT_ENV_VAR))
+
+
 def port_of(instance: Instance) -> int:
-    env_file = _default_env_file() if instance.name == DEFAULT else instance.env_file
-    port = env_file_port(env_file)
+    if instance.name == DEFAULT:
+        port = _as_port(_default_setting(_PORT_ENV_VAR))
+    else:
+        port = env_file_port(instance.env_file)
     if port is not None:
         return port
     default: int = type(get_settings()).model_fields["port"].default
     return default
+
+
+def port_in_use(port: int) -> bool:
+    from precursor.backend.__main__ import _port_free
+
+    return not _port_free("127.0.0.1", port)
 
 
 def running_url(instance: Instance) -> str | None:
@@ -171,19 +216,20 @@ def running_url(instance: Instance) -> str | None:
 
 
 def _pick_port(taken: set[int], requested: int | None) -> int:
-    from precursor.backend.__main__ import _port_free
-
     if requested is not None:
+        if not 1 <= requested <= _MAX_PORT:
+            raise InstanceError(f"Port {requested} is out of range (1-{_MAX_PORT}).")
         if requested in taken:
             raise InstanceError(f"Port {requested} is already used by another instance.")
-        if not _port_free("127.0.0.1", requested):
+        if port_in_use(requested):
             raise InstanceError(f"Port {requested} is in use on this machine.")
         return requested
     start = max(taken) + 1
-    for port in range(start, start + _PORT_SCAN):
-        if port not in taken and _port_free("127.0.0.1", port):
+    stop = min(start + _PORT_SCAN, _MAX_PORT + 1)
+    for port in range(start, stop):
+        if port not in taken and not port_in_use(port):
             return port
-    raise InstanceError(f"No free port in {start}-{start + _PORT_SCAN - 1}; pass --port.")
+    raise InstanceError(f"No free port from {start} on; pass --port.")
 
 
 def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instance, int]:
@@ -192,10 +238,16 @@ def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instanc
     existing = named()
     if any(i.name == name for i in existing):
         raise InstanceError(f"Instance {name!r} already exists.")
-    chosen = _pick_port({port_of(i) for i in all_instances()}, port)
     instance = Instance(name=name, data_dir=str(root() / "instances" / name), color=color)
+    # A directory kept by an earlier `remove` brings its port back: check it too.
+    kept = env_file_port(instance.env_file)
+    if kept is not None and port is not None and port != kept:
+        raise InstanceError(
+            f"{instance.env_file} already pins port {kept}; edit it or drop --port."
+        )
+    chosen = _pick_port({port_of(i) for i in all_instances()}, kept if kept is not None else port)
     Path(instance.data_dir).mkdir(parents=True, exist_ok=True)
-    if env_file_port(instance.env_file) is None:
+    if kept is None:
         with instance.env_file.open("a", encoding="utf-8") as handle:
             handle.write(f"# Instance {name!r}, added by `precursor instance add`.\n")
             handle.write(f"{_PORT_ENV_VAR}={chosen}\n")
@@ -210,7 +262,9 @@ def remove(name: str) -> Instance:
     instance = next((i for i in existing if i.name == name), None)
     if instance is None:
         raise InstanceError(f"Unknown instance {name!r}.")
-    if running_url(instance):
+    # A foreground `precursor --instance <name>` writes no runtime.json, so the
+    # port answering counts as running too.
+    if running_url(instance) or port_in_use(port_of(instance)):
         raise InstanceError(
             f"Instance {name!r} is running: stop it first "
             f"(`precursor --instance {name} service stop`)."
@@ -243,7 +297,13 @@ def select(argv: Sequence[str]) -> list[str]:
     flag, rest = _take_flag(list(argv))
     name = flag or os.environ.get(INSTANCE_ENV_VAR, "").strip() or DEFAULT
     if name == DEFAULT:
+        # Inherited from a named instance (a command run from inside one): what it
+        # exported points at that instance, not at `default`.
+        if os.environ.get(INSTANCE_ENV_VAR, "").strip() not in ("", DEFAULT):
+            for key in _EXPORTED:
+                os.environ.pop(key, None)
         os.environ.pop(INSTANCE_ENV_VAR, None)
+        get_settings.cache_clear()
         return rest
     instance = find(name)
     if instance is None:
@@ -252,12 +312,17 @@ def select(argv: Sequence[str]) -> list[str]:
     os.environ.update(
         {
             INSTANCE_ENV_VAR: instance.name,
-            "PRECURSOR_DATA_DIR": instance.data_dir,
-            "PRECURSOR_DATABASE_URL": instance.database_url,
+            _DATA_DIR_ENV_VAR: instance.data_dir,
             ENV_FILE_ENV_VAR: str(instance.env_file),
             "PRECURSOR_INSTANCE_COLOR": instance.color,
         }
     )
+    # Only a default: a database set in the instance's own `.env` (PostgreSQL...)
+    # wins, and the variable must not stay exported over it.
+    if env_file_value(instance.env_file, _DATABASE_ENV_VAR):
+        os.environ.pop(_DATABASE_ENV_VAR, None)
+    else:
+        os.environ[_DATABASE_ENV_VAR] = instance.database_url
     get_settings.cache_clear()
     return rest
 
