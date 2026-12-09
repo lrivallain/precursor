@@ -340,7 +340,14 @@ def test_restart_hands_off_to_a_detached_child(monkeypatch) -> None:
     with TestClient(app) as client:
         assert client.post("/api/agents/runtime/restart").status_code == 202
 
-    assert seen["cmd"][1:] == ["-m", "precursor.backend", "service", "restart"]
+    assert seen["cmd"][1:] == [
+        "-m",
+        "precursor.backend",
+        "--instance",
+        "default",
+        "service",
+        "restart",
+    ]
     kwargs = seen["kwargs"]
     assert kwargs.get("start_new_session") or kwargs.get("creationflags")
 

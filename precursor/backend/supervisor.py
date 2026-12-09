@@ -332,6 +332,9 @@ def child_env(cfg: Settings | None = None) -> dict[str, str]:
     """
     s = _cfg(cfg)
     env = dict(os.environ)
+    if s.instance != (os.environ.get(INSTANCE_ENV_VAR, "").strip() or DEFAULT):
+        # The caller's own port (an override, or the one it bound): not ours.
+        env.pop("PRECURSOR_PORT", None)
     if cfg is not None or s.instance != DEFAULT:
         env = {k: v for k, v in env.items() if k not in EXPORTED_VARS}
         env.update({"PRECURSOR_DATA_DIR": s.data_dir, "PRECURSOR_DATABASE_URL": s.database_url})
@@ -349,8 +352,9 @@ def child_env(cfg: Settings | None = None) -> dict[str, str]:
 
 
 def _instance_args(cfg: Settings | None) -> list[str]:
-    name = _cfg(cfg).instance
-    return [] if name == DEFAULT else ["--instance", name]
+    # Explicit even for `default`: the child would otherwise inherit whichever
+    # instance the caller runs as.
+    return ["--instance", _cfg(cfg).instance]
 
 
 def start(

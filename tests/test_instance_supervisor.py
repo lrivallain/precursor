@@ -576,3 +576,23 @@ def test_a_relocated_default_keeps_its_port(
     assert instances.port_of(instances.default_instance()) == 8555
     _, port = instances.add("work")
     assert port == 8556  # never the default's own port
+
+
+def test_a_child_for_another_instance_drops_the_callers_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    work = _work()
+    instances.select(["--instance", "work"])
+    monkeypatch.setenv("PRECURSOR_PORT", "9100")
+    assert "PRECURSOR_PORT" not in supervisor.child_env(instances.default_instance().settings())
+    assert supervisor.child_env(work.settings())["PRECURSOR_PORT"] == "9100"
+
+
+def test_a_detached_restart_names_its_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    spawned: list[list[str]] = []
+    monkeypatch.setattr(supervisor, "restartable", lambda *_a: (True, "ready"))
+    monkeypatch.setattr(
+        supervisor.winproc, "spawn_detached", lambda argv, **_k: spawned.append(argv)
+    )
+    supervisor.request_detached_restart(instances.default_instance().settings())
+    assert spawned[0][-4:] == ["--instance", "default", "service", "restart"]
