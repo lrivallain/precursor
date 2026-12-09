@@ -212,7 +212,9 @@ def test_a_second_instance_leaves_the_log_to_the_first(monkeypatch: pytest.Monke
     assert entry._owned_log_file() == log_path()
 
     # And a supervised child starts before its parent records anything.
-    monkeypatch.setattr(supervisor, "status", lambda: supervisor.Status(running=False, state=None))
+    monkeypatch.setattr(
+        supervisor, "status", lambda *_a, **_k: supervisor.Status(running=False, state=None)
+    )
     assert entry._owned_log_file() == log_path()
 
 
@@ -234,7 +236,7 @@ def test_the_login_item_preflight_does_not_open_the_log(monkeypatch: pytest.Monk
     monkeypatch.setattr(
         supervisor,
         "status",
-        lambda: supervisor.Status(
+        lambda *_a, **_k: supervisor.Status(
             running=True,
             state=supervisor.RuntimeState(
                 pid=1,

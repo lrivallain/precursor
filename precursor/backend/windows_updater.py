@@ -95,6 +95,42 @@ def _wait_for_exit(pids: list[int], log: _Log, *, timeout: float = _WAIT_SECONDS
             time.sleep(0.25)
 
 
+def _try_lock(handle: Any) -> bool:
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _take_lock(path: str | None, log: _Log) -> Any:
+    """Take the update lock over from the caller, as it exits; held until we do.
+
+    The same byte ``file_lock`` locks (this script runs ``-I``, stdlib only), so
+    no second update starts during the install and the restarts.
+    """
+    if not path:
+        return None
+    handle = Path(path).open("a+b")  # noqa: SIM115 - held for the run
+    # Never installs without it: another installer may be replacing the same
+    # environment. The OS drops a dead holder's lock, so only a live one waits.
+    deadline: float | None = time.monotonic() + _WAIT_SECONDS
+    while not _try_lock(handle):
+        if deadline is not None and time.monotonic() >= deadline:
+            log("Another update holds the update lock; waiting for it to finish.")
+            deadline = None
+        time.sleep(0.05)
+    return handle
+
+
 def _tail(output: str, lines: int = 12) -> str:
     kept = [line for line in output.strip().splitlines() if line.strip()]
     return "\n".join(kept[-lines:])
@@ -139,15 +175,17 @@ def _install(commands: list[list[str]], log: _Log) -> tuple[bool, int, str]:
 
 def _restart(job: dict[str, Any], log: _Log) -> None:
     cwd = job.get("cwd") or None
-    app = job.get("app_command")
-    if app:
+    # One per instance that was running; `app_command` is the older, single form.
+    apps = job.get("app_commands") or ([job["app_command"]] if job.get("app_command") else [])
+    cwds = job.get("app_cwds") or []
+    for n, app in enumerate(apps):
         log(f"Starting Precursor: {subprocess.list2cmdline(app)}")
         try:
             # Waited on: `service start` returns once the instance answers, so
             # the log says whether it actually came back.
             result = subprocess.run(
                 app,
-                cwd=cwd,
+                cwd=cwds[n] if n < len(cwds) else cwd,
                 capture_output=True,
                 encoding="utf-8",
                 errors="replace",
@@ -165,7 +203,7 @@ def _restart(job: dict[str, Any], log: _Log) -> None:
             flags = _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
             subprocess.Popen(
                 tray,
-                cwd=cwd,
+                cwd=job.get("tray_cwd") or cwd,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -178,6 +216,16 @@ def _restart(job: dict[str, Any], log: _Log) -> None:
 def run(job: dict[str, Any], stream: TextIO) -> dict[str, Any]:
     log = _Log(stream)
     log(f"Updating Precursor {job.get('from_version') or '?'} → {job.get('to_version') or '?'}")
+    # Closed when the run ends (the OS drops the lock), after the restarts.
+    lock = _take_lock(job.get("lock"), log)
+    try:
+        return _run_locked(job, log)
+    finally:
+        if lock is not None:
+            lock.close()
+
+
+def _run_locked(job: dict[str, Any], log: _Log) -> dict[str, Any]:
     _wait_for_exit([int(pid) for pid in job.get("wait_pids", [])], log)
     ok, index, output = _install([list(argv) for argv in job["commands"]], log)
     summaries = list(job.get("summaries") or [])

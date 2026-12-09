@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from precursor.backend import __main__ as entry
-from precursor.backend import config, instance_cli, instances, service_cli, supervisor
+from precursor.backend import config, instance_cli, instances, supervisor
+from tests.support import isolate_instances
 
 _EXPORTED = (
     "PRECURSOR_INSTANCE",
@@ -23,17 +24,7 @@ _EXPORTED = (
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    root = tmp_path / "root"
-    root.mkdir()
-    monkeypatch.setattr(instances, "root", lambda: root)
-    monkeypatch.setattr(entry, "_port_free", lambda _host, _port: True)
-    # `select` writes these into os.environ. Set then delete, so monkeypatch
-    # records each one (it ignores deleting an absent key) and restores it.
-    for key in _EXPORTED:
-        monkeypatch.setenv(key, "")
-        monkeypatch.delenv(key)
-    config.get_settings.cache_clear()
-    yield root
+    yield isolate_instances(monkeypatch, tmp_path)
     config.get_settings.cache_clear()
 
 
@@ -183,14 +174,6 @@ def test_cli_add_and_list(capsys: pytest.CaptureFixture) -> None:
     assert instance_cli.main(["add", "work"]) == 1
 
 
-def test_login_items_stay_default_only(capsys: pytest.CaptureFixture) -> None:
-    instances.add("work")
-    instances.select(["--instance", "work"])
-    assert service_cli.main(["install"]) == 1
-    assert service_cli.main(["uninstall"]) == 1
-    assert "not supported for a named instance" in capsys.readouterr().err
-
-
 def test_main_dispatches_the_instance_subcommand(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
@@ -203,21 +186,6 @@ def test_main_dispatches_the_instance_subcommand(
     monkeypatch.setattr("sys.argv", ["precursor", "--instance", "nope", "service", "status"])
     with pytest.raises(SystemExit, match="Unknown instance 'nope'"):
         entry.main()
-
-
-def test_a_named_instance_never_drives_the_default_login_item(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from types import SimpleNamespace
-
-    from precursor.backend import autostart
-
-    monkeypatch.setattr(autostart, "info", lambda _unit: SimpleNamespace(controllable=True))
-    assert supervisor.managed_unit() is autostart.APP
-
-    instances.add("work")
-    instances.select(["--instance", "work"])
-    assert supervisor.managed_unit() is None
 
 
 def test_remove_refuses_an_instance_whose_port_answers(monkeypatch: pytest.MonkeyPatch) -> None:

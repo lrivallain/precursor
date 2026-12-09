@@ -77,3 +77,24 @@ def local_workspace(client: TestClient, **files: str) -> tuple[dict[str, Any], P
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(body, encoding="utf-8")
     return ws, root
+
+
+def isolate_instances(monkeypatch: Any, tmp_path: Path) -> Path:
+    """A throwaway instance registry, and none of `select`'s exports (#569).
+
+    Returns the registry root. Every port reads as free.
+    """
+    from precursor.backend import __main__ as entry
+    from precursor.backend import config, instances
+
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setattr(instances, "root", lambda: root)
+    monkeypatch.setattr(entry, "_port_free", lambda _host, _port: True)
+    # `select` writes these into os.environ. Set then delete, so monkeypatch
+    # records each one (it ignores deleting an absent key) and restores it.
+    for key in (*instances.EXPORTED_VARS, "PRECURSOR_PORT"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
+    config.get_settings.cache_clear()
+    return root

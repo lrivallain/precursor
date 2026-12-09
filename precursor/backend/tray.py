@@ -37,7 +37,7 @@ from typing import Any, Literal
 # instance against. Aliased so the staleness check reads as a deliberate
 # snapshot rather than a live lookup.
 from precursor import __version__ as _OWN_VERSION
-from precursor.backend import desktop, supervisor, winproc
+from precursor.backend import desktop, supervisor, supervisor_fleet, winproc
 from precursor.backend.config import get_settings
 from precursor.backend.logging_config import TRAY_LOG_FILENAME, configure_logging, log_path
 from precursor.backend.services import update_prefs, updates
@@ -97,8 +97,16 @@ _GUI_MODULES = ("pystray", "PIL")
 _STATE_FILENAME = "tray.json"
 
 
+def _tray_dir() -> Path:
+    """The default instance's data directory: one tray serves every instance,
+    so an update run as a named instance must still find it."""
+    from precursor.backend import instances
+
+    return Path(instances.default_instance().data_dir).resolve()
+
+
 def _state_path() -> Path:
-    return Path(get_settings().data_dir) / _STATE_FILENAME
+    return _tray_dir() / _STATE_FILENAME
 
 
 def _recorded_pid() -> int | None:
@@ -181,7 +189,7 @@ def _claim_single_instance() -> bool:
 
 
 def _instance_name() -> str:
-    scope = hashlib.sha256(str(Path(get_settings().data_dir).resolve()).encode()).hexdigest()
+    scope = hashlib.sha256(str(_tray_dir()).encode()).hexdigest()
     return f"Local\\Precursor.tray.{scope[:16]}"
 
 
@@ -429,15 +437,17 @@ class TrayApp:
                 time.sleep(1.5)
                 self._quit()
                 return
-            # Read the live state rather than the polled copy: the decision to
-            # bounce the instance shouldn't hinge on a snapshot up to a poll
-            # interval old.
-            was_running = supervisor.status().running
-            summary = updates.apply(info)
+            # Every instance runs this install: stop the running ones (read
+            # live, not from the polled copy), upgrade once, start those again.
+            updates.ensure_applicable(info)  # before stopping anything
+            summary, outcomes = supervisor_fleet.while_stopped(lambda: updates.apply(info))
             self._update = updates.check(force=True)
-            if was_running:
-                supervisor.restart()
-            self._notify("Precursor updated", summary)
+            # Not raised: the icon must still restart onto the new code.
+            if failed := supervisor_fleet.failures(outcomes):
+                logger.error("Instances did not restart after the update: %s", failed)
+                self._notify("Precursor updated, but not restarted", failed)
+            else:
+                self._notify("Precursor updated", summary)
             self._restart_self()
 
         self._in_background(_UPDATING, _run)
