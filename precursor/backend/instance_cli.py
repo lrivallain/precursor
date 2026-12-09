@@ -42,7 +42,7 @@ def _cmd_list(args: argparse.Namespace) -> int:
         return 0
     width = max(len(str(r["name"])) for r in rows)
     for r in rows:
-        state = f"{r['state']}  {r['url']}" if r["running"] else "stopped"
+        state = f"{r['state']}  {r['url'] or ''}".rstrip()
         print(f"{r['name']!s:<{width}}  {r['port']!s:>5}  {state:<32}  {r['data_dir']}")
     return 0
 

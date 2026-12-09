@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from starlette.routing import Route
 
 from precursor import __version__
+from precursor.backend import instances
 from precursor.backend.config import get_settings
 from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.plugins import discover
@@ -107,6 +108,8 @@ class _Lifecycle(Protocol):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Before touching the database: tells `precursor instance remove` this data is live.
+    instances.claim_data_dir(get_settings().data_dir)
     await init_db()
     async with SessionLocal() as session:
         # Which source declares agents and workflows (the migration's choice).

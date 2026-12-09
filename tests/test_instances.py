@@ -401,3 +401,45 @@ def test_data_is_deleted_while_the_registry_is_locked(
     monkeypatch.setattr(instances.shutil, "rmtree", _probe)
     assert instances.remove("work", delete_data=True)[1] is True
     assert seen == [True]
+
+
+def test_a_live_process_on_any_port_blocks_removal(capsys: pytest.CaptureFixture) -> None:
+    """A foreground run on another port or host still holds its data dir's claim."""
+    import subprocess
+    import sys
+
+    work, _ = instances.add("work")
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sys, time; from precursor.backend import instances; "
+            f"instances.claim_data_dir({work.data_dir!r}); print('ready', flush=True); "
+            "sys.stdin.read()",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline().strip() == "ready"
+        assert instances.state_of(work) == ("running", None)
+        with pytest.raises(instances.InstanceError, match="is running"):
+            instances.remove("work", delete_data=True)
+        assert Path(work.data_dir).is_dir()
+    finally:
+        assert holder.stdin is not None
+        holder.stdin.close()
+        holder.wait(timeout=10)
+
+    # The OS released the claim with the process.
+    assert instances.state_of(work) == ("stopped", None)
+    assert instances.remove("work", delete_data=True)[1] is True
+
+
+def test_claiming_twice_in_one_process_is_harmless(tmp_path: Path) -> None:
+    instances.claim_data_dir(str(tmp_path))
+    instances.claim_data_dir(str(tmp_path))
+    assert instances.data_dir_in_use(str(tmp_path)) is True
+    assert instances.data_dir_in_use(str(tmp_path / "other")) is False
