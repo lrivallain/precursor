@@ -257,6 +257,7 @@ async def _run(
             # rather than parking the run for the full interactive window.
             auth_wait_timeout=0.0,
             gate=settings.gate,
+            caller=(kind, container_id),
             tool_policy=settings.tool_policy,
             # A woken-up turn can pause itself again while it still waits.
             **wakeup_tools.loop_kwargs(kind, container_id),

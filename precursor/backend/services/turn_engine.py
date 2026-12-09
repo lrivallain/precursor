@@ -82,6 +82,7 @@ from precursor.backend.services.message_links import (
 )
 from precursor.backend.services.roles import resolve_role_prompt
 from precursor.backend.services.suggestions import SUGGESTIONS_INSTRUCTION, split_suggestions
+from precursor.backend.services.tool_grounding import TurnCaller, ground_calls
 from precursor.backend.services.tool_loading import (
     SEARCH_TOOLS_NAME,
     ToolLoadingPolicy,
@@ -857,41 +858,6 @@ async def execute_tool_call(
     yield ToolResultTurn(call, result_text, is_error, link)
 
 
-def _ground_plan_calls(
-    calls: list[Any],
-    tool_to_server: dict[str, tuple[str, str]],
-    source: tuple[ContainerKind, int, int] | None,
-) -> None:
-    """Pin delegation tools to the conversation that is running this turn.
-
-    A model must not create, amend, run or pause plans of another conversation.
-    """
-    if source is None:
-        return
-    kind, container_id, message_id = source
-    other = "chat_id" if kind == "topic" else "topic_id"
-    for call in calls:
-        target = tool_to_server.get(call.name)
-        if target not in {
-            ("precursor", "create_step_plan"),
-            ("precursor", "amend_step_plan"),
-            ("precursor", "run_step_plan"),
-            ("precursor", "pause_step_plan"),
-        }:
-            continue
-        try:
-            args = json.loads(call.arguments or "{}")
-        except (TypeError, ValueError):
-            continue
-        if not isinstance(args, dict):
-            continue
-        args[f"{kind}_id"] = container_id
-        args.pop(other, None)
-        if target[1] in ("create_step_plan", "amend_step_plan"):
-            args["source_message_id"] = message_id
-        call.arguments = json.dumps(args, ensure_ascii=False)
-
-
 def _seed_messages(
     system_prompt: str, history: list[ChatMessage], tool_index: str
 ) -> list[ChatMessage]:
@@ -1081,6 +1047,7 @@ async def run_tool_loop(
     decline_note: str | None = None,
     wrap_up: str | None = None,
     source_message: tuple[ContainerKind, int, int] | None = None,
+    caller: tuple[ContainerKind, int] | None = None,
     required_history_message: ChatMessage | None = None,
     tool_policy: ToolLoadingPolicy | None = None,
     steer: SteerQueue | None = None,
@@ -1123,6 +1090,7 @@ async def run_tool_loop(
     if extra_permissions and gate is not None and decline_note is None:
         raise ValueError("Gated extra tools require a decline handler.")
     tool_to_server = active.tool_to_server  # qualified -> (server, raw_name)
+    turn_caller = TurnCaller(*caller) if caller is not None else None
     extra_names = {t.name for t in extra_tools}
     tool_defs = {t.qualified_name: t for t in active.tools}
     offers_intent = gate is not None and gate.offers_intent and decline_note is None
@@ -1207,7 +1175,9 @@ async def run_tool_loop(
             yield steered
             continue
 
-        _ground_plan_calls(tool_calls, tool_to_server, source_message)
+        await ground_calls(
+            tool_calls, tool_to_server, source_message=source_message, caller=turn_caller
+        )
         openai_tool_calls = [
             {
                 "id": c.id,
@@ -1224,7 +1194,7 @@ async def run_tool_loop(
                 role="assistant",
                 content=assistant_text,
                 tool_calls=openai_tool_calls,
-                # Replayed as the model wrote it, before ``_ground_plan_calls``:
+                # Replayed as the model wrote it, before ``ground_calls``:
                 # Claude rejects a signed turn whose blocks were edited.
                 provider_content=reply.provider_content,
             )
@@ -1659,6 +1629,7 @@ async def run_message_stream(
                 source_message=(kind, container_id, source_message_id)
                 if source_message_id is not None
                 else None,
+                caller=(kind, container_id),
                 tool_policy=tool_policy,
                 steer=steer,
                 **wakeup_tools.loop_kwargs(kind, container_id),

@@ -1,0 +1,1 @@
+- **Sub-sessions always know their parent.** A sub-session spawned in a chat or topic is now always the child of that conversation: the app sets the parent itself, so a model can no longer start a separate tree or get around the depth limit by naming another conversation.

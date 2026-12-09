@@ -182,10 +182,11 @@ async def spawn_session(
     """Delegate a task to a new chat, topic or agent (a sub-session) and start it.
 
     ``prompt`` is the child's first message: a complete brief, since it sees
-    nothing of this conversation. Pass this conversation's id as
-    ``parent_conversation_id`` (an agent may omit it; it always spawns as
-    itself). ``model`` applies to agents. A topic spawned from a topic sits
-    under it in the topic tree.
+    nothing of this conversation. In a Precursor chat, topic or agent the parent
+    is always the conversation you are in (``parent_conversation_id`` is set
+    for you); an external MCP host passes it, or spawns a root session.
+    ``model`` applies to agents. A topic spawned from a topic sits under it in
+    the topic tree.
 
     By default the call returns at once and, when the child finishes, this
     conversation gets an automatic message with its outcome: end your turn
