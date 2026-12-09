@@ -517,3 +517,29 @@ def test_the_default_settings_follow_its_data_dir(
     # Its `.env` is the one in its data directory, where the supervisor runs it.
     assert cfg.data_dir == default.data_dir == str(data.resolve())
     assert cfg.port == 8555
+
+
+def test_the_login_item_yields_to_a_terminal_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app would refuse the claimed data dir; exiting non-zero would loop."""
+    monkeypatch.setattr(instances, "data_dir_in_use", lambda _d: True)
+
+    def _must_not_run(*_a: object, **_k: object) -> None:
+        raise AssertionError("run_foreground started over a claimed data dir")
+
+    monkeypatch.setattr("precursor.backend.__main__._run_prod", _must_not_run)
+    cwd = os.getcwd()
+    try:
+        supervisor.run_foreground()
+    finally:
+        os.chdir(cwd)
+    assert supervisor.status().running is False
+
+
+def test_stopping_a_login_item_waits_for_the_claim_to_go(monkeypatch: pytest.MonkeyPatch) -> None:
+    claims = iter([True, True, False])
+    monkeypatch.setattr(instances, "data_dir_in_use", lambda _d: next(claims, False))
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a: autostart.APP)
+    monkeypatch.setattr(autostart, "stop_unit", lambda _unit: None)
+    monkeypatch.setattr(supervisor.time, "sleep", lambda _s: None)
+    supervisor.stop(timeout=5)
+    assert next(claims, "drained") == "drained"

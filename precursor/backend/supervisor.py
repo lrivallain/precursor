@@ -510,9 +510,13 @@ def stop(*, timeout: float = _STOP_TIMEOUT_SECONDS, cfg: Settings | None = None)
         # what KeepAlive undoes, and the replacement would then collide with
         # whatever starts next.
         autostart.stop_unit(unit)
+        from precursor.backend.instances import data_dir_in_use
+
+        # Until the process is gone, not only its record: it holds the data
+        # directory's claim until it exits, and a start before that is refused.
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if not status(cfg).running:
+            if not status(cfg).running and not data_dir_in_use(_cfg(cfg).data_dir):
                 break
             time.sleep(0.2)
         _clear_state(cfg=cfg)
@@ -696,6 +700,15 @@ def run_foreground(
     os.chdir(working_dir())
     get_settings.cache_clear()
     cfg = get_settings()
+    from precursor.backend.instances import data_dir_in_use
+
+    if data_dir_in_use(cfg.data_dir):
+        # Run in a terminal, so it recorded no state: the app would refuse to
+        # start over its claim, and a non-zero exit is a KeepAlive crash loop.
+        logger.info(
+            "Precursor already runs on %s outside the service — nothing to do.", cfg.data_dir
+        )
+        return
     host = host or cfg.host
     log_level = log_level or cfg.log_level
     # Strict only for an explicit ``--port``: that is somebody watching a
