@@ -156,8 +156,9 @@ The notification goes through the OS notification centre, so Focus / Do Not
 Disturb apply; on macOS it is listed under *Script Editor*. The menu shows 🟡
 either way, and nothing is ever installed on its own.
 
-These preferences are stored in `update-prefs.json` in the data folder, so they
-apply whether or not the app is running, and the channel also drives
+These preferences are stored in `update-prefs.json` in the default instance's
+data folder and shared by every [instance](#several-instances), so they apply
+whether or not the app is running, and the channel also drives
 `precursor service update`. Until you save a choice, `PRECURSOR_UPDATE_CHANNEL`
 and `PRECURSOR_UPDATE_NOTIFY` supply the defaults.
 
@@ -285,9 +286,29 @@ PRECURSOR_INSTANCE=work precursor service status
 its data. Add `--delete-data` to delete its directory too; this can't be undone.
 A running instance has to be stopped first.
 
+`start`, `stop`, `restart` and `status` take `--all` to act on every instance
+(`restart --all` restarts the running ones; `status --all --json` prints a
+list):
+
+```bash
+precursor service start --all
+precursor service status --all --json
+```
+
+Each instance has its own login item, installed with
+`precursor --instance <name> service install`. It is named after the instance:
+`io.github.lrivallain.precursor.<name>` (launchd), `precursor-<name>.service`
+(systemd), `Precursor <name>` (Windows Run entry). The `default` instance keeps
+the names it always had. `uninstall` removes the selected instance's login
+item; the menu-bar icon's login item goes with the last one. `tray` is reserved
+and can't be an instance name.
+
+`precursor service update` stops the running instances, updates once (they all
+run the same install), and starts exactly those again.
+
 ::: warning Work in progress
-For now, login items (`service install`) and the menu-bar icon only handle the
-`default` instance. Start the named instances with `service start`.
+For now, the menu-bar icon only shows and controls the `default` instance.
+Drive the named ones with `precursor --instance <name> service …`.
 :::
 
 ### What instances still share

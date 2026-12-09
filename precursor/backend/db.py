@@ -127,10 +127,13 @@ class DatabaseNewerThanAppError(RuntimeError):
 
     def __init__(self, revision: str) -> None:
         from precursor import __version__
+        from precursor.backend.config import get_settings
 
         self.revision = revision
+        self.instance = get_settings().instance
         super().__init__(
-            f"The database is at schema revision {revision!r}, which Precursor "
+            f"The database of the {self.instance!r} instance is at schema revision "
+            f"{revision!r}, which Precursor "
             f"{__version__} does not know: a newer build has migrated it. Refusing "
             "to start so the database is left untouched. Run a build at least as "
             "new as the one that last used this database (e.g. `precursor service "

@@ -10,9 +10,13 @@ the detached child's pid, host and port. Everything else — ``status``, ``stop`
 ``restart``, the tray icon — is derived from that file plus a liveness probe, so
 there is exactly one source of truth and no port guessing.
 
-Scope is deliberately one instance *per data directory*. A source checkout keeps
-its data beside the code, so every worktree supervises its own instance and
-dev servers on auto-bumped ports never collide with the installed one.
+Scope is one instance *per data directory*. A source checkout keeps its data
+beside the code, so every worktree supervises its own instance and dev servers
+on auto-bumped ports never collide with the installed one. Named instances
+(``instances.py``) each have their own data directory: every public function
+takes that instance's settings as ``cfg`` (``None`` is the instance this
+process runs as), so one process — the CLI's ``--all``, the tray — can drive
+several. Port logic lives in :mod:`precursor.backend.supervisor_ports`.
 """
 
 from __future__ import annotations
@@ -22,7 +26,6 @@ import json
 import logging
 import os
 import signal
-import socket
 import subprocess
 import time
 from dataclasses import dataclass
@@ -32,7 +35,17 @@ from typing import Any
 from precursor.backend import winproc
 from precursor.backend.clock import utcnow
 from precursor.backend.config import Settings, get_settings
-from precursor.backend.instances import ENV_FILE_ENV_VAR, env_file_port
+from precursor.backend.instances import DEFAULT, EXPORTED_VARS, INSTANCE_ENV_VAR
+from precursor.backend.supervisor_ports import (
+    PortReservation,
+    free_port,
+    loopback_host,
+    persist_port,
+    port_is_pinned,
+    refuse_other_instances_port,
+    reserve_port,
+)
+from precursor.backend.supervisor_ports import port_responds as _port_responds
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +55,9 @@ logger = logging.getLogger(__name__)
 _START_TIMEOUT_SECONDS = 90.0
 # How long to wait for a graceful SIGTERM before escalating to SIGKILL.
 _STOP_TIMEOUT_SECONDS = 20.0
-# The setting that pins the port, in both the environment and the instance `.env`.
-_PORT_ENV_VAR = "PRECURSOR_PORT"
+
+# Re-exported: callers and tests reach the port helpers through this module.
+__all__ = ["PortReservation", "free_port", "persist_port", "port_is_pinned", "reserve_port"]
 
 
 class SupervisorError(RuntimeError):
@@ -89,11 +103,15 @@ class Status:
         }
 
 
-def _state_path() -> Path:
-    return Path(get_settings().runtime_state_file)
+def _cfg(cfg: Settings | None) -> Settings:
+    return cfg if cfg is not None else get_settings()
 
 
-def _log_path() -> Path:
+def _state_path(cfg: Settings | None = None) -> Path:
+    return Path(_cfg(cfg).runtime_state_file)
+
+
+def _log_path(cfg: Settings | None = None) -> Path:
     """The instance log — written by the app process itself, in every mode.
 
     See :mod:`precursor.backend.logging_config`: the running app owns this file
@@ -102,10 +120,10 @@ def _log_path() -> Path:
     """
     from precursor.backend.logging_config import log_path
 
-    return log_path()
+    return log_path(cfg=cfg)
 
 
-def _stdio_capture_path() -> Path:
+def _stdio_capture_path(cfg: Settings | None = None) -> Path:
     """Where a detached child's raw stdout/stderr is parked.
 
     Deliberately *not* :func:`_log_path`. The child configures the rotating file
@@ -115,7 +133,7 @@ def _stdio_capture_path() -> Path:
     before ``configure_logging`` ran, a native crash. The launchd/systemd
     equivalents (``launchd.app.err.log``, the journal) play the same role.
     """
-    return Path(get_settings().logs_dir) / "precursor.out.log"
+    return Path(_cfg(cfg).logs_dir) / "precursor.out.log"
 
 
 # Nothing prunes a pipe, and we only ever hold this one between starts, so a
@@ -135,7 +153,7 @@ def _trim_capture(path: Path) -> None:
             path.unlink()
 
 
-def working_dir() -> Path:
+def working_dir(cfg: Settings | None = None) -> Path:
     """The directory a supervised instance should run in.
 
     A launcher hands the process its own working directory — ``/`` for a launchd
@@ -150,10 +168,10 @@ def working_dir() -> Path:
 
     if is_source_checkout():
         return Path(__file__).resolve().parents[2]
-    return Path(get_settings().data_dir).resolve()
+    return Path(_cfg(cfg).data_dir).resolve()
 
 
-def instance_settings() -> Settings:
+def instance_settings(cfg: Settings | None = None) -> Settings:
     """Settings as the *supervised child* will resolve them.
 
     ``pydantic-settings`` reads ``.env`` relative to the process working
@@ -162,135 +180,22 @@ def instance_settings() -> Settings:
     directory would make the port depend on where you happened to type the
     command — and then hand the child an explicit ``--port`` that overrides the
     ``.env`` it would have read itself.
+
+    Settings passed in (``Instance.settings()``) already read the instance's
+    own ``.env``, so they are returned as they are.
     """
-    env_file = _env_file()
-    if env_file.is_file():
-        return Settings(_env_file=env_file)
+    if cfg is not None:
+        return cfg
+    from precursor.backend.supervisor_ports import env_file
+
+    path = env_file()
+    if path.is_file():
+        return Settings(_env_file=path)
     return get_settings()
 
 
-def _env_file() -> Path:
-    """The ``.env`` the supervised instance reads (it runs in :func:`working_dir`).
-
-    A named instance carries its own, in its data directory (``instances.py``).
-    """
-    explicit = os.environ.get(ENV_FILE_ENV_VAR, "").strip()
-    return Path(explicit) if explicit else working_dir() / ".env"
-
-
-def _env_file_port() -> int | None:
-    """The port assigned by an uncommented ``PRECURSOR_PORT`` line, if any."""
-    return env_file_port(_env_file())
-
-
-def port_is_pinned() -> bool:
-    """Whether somebody chose the port deliberately, rather than defaulting to it.
-
-    A deliberate choice is one to honour or fail loudly about — moving it would
-    break whatever depends on that number. The default is only a starting guess,
-    so it may be bumped when the port turns out to be taken.
-    """
-    if os.environ.get(_PORT_ENV_VAR, "").strip():
-        return True
-    return _env_file_port() is not None
-
-
-def _free_port(host: str, preferred: int) -> int:
-    """The first bindable port at or above ``preferred`` on ``host``."""
-    from precursor.backend.__main__ import _resolve_port
-
-    try:
-        return _resolve_port(host, preferred, strict=False)
-    except SystemExit as exc:  # exhausted the scan window
-        raise SupervisorError(str(exc)) from exc
-
-
-def _persist_port(port: int) -> Path:
-    """Write ``PRECURSOR_PORT`` into the instance's ``.env`` and return its path.
-
-    The login item is started by launchd/systemd with no arguments, so the port
-    has to live somewhere the child re-reads on its own — and ``.env`` in
-    :func:`working_dir` is exactly the file it already loads. Recording it also
-    makes the choice sticky: the URL stays the same across restarts and reboots
-    instead of drifting with whatever else happens to hold a port that day.
-    """
-    path = _env_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        lines = []
-
-    assignment = f"{_PORT_ENV_VAR}={port}"
-    for index, line in enumerate(lines):
-        key, sep, _ = line.strip().partition("=")
-        if sep and key.strip().upper() == _PORT_ENV_VAR:
-            lines[index] = assignment
-            break
-    else:
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines += [
-            "# Picked by `precursor service install` — the default port was busy.",
-            assignment,
-        ]
-
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    get_settings.cache_clear()
-    return path
-
-
-@dataclass(frozen=True)
-class PortReservation:
-    """The port a fresh install settled on, and where it was recorded."""
-
-    port: int
-    moved_from: int | None = None
-    env_file: str | None = None
-
-
-def reserve_port(*, host: str | None = None, port: int | None = None) -> PortReservation:
-    """Settle on a port the instance can actually bind, before registering it.
-
-    Installing is most people's *first* run, and 8000 is a popular port: some
-    other dev server holding it used to leave the login item crash-looping
-    against ``--strict-port`` and the installer reporting nothing but "did not
-    come up". So an unpinned default that is already taken is moved to the next
-    free port and written to ``.env``, while a port somebody actually chose is
-    left alone — a deliberate choice deserves an error, not a silent move.
-    """
-    cfg = instance_settings()
-    host = host or cfg.host
-    current = status()
-    if port is None and current.running and current.state is not None:
-        # Already serving: adopt its port rather than reserving a second one.
-        return PortReservation(port=current.state.port)
-
-    desired = port if port is not None else cfg.port
-    if _port_free_for(host, desired):
-        if port is not None and port != cfg.port:
-            return PortReservation(port=port, env_file=str(_persist_port(port)))
-        return PortReservation(port=desired)
-
-    if port is not None or port_is_pinned():
-        raise SupervisorError(
-            f"Port {desired} is already in use by something Precursor didn't start. "
-            "Free it, or install on another port with "
-            "`precursor service install --port <port>`."
-        )
-
-    chosen = _free_port(host, desired + 1)
-    return PortReservation(port=chosen, moved_from=desired, env_file=str(_persist_port(chosen)))
-
-
-def _port_free_for(host: str, port: int) -> bool:
-    from precursor.backend.__main__ import _port_free
-
-    return _port_free(_loopback_host(host), port)
-
-
-def _read_state() -> RuntimeState | None:
-    path = _state_path()
+def _read_state(cfg: Settings | None = None) -> RuntimeState | None:
+    path = _state_path(cfg)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -311,8 +216,8 @@ def _read_state() -> RuntimeState | None:
         return None
 
 
-def _write_state(state: RuntimeState) -> None:
-    path = _state_path()
+def _write_state(state: RuntimeState, cfg: Settings | None = None) -> None:
+    path = _state_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
     # Write-then-rename so a reader (the tray polls this file) never observes a
     # half-written record.
@@ -321,7 +226,7 @@ def _write_state(state: RuntimeState) -> None:
     tmp.replace(path)
 
 
-def _clear_state(*, only_if_pid: int | None = None) -> None:
+def _clear_state(*, only_if_pid: int | None = None, cfg: Settings | None = None) -> None:
     """Remove the runtime state file.
 
     ``only_if_pid`` guards against a losing process deleting the record of a
@@ -329,14 +234,14 @@ def _clear_state(*, only_if_pid: int | None = None) -> None:
     reporting "not running" while something is plainly serving.
     """
     if only_if_pid is not None:
-        state = _read_state()
+        state = _read_state(cfg)
         if state is not None and state.pid != only_if_pid:
             return
     with contextlib.suppress(OSError):
-        _state_path().unlink()
+        _state_path(cfg).unlink()
 
 
-def managed_unit() -> Any | None:
+def managed_unit(cfg: Settings | None = None) -> Any | None:
     """The login item that owns this instance's lifecycle, if there is one.
 
     When a launchd agent or systemd unit is installed, *it* is the supervisor:
@@ -346,16 +251,14 @@ def managed_unit() -> Any | None:
     start our own, and the two race for the port — one wins, the loser retries
     on a throttle forever.
 
-    The login item belongs to the default instance: a named one (``instances.py``)
-    never goes through it, or stopping it would stop the default one.
+    Each instance has its own login item (``autostart.app_unit``), so stopping
+    one never stops another.
     """
-    if get_settings().instance != "default":
-        return None
     try:
         from precursor.backend import autostart
 
-        info = autostart.info(autostart.APP)
-        return autostart.APP if info.controllable else None
+        unit = autostart.app_unit(_cfg(cfg).instance)
+        return unit if autostart.info(unit).controllable else None
     except Exception:  # pragma: no cover - never let this break start/stop
         logger.debug("Could not determine the autostart unit", exc_info=True)
         return None
@@ -384,23 +287,15 @@ def pid_alive(pid: int) -> bool:
     return _pid_alive(pid)
 
 
-def _port_responds(host: str, port: int, *, timeout: float = 0.5) -> bool:
-    try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except OSError:
-        return False
-
-
-def status() -> Status:
+def status(cfg: Settings | None = None) -> Status:
     """Report whether the supervised instance is alive, healing stale state."""
-    state = _read_state()
+    state = _read_state(cfg)
     if state is None:
         return Status(running=False, state=None)
     if not _pid_alive(state.pid):
         # The process died (crash, reboot, `kill`). Don't leave a state file
         # claiming a port that something else may now own.
-        _clear_state()
+        _clear_state(cfg=cfg)
         return Status(running=False, state=state, stale=True)
     return Status(running=True, state=state)
 
@@ -424,14 +319,38 @@ def _child_command(port: int, host: str, *, log_level: str) -> list[str]:
     ]
 
 
-def _child_env() -> dict[str, str]:
+def _child_env(cfg: Settings | None = None) -> dict[str, str]:
     """The environment a detached instance runs with.
+
+    The instance's own variables are set explicitly rather than inherited: the
+    caller may run as another instance (``--all``, the tray), and the stdio MCP
+    servers the child spawns inherit them in turn.
 
     Its stdout is a file, and on Windows Python encodes a redirected stream in
     the ANSI code page — so the first non-Latin-1 character anything prints
     (the startup banner has one) would raise. UTF-8 matches every other log.
     """
-    return {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    s = _cfg(cfg)
+    env = dict(os.environ)
+    if cfg is not None or s.instance != DEFAULT:
+        env = {k: v for k, v in env.items() if k not in EXPORTED_VARS}
+        env.update({"PRECURSOR_DATA_DIR": s.data_dir, "PRECURSOR_DATABASE_URL": s.database_url})
+    if s.instance != DEFAULT:
+        from precursor.backend.supervisor_ports import env_file
+
+        env.update(
+            {
+                INSTANCE_ENV_VAR: s.instance,
+                "PRECURSOR_ENV_FILE": str(env_file(cfg)),
+                "PRECURSOR_INSTANCE_COLOR": s.instance_color,
+            }
+        )
+    return {**env, "PYTHONIOENCODING": "utf-8"}
+
+
+def _instance_args(cfg: Settings | None) -> list[str]:
+    name = _cfg(cfg).instance
+    return [] if name == DEFAULT else ["--instance", name]
 
 
 def start(
@@ -439,6 +358,7 @@ def start(
     host: str | None = None,
     port: int | None = None,
     log_level: str | None = None,
+    cfg: Settings | None = None,
 ) -> Status:
     """Start a detached instance, or return the existing one untouched.
 
@@ -446,55 +366,55 @@ def start(
     ``precursor service start`` can all race, and none of them should end up
     with two instances fighting over one database.
     """
-    current = status()
+    current = status(cfg)
     if current.running:
         return current
 
-    cfg = instance_settings()
+    settings = instance_settings(cfg)
     explicit_port = port is not None
-    host = host or cfg.host
-    port = port if port is not None else cfg.port
-    log_level = log_level or cfg.log_level
+    host = host or settings.host
+    port = port if port is not None else settings.port
+    log_level = log_level or settings.log_level
+    refuse_other_instances_port(port, cfg)
 
     # A registered login item owns the process. Ask it to start rather than
     # spawning a second one it would then fight for the port. An explicit
     # host/port override is the exception: the unit has its own configuration,
     # so honouring the override means running it ourselves.
-    unit = (
-        managed_unit() if (host, port, log_level) == (cfg.host, cfg.port, cfg.log_level) else None
-    )
+    defaults = (settings.host, settings.port, settings.log_level)
+    unit = managed_unit(cfg) if (host, port, log_level) == defaults else None
     if unit is not None:
         from precursor.backend import autostart
 
         autostart.start_unit(unit)
-        settled = _await_state(port=port, host=host)
+        settled = _await_state(port=port, host=host, cfg=cfg)
         if settled.running:
             return settled
         detail = (
             f" Port {port} is held by something Precursor didn't start — free it, or move "
             "Precursor with `precursor service install --port <port>`."
-            if _port_responds(_loopback_host(host), port)
+            if _port_responds(loopback_host(host), port)
             else ""
         )
         raise SupervisorError(
             f"The {unit.title} login item did not come up on port {port}. "
-            f"See {_log_path()}.{detail}"
+            f"See {_log_path(cfg)}.{detail}"
         )
 
-    if _port_responds(_loopback_host(host), port):
-        if explicit_port or port_is_pinned():
+    if _port_responds(loopback_host(host), port):
+        if explicit_port or port_is_pinned(cfg):
             raise SupervisorError(
                 f"Port {port} is already in use by something Precursor didn't start. "
                 "Free it, or pick another with --port."
             )
         # Nobody chose this port — it is just the default, and a first run
         # shouldn't fail because some other dev server got to 8000 first.
-        bumped = _free_port(host, port + 1)
+        bumped = free_port(host, port + 1, cfg)
         logger.warning("Port %s is in use — starting Precursor on %s instead.", port, bumped)
         port = bumped
 
-    log_file = _log_path()
-    capture = _stdio_capture_path()
+    log_file = _log_path(cfg)
+    capture = _stdio_capture_path(cfg)
     capture.parent.mkdir(parents=True, exist_ok=True)
     _trim_capture(capture)
     handle = capture.open("ab")
@@ -506,8 +426,8 @@ def start(
             stdout=handle,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
-            cwd=str(working_dir()),
-            env=_child_env(),
+            cwd=str(working_dir(cfg)),
+            env=_child_env(cfg),
         )
     finally:
         handle.close()
@@ -543,53 +463,55 @@ def start(
         started_at=utcnow().isoformat(),
         log_file=str(log_file),
     )
-    _write_state(state)
+    _write_state(state, cfg)
     return Status(running=True, state=state)
 
 
-def _await_state(*, port: int, host: str, timeout: float = _START_TIMEOUT_SECONDS) -> Status:
+def _await_state(
+    *,
+    port: int,
+    host: str,
+    timeout: float = _START_TIMEOUT_SECONDS,
+    cfg: Settings | None = None,
+) -> Status:
     """Wait for a service-manager-started instance to publish its state.
 
     The unit's own process writes ``runtime.json`` once it is listening (see
     :func:`run_foreground`), so the supervisor watches for that rather than
     guessing a pid it never spawned.
     """
-    connect_host = _loopback_host(host)
+    connect_host = loopback_host(host)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        current = status()
+        current = status(cfg)
         if current.running and _port_responds(connect_host, current.state.port, timeout=0.3):  # type: ignore[union-attr]
             return current
         time.sleep(0.25)
-    return status()
+    return status(cfg)
 
 
-def _loopback_host(host: str) -> str:
-    return "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
-
-
-def stop(*, timeout: float = _STOP_TIMEOUT_SECONDS) -> bool:
+def stop(*, timeout: float = _STOP_TIMEOUT_SECONDS, cfg: Settings | None = None) -> bool:
     """Stop the supervised instance. Returns False if it wasn't running."""
-    unit = managed_unit()
+    unit = managed_unit(cfg)
     if unit is not None:
         from precursor.backend import autostart
 
-        was_running = status().running
+        was_running = status(cfg).running
         # Boot the job out rather than signalling it: a plain kill is exactly
         # what KeepAlive undoes, and the replacement would then collide with
         # whatever starts next.
         autostart.stop_unit(unit)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if not status().running:
+            if not status(cfg).running:
                 break
             time.sleep(0.2)
-        _clear_state()
+        _clear_state(cfg=cfg)
         return was_running
 
-    current = status()
+    current = status(cfg)
     if not current.running or current.state is None:
-        _clear_state()
+        _clear_state(cfg=cfg)
         return False
 
     pid = current.state.pid
@@ -603,13 +525,13 @@ def stop(*, timeout: float = _STOP_TIMEOUT_SECONDS) -> bool:
         else:
             os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
-        _clear_state()
+        _clear_state(cfg=cfg)
         return False
 
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if not _pid_alive(pid):
-            _clear_state()
+            _clear_state(cfg=cfg)
             return True
         time.sleep(0.2)
 
@@ -619,7 +541,7 @@ def stop(*, timeout: float = _STOP_TIMEOUT_SECONDS) -> bool:
             winproc.kill_tree(pid)
         else:
             os.kill(pid, signal.SIGKILL)
-    _clear_state()
+    _clear_state(cfg=cfg)
     return True
 
 
@@ -628,13 +550,14 @@ def restart(
     host: str | None = None,
     port: int | None = None,
     log_level: str | None = None,
+    cfg: Settings | None = None,
 ) -> Status:
-    cfg = instance_settings()
+    s = instance_settings(cfg)
     overridden = any(
         value is not None and value != default
-        for value, default in ((host, cfg.host), (port, cfg.port), (log_level, cfg.log_level))
+        for value, default in ((host, s.host), (port, s.port), (log_level, s.log_level))
     )
-    unit = managed_unit() if not overridden else None
+    unit = managed_unit(cfg) if not overridden else None
     if unit is not None:
         from precursor.backend import autostart
 
@@ -642,23 +565,26 @@ def restart(
         # between the old process dying and the new one binding — which is
         # exactly the race a stop-then-start loses.
         autostart.restart_unit(unit)
-        settled = _await_state(port=port if port is not None else cfg.port, host=host or cfg.host)
+        settled = _await_state(
+            port=port if port is not None else s.port, host=host or s.host, cfg=cfg
+        )
         if settled.running:
             return settled
         raise SupervisorError(
-            f"The {unit.title} login item did not come back up. See {_log_path()}."
+            f"The {unit.title} login item did not come back up. See {_log_path(cfg)}."
         )
 
-    previous = _read_state()
-    stop()
+    previous = _read_state(cfg)
+    stop(cfg=cfg)
     return start(
         host=host or (previous.host if previous else None),
         port=port if port is not None else (previous.port if previous else None),
         log_level=log_level,
+        cfg=cfg,
     )
 
 
-def restartable() -> tuple[bool, str]:
+def restartable(cfg: Settings | None = None) -> tuple[bool, str]:
     """Whether *this* instance can restart itself, and why not when it can't.
 
     Only a supervised instance can: :func:`restart` works by reading
@@ -673,7 +599,7 @@ def restartable() -> tuple[bool, str]:
     own bookkeeping — a single misread would leave a live server reporting "not
     running" to `service status` and the tray.
     """
-    state = _read_state()
+    state = _read_state(cfg)
     if state is None or not _pid_alive(state.pid):
         return False, (
             "This instance isn't supervised, so it can't restart itself — "
@@ -682,7 +608,7 @@ def restartable() -> tuple[bool, str]:
     return True, "ready"
 
 
-def request_detached_restart() -> None:
+def request_detached_restart(cfg: Settings | None = None) -> None:
     """Restart this instance from a **detached** child process.
 
     The child is about to stop the very process spawning it, so it must not be
@@ -691,12 +617,19 @@ def request_detached_restart() -> None:
     script, for the same reason :func:`_child_command` uses it: the running
     interpreter is guaranteed to have the package importable.
     """
-    ok, detail = restartable()
+    ok, detail = restartable(cfg)
     if not ok:
         raise SupervisorError(detail)
     winproc.spawn_detached(
-        [winproc.console_interpreter(), "-m", "precursor.backend", "service", "restart"],
-        cwd=str(working_dir()),
+        [
+            winproc.console_interpreter(),
+            "-m",
+            "precursor.backend",
+            *_instance_args(cfg),
+            "service",
+            "restart",
+        ],
+        cwd=str(working_dir(cfg)),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -763,7 +696,10 @@ def run_foreground(
     # would rather run somewhere and say so: `runtime.json` publishes the real
     # URL, which is what `service status` and the tray read anyway.
     preferred = port if port is not None else cfg.port
-    resolved = _resolve_port(host, preferred, strict=port is not None)
+    from precursor.backend.supervisor_ports import other_instances_ports
+
+    avoid = frozenset(other_instances_ports())
+    resolved = _resolve_port(host, preferred, strict=port is not None, avoid=avoid)
     if resolved != preferred:
         logger.warning(
             "Port %s is in use — Precursor is starting on %s instead.", preferred, resolved

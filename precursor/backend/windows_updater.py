@@ -139,8 +139,9 @@ def _install(commands: list[list[str]], log: _Log) -> tuple[bool, int, str]:
 
 def _restart(job: dict[str, Any], log: _Log) -> None:
     cwd = job.get("cwd") or None
-    app = job.get("app_command")
-    if app:
+    # One per instance that was running; `app_command` is the older, single form.
+    apps = job.get("app_commands") or ([job["app_command"]] if job.get("app_command") else [])
+    for app in apps:
         log(f"Starting Precursor: {subprocess.list2cmdline(app)}")
         try:
             # Waited on: `service start` returns once the instance answers, so

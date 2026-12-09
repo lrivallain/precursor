@@ -141,7 +141,7 @@ def test_stop_asks_the_service_manager_when_one_owns_the_process(
 
     supervisor._write_state(_state(os.getpid()))
     calls: list[str] = []
-    monkeypatch.setattr(supervisor, "managed_unit", lambda: autostart.APP)
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a, **_k: autostart.APP)
     monkeypatch.setattr(autostart, "stop_unit", lambda _unit=autostart.APP: calls.append("stop"))
 
     def _must_not_signal(*_args: object, **_kwargs: object) -> None:
@@ -164,7 +164,7 @@ def test_restart_delegates_atomically_when_a_unit_owns_the_process(
     from precursor.backend import autostart
 
     calls: list[str] = []
-    monkeypatch.setattr(supervisor, "managed_unit", lambda: autostart.APP)
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a, **_k: autostart.APP)
     monkeypatch.setattr(
         autostart, "restart_unit", lambda _unit=autostart.APP: calls.append("restart")
     )
@@ -189,7 +189,7 @@ def test_an_explicit_port_override_bypasses_the_unit(monkeypatch: pytest.MonkeyP
     running the instance ourselves rather than asking the manager."""
     from precursor.backend import autostart
 
-    monkeypatch.setattr(supervisor, "managed_unit", lambda: autostart.APP)
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a, **_k: autostart.APP)
     monkeypatch.setattr(
         autostart,
         "restart_unit",
@@ -198,7 +198,7 @@ def test_an_explicit_port_override_bypasses_the_unit(monkeypatch: pytest.MonkeyP
         ),
     )
     seen: dict[str, object] = {}
-    monkeypatch.setattr(supervisor, "stop", lambda: True)
+    monkeypatch.setattr(supervisor, "stop", lambda **_k: True)
     monkeypatch.setattr(
         supervisor,
         "start",
@@ -322,7 +322,7 @@ def test_settings_come_from_the_instance_dir_not_the_callers(
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
-    monkeypatch.setattr(supervisor, "working_dir", lambda: instance_dir)
+    monkeypatch.setattr(supervisor, "working_dir", lambda *_a, **_k: instance_dir)
 
     assert supervisor.instance_settings().port == 9000
 
@@ -330,7 +330,7 @@ def test_settings_come_from_the_instance_dir_not_the_callers(
 def test_instance_settings_fall_back_when_there_is_no_env_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(supervisor, "working_dir", lambda: tmp_path / "empty")
+    monkeypatch.setattr(supervisor, "working_dir", lambda *_a, **_k: tmp_path / "empty")
     assert supervisor.instance_settings().port == config.get_settings().port
 
 
@@ -340,7 +340,7 @@ def _instance_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     instance = tmp_path / "instance"
     instance.mkdir()
     monkeypatch.delenv("PRECURSOR_PORT", raising=False)
-    monkeypatch.setattr(supervisor, "working_dir", lambda: instance)
+    monkeypatch.setattr(supervisor, "working_dir", lambda *_a, **_k: instance)
     return instance
 
 
@@ -357,7 +357,9 @@ def test_reserve_port_keeps_a_free_default_and_writes_nothing(
 ) -> None:
     listener, port = _busy_port()
     listener.close()  # ...so the "configured" port is known-free
-    monkeypatch.setattr(supervisor, "instance_settings", lambda: config.Settings(port=port))
+    monkeypatch.setattr(
+        supervisor, "instance_settings", lambda *_a, **_k: config.Settings(port=port)
+    )
 
     reservation = supervisor.reserve_port()
     assert reservation.port == port
@@ -377,7 +379,9 @@ def test_reserve_port_moves_a_busy_default_and_records_it(
     unit (started with no arguments) would read the busy default right back.
     """
     listener, port = _busy_port()
-    monkeypatch.setattr(supervisor, "instance_settings", lambda: config.Settings(port=port))
+    monkeypatch.setattr(
+        supervisor, "instance_settings", lambda *_a, **_k: config.Settings(port=port)
+    )
     try:
         reservation = supervisor.reserve_port()
     finally:
@@ -395,7 +399,7 @@ def test_reserve_port_replaces_a_previously_reserved_line(
     """Re-installing must not stack a second assignment the last one shadows."""
     env = _instance_dir / ".env"
     env.write_text("PRECURSOR_LOG_LEVEL=debug\nPRECURSOR_PORT=8000\n", encoding="utf-8")
-    supervisor._persist_port(8123)
+    supervisor.persist_port(8123)
     body = env.read_text(encoding="utf-8")
     assert body.count("PRECURSOR_PORT=") == 1
     assert "PRECURSOR_PORT=8123" in body
@@ -418,7 +422,9 @@ def test_reserve_port_refuses_to_move_a_port_somebody_chose(
 def test_start_bumps_a_busy_default_port(monkeypatch: pytest.MonkeyPatch, _instance_dir: Path):
     """Nobody chose the default, so a first run shouldn't die on someone else's server."""
     listener, port = _busy_port()
-    monkeypatch.setattr(supervisor, "instance_settings", lambda: config.Settings(port=port))
+    monkeypatch.setattr(
+        supervisor, "instance_settings", lambda *_a, **_k: config.Settings(port=port)
+    )
     spawned: dict[str, int] = {}
 
     class _Proc:
@@ -435,7 +441,7 @@ def test_start_bumps_a_busy_default_port(monkeypatch: pytest.MonkeyPatch, _insta
     # Always "listening": the busy default is what triggers the bump, and the
     # spawned child answering on the new port is what ends the readiness wait.
     monkeypatch.setattr(supervisor, "_port_responds", lambda *_a, **_k: True)
-    monkeypatch.setattr(supervisor, "managed_unit", lambda: None)
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a, **_k: None)
     try:
         status = supervisor.start()
     finally:
@@ -471,7 +477,7 @@ def _stub_spawn(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
     monkeypatch.setattr(supervisor.subprocess, "Popen", _fake_popen)
     monkeypatch.setattr(supervisor, "_port_responds", lambda *_a, **_k: True)
-    monkeypatch.setattr(supervisor, "managed_unit", lambda: None)
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a, **_k: None)
     return spawned
 
 

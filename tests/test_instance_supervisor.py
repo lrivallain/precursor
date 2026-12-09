@@ -1,0 +1,352 @@
+"""Several instances from one process: supervisor, login items, updates (#569)."""
+
+from __future__ import annotations
+
+import json
+import os
+import plistlib
+from pathlib import Path
+
+import pytest
+
+from precursor.backend import __main__ as entry
+from precursor.backend import (
+    autostart,
+    config,
+    instances,
+    service_cli,
+    supervisor,
+    supervisor_fleet,
+    supervisor_ports,
+)
+from precursor.backend.services import update_prefs
+
+_EXPORTED = (*instances.EXPORTED_VARS, "PRECURSOR_PORT")
+
+
+@pytest.fixture(autouse=True)
+def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setattr(instances, "root", lambda: root)
+    monkeypatch.setattr(entry, "_port_free", lambda _host, _port: True)
+    for key in _EXPORTED:
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
+    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path / "default"))
+    config.get_settings.cache_clear()
+    yield root
+    config.get_settings.cache_clear()
+
+
+def _state(pid: int, port: int) -> supervisor.RuntimeState:
+    return supervisor.RuntimeState(
+        pid=pid,
+        host="127.0.0.1",
+        port=port,
+        url=f"http://127.0.0.1:{port}/",
+        version="2026.1.0",
+        started_at="2026-01-01T00:00:00+00:00",
+        log_file="/tmp/precursor.log",
+    )
+
+
+def _work() -> instances.Instance:
+    work, _ = instances.add("work", port=9100)
+    return work
+
+
+# --- the supervisor, per instance ---------------------------------------------
+
+
+def test_two_instances_keep_separate_state(tmp_path: Path) -> None:
+    work = _work().settings()
+    supervisor._write_state(_state(os.getpid(), 9100), work)
+
+    assert supervisor.status(work).running is True
+    assert supervisor.status().running is False
+    assert Path(work.runtime_state_file).parent == Path(work.data_dir).resolve()
+    assert supervisor._log_path(work).parent == Path(work.logs_dir)
+    assert supervisor.instance_settings(work).port == 9100
+
+
+def test_an_instances_settings_ignore_what_this_process_selected(tmp_path: Path) -> None:
+    work = _work()
+    default_before = instances.default_instance().settings().data_dir
+    instances.select(["--instance", "work"])
+
+    assert config.get_settings().data_dir == work.data_dir
+    default = instances.default_instance().settings()
+    assert default.instance == "default"
+    assert default.data_dir != work.data_dir
+    assert default.database_url != work.database_url
+    # …and the selection is still in place afterwards.
+    assert os.environ["PRECURSOR_INSTANCE"] == "work"
+    assert default_before  # the default resolved before any selection, too
+
+
+def test_the_child_gets_its_instances_variables_explicitly() -> None:
+    work = _work()
+    env = supervisor._child_env(work.settings())
+    assert env["PRECURSOR_INSTANCE"] == "work"
+    assert env["PRECURSOR_DATA_DIR"] == work.data_dir
+    assert env["PRECURSOR_DATABASE_URL"] == work.database_url
+    assert env["PRECURSOR_ENV_FILE"] == str(work.env_file)
+
+    # From a process running as `work`, the default's child inherits none of it.
+    instances.select(["--instance", "work"])
+    default_env = supervisor._child_env(instances.default_instance().settings())
+    assert "PRECURSOR_INSTANCE" not in default_env
+    assert "PRECURSOR_ENV_FILE" not in default_env
+    assert default_env["PRECURSOR_DATA_DIR"] != work.data_dir
+
+
+def test_start_refuses_a_port_another_instance_owns(monkeypatch: pytest.MonkeyPatch) -> None:
+    _work()
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a: None)
+    with pytest.raises(supervisor.SupervisorError, match="belongs to the instance 'work'"):
+        supervisor.start(port=9100)
+
+
+def test_a_bump_skips_the_ports_of_other_instances(monkeypatch: pytest.MonkeyPatch) -> None:
+    _work()
+    busy = {9099}
+    monkeypatch.setattr(entry, "_port_free", lambda _host, port: port not in busy)
+    assert supervisor_ports.free_port("127.0.0.1", 9099) == 9101
+
+
+def test_a_named_instance_drives_its_own_login_item(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+
+    def _info(unit: autostart.Unit) -> autostart.AutostartInfo:
+        seen.append(unit.label)
+        return autostart.AutostartInfo(unit.key, True, True, "launchd")
+
+    monkeypatch.setattr(autostart, "info", _info)
+    assert supervisor.managed_unit() is autostart.APP
+    work = _work().settings()
+    unit = supervisor.managed_unit(work)
+    assert unit == autostart.app_unit("work")
+    assert seen[-1] == f"{autostart.LAUNCHD_LABEL}.work"
+
+
+# --- login items ----------------------------------------------------------------
+
+
+def test_login_item_names_per_instance() -> None:
+    work = autostart.app_unit("work")
+    assert work.label == f"{autostart.LAUNCHD_LABEL}.work"
+    assert work.systemd_name == "precursor-work.service"
+    assert work.windows_value == "Precursor work"
+    assert work.args == ("--instance", "work", "service", "start", "--foreground")
+    assert work.windows_args == ("--instance", "work", "service", "start")
+    names = {u.label for u in (*autostart.UNITS, work)}
+    assert len(names) == 3
+
+
+def test_the_default_keeps_its_exact_names() -> None:
+    """Renaming them would orphan the login item an existing install has."""
+    default = autostart.app_unit("default")
+    assert default is autostart.APP
+    assert default.label == autostart.LAUNCHD_LABEL
+    assert default.systemd_name == autostart.SYSTEMD_UNIT
+    assert default.windows_value == "Precursor"
+    assert default.windows_args == ("service", "start")
+    assert autostart.TRAY.windows_value == "Precursor Tray"
+
+
+def test_tray_is_not_an_instance_name() -> None:
+    with pytest.raises(instances.InstanceError, match="reserved"):
+        instances.add("tray")
+
+
+def test_a_named_login_item_runs_in_its_own_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(config, "is_source_checkout", lambda: False)
+    monkeypatch.setattr(autostart.shutil, "which", lambda name: f"/opt/bin/{name}")
+    work = _work()
+    path = tmp_path / "work.plist"
+    autostart._write_launchd(autostart.app_unit("work"), path)
+
+    plist = plistlib.loads(path.read_bytes())
+    assert plist["Label"] == f"{autostart.LAUNCHD_LABEL}.work"
+    assert plist["ProgramArguments"][1:3] == ["--instance", "work"]
+    assert plist["WorkingDirectory"] == str(Path(work.data_dir).resolve())
+    assert plist["StandardErrorPath"].startswith(str(Path(work.data_dir).resolve()))
+
+
+def test_install_registers_the_selected_instances_unit(monkeypatch: pytest.MonkeyPatch) -> None:
+    _work()
+    instances.select(["--instance", "work"])
+    installed: list[str] = []
+    monkeypatch.setattr(
+        supervisor, "reserve_port", lambda **_kw: supervisor.PortReservation(port=9100)
+    )
+    monkeypatch.setattr(
+        autostart,
+        "install",
+        lambda unit: (
+            installed.append(unit.label)
+            or autostart.AutostartInfo(unit.key, True, True, "launchd", "/x")
+        ),
+    )
+    monkeypatch.setattr(autostart, "tray_supported", lambda: True)
+    monkeypatch.setattr(
+        supervisor, "status", lambda *_a: supervisor.Status(True, _state(os.getpid(), 9100))
+    )
+    assert service_cli.main(["install"]) == 0
+    assert installed == [f"{autostart.LAUNCHD_LABEL}.work", autostart.TRAY.label]
+
+
+def test_uninstall_keeps_the_tray_while_another_instance_has_a_login_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _work()
+    removed: list[str] = []
+    monkeypatch.setattr(
+        autostart,
+        "uninstall",
+        lambda unit: (
+            removed.append(unit.label) or autostart.AutostartInfo(unit.key, True, False, "launchd")
+        ),
+    )
+    monkeypatch.setattr(
+        autostart,
+        "info",
+        lambda unit: autostart.AutostartInfo(unit.key, True, unit.instance == "work", "launchd"),
+    )
+    assert service_cli.main(["uninstall"]) == 0
+    assert removed == [autostart.LAUNCHD_LABEL]
+
+    monkeypatch.setattr(
+        autostart, "info", lambda unit: autostart.AutostartInfo(unit.key, True, False, "launchd")
+    )
+    removed.clear()
+    assert service_cli.main(["uninstall"]) == 0
+    assert removed == [autostart.LAUNCHD_LABEL, autostart.TRAY.label]
+
+
+# --- --all ------------------------------------------------------------------------
+
+
+def test_status_all_json_is_a_list(capsys: pytest.CaptureFixture[str]) -> None:
+    work = _work().settings()
+    supervisor._write_state(_state(os.getpid(), 9100), work)
+    assert service_cli.main(["status", "--all", "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert [(r["name"], r["running"]) for r in rows] == [("default", False), ("work", True)]
+
+    assert service_cli.main(["status", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["running"] is False
+
+
+def test_start_and_stop_all_act_on_every_instance(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    _work()
+    started: list[str] = []
+    stopped: list[str] = []
+
+    def _start(**kw: object) -> supervisor.Status:
+        cfg = kw["cfg"]
+        assert isinstance(cfg, config.Settings)
+        started.append(cfg.instance)
+        if cfg.instance == "work":
+            raise supervisor.SupervisorError("boom")
+        return supervisor.Status(True, _state(1, cfg.port))
+
+    def _stop(**kw: object) -> bool:
+        cfg = kw["cfg"]
+        assert isinstance(cfg, config.Settings)
+        stopped.append(cfg.instance)
+        return True
+
+    monkeypatch.setattr(supervisor, "start", _start)
+    monkeypatch.setattr(supervisor, "stop", _stop)
+    assert service_cli.main(["start", "--all"]) == 1  # one failed, the other still started
+    assert started == ["default", "work"]
+    assert "work: error: boom" in capsys.readouterr().err
+
+    assert service_cli.main(["stop", "--all"]) == 0
+    assert stopped == ["default", "work"]
+    assert service_cli.main(["start", "--all", "--port", "9000"]) == 1
+
+
+# --- updates ---------------------------------------------------------------------
+
+
+def test_an_update_restarts_exactly_the_running_instances(monkeypatch: pytest.MonkeyPatch) -> None:
+    _work()
+    instances.add("personal", port=9200)
+    running = {"default", "work"}
+    calls: list[str] = []
+
+    def _status(cfg: config.Settings | None = None) -> supervisor.Status:
+        assert cfg is not None
+        return supervisor.Status(cfg.instance in running, None)
+
+    def _stop(**kw: object) -> bool:
+        cfg = kw["cfg"]
+        assert isinstance(cfg, config.Settings)
+        calls.append(f"stop {cfg.instance}")
+        running.discard(cfg.instance)
+        return True
+
+    def _start(**kw: object) -> supervisor.Status:
+        cfg = kw["cfg"]
+        assert isinstance(cfg, config.Settings)
+        calls.append(f"start {cfg.instance}")
+        return supervisor.Status(True, None)
+
+    monkeypatch.setattr(supervisor, "status", _status)
+    monkeypatch.setattr(supervisor, "stop", _stop)
+    monkeypatch.setattr(supervisor, "start", _start)
+
+    summary, outcomes = supervisor_fleet.while_stopped(lambda: calls.append("apply") or "done")
+    assert summary == "done"
+    assert calls == ["stop default", "stop work", "apply", "start default", "start work"]
+    assert [o.instance.name for o in outcomes] == ["default", "work"]
+
+
+def test_a_failed_update_still_brings_the_instances_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[str] = []
+    monkeypatch.setattr(supervisor, "status", lambda *_a: supervisor.Status(True, None))
+    monkeypatch.setattr(supervisor, "stop", lambda **_k: True)
+    monkeypatch.setattr(
+        supervisor,
+        "start",
+        lambda **kw: started.append(kw["cfg"].instance) or supervisor.Status(True, None),
+    )
+
+    def _fail() -> str:
+        raise RuntimeError("uv failed")
+
+    with pytest.raises(RuntimeError):
+        supervisor_fleet.while_stopped(_fail)
+    assert started == ["default"]
+
+
+def test_update_prefs_are_shared_and_read_the_old_file_once(_isolated: Path) -> None:
+    legacy = Path(config.get_settings().data_dir) / "update-prefs.json"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_text(json.dumps({"checks_enabled": False}), encoding="utf-8")
+    assert update_prefs.load().checks_enabled is False
+
+    update_prefs.save(notifications_enabled=True)
+    shared = json.loads((_isolated / "update-prefs.json").read_text(encoding="utf-8"))
+    assert shared["checks_enabled"] is False
+    assert shared["notifications_enabled"] is True
+
+    # Every instance reads the shared file from now on.
+    _work()
+    instances.select(["--instance", "work"])
+    assert update_prefs.load().notifications_enabled is True
+
+
+def test_a_database_too_new_names_its_instance() -> None:
+    from precursor.backend import db
+
+    _work()
+    instances.select(["--instance", "work"])
+    assert "'work' instance" in str(db.DatabaseNewerThanAppError("abc123"))

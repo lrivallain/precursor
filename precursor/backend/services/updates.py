@@ -540,7 +540,7 @@ def _apply_out_of_process(
     properly; the tray (unless it is the caller) is stopped too, and both are
     started again by the helper once the new build is in place.
     """
-    from precursor.backend import supervisor, tray
+    from precursor.backend import supervisor, supervisor_fleet, tray
     from precursor.backend.autostart import TRAY, windows_command
 
     settings = get_settings()
@@ -551,9 +551,9 @@ def _apply_out_of_process(
     with contextlib.suppress(OSError):
         result.unlink()
 
-    was_running = supervisor.status().running
-    if was_running:
-        supervisor.stop()
+    # Every instance runs from the environment the update replaces.
+    stopped = [o.instance for o in supervisor_fleet.stop(supervisor_fleet.running()) if o.stopped]
+    was_running = bool(stopped)
     caller_is_tray = tray.is_current_process()
     tray_was_running = caller_is_tray or tray.stop_running()
 
@@ -568,18 +568,18 @@ def _apply_out_of_process(
         "summaries": summaries,
         # The console interpreter, under the helper's hidden console: its
         # output is what the update log records about the restart.
-        "app_command": (
+        "app_commands": [
             [
                 winproc.console_interpreter(),
                 "-P",
                 "-m",
                 "precursor.backend",
+                *(["--instance", i.name] if i.name != "default" else []),
                 "service",
                 "start",
             ]
-            if was_running
-            else None
-        ),
+            for i in stopped
+        ],
         "tray_command": windows_command(TRAY) if tray_was_running else None,
         "cwd": str(supervisor.working_dir()),
         "log": str(logs / WINDOWS_UPDATE_LOG),

@@ -37,7 +37,7 @@ from typing import Any, Literal
 # instance against. Aliased so the staleness check reads as a deliberate
 # snapshot rather than a live lookup.
 from precursor import __version__ as _OWN_VERSION
-from precursor.backend import desktop, supervisor, winproc
+from precursor.backend import desktop, supervisor, supervisor_fleet, winproc
 from precursor.backend.config import get_settings
 from precursor.backend.logging_config import TRAY_LOG_FILENAME, configure_logging, log_path
 from precursor.backend.services import update_prefs, updates
@@ -429,14 +429,10 @@ class TrayApp:
                 time.sleep(1.5)
                 self._quit()
                 return
-            # Read the live state rather than the polled copy: the decision to
-            # bounce the instance shouldn't hinge on a snapshot up to a poll
-            # interval old.
-            was_running = supervisor.status().running
-            summary = updates.apply(info)
+            # Every instance runs this install: stop the running ones (read
+            # live, not from the polled copy), upgrade once, start those again.
+            summary, _ = supervisor_fleet.while_stopped(lambda: updates.apply(info))
             self._update = updates.check(force=True)
-            if was_running:
-                supervisor.restart()
             self._notify("Precursor updated", summary)
             self._restart_self()
 

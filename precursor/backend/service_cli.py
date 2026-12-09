@@ -15,7 +15,7 @@ import sys
 import time
 from collections.abc import Sequence
 
-from precursor.backend import autostart, desktop, supervisor
+from precursor.backend import autostart, desktop, supervisor, supervisor_fleet
 from precursor.backend.config import get_settings
 from precursor.backend.services import updates
 
@@ -37,10 +37,40 @@ def _print_status(status: supervisor.Status, *, as_json: bool) -> None:
     print(f"  Log      {state.log_file}")
 
 
+def _print_outcomes(outcomes: list[supervisor_fleet.Outcome], verb: str) -> int:
+    """One line per instance; non-zero when any of them failed."""
+    failed = 0
+    for outcome in outcomes:
+        name = outcome.instance.name
+        if outcome.error:
+            failed += 1
+            print(f"{name}: error: {outcome.error}", file=sys.stderr)
+        elif outcome.status is not None and outcome.status.state is not None:
+            print(f"{name}: {verb} at {outcome.status.state.url}")
+        else:
+            print(f"{name}: {verb}")
+    if not outcomes:
+        print("No instance to act on.")
+    return 1 if failed else 0
+
+
+def _refuse_port_with_all(args: argparse.Namespace) -> None:
+    if getattr(args, "port", None) is not None:
+        raise supervisor.SupervisorError("--port names one instance's port; drop it with --all.")
+
+
 def _cmd_start(args: argparse.Namespace) -> int:
     if args.foreground:
         supervisor.run_foreground(host=args.host, port=args.port, log_level=args.log_level)
         return 0
+    if args.all:
+        _refuse_port_with_all(args)
+        return _print_outcomes(
+            supervisor_fleet.each(
+                lambda cfg: supervisor.start(host=args.host, log_level=args.log_level, cfg=cfg)
+            ),
+            "running",
+        )
     before = supervisor.status()
     status = supervisor.start(host=args.host, port=args.port, log_level=args.log_level)
     if before.running:
@@ -49,7 +79,16 @@ def _cmd_start(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_stop(_args: argparse.Namespace) -> int:
+def _cmd_stop(args: argparse.Namespace) -> int:
+    if args.all:
+        failed = 0
+        for outcome in supervisor_fleet.stop():
+            if outcome.error:
+                failed += 1
+                print(f"{outcome.instance.name}: error: {outcome.error}", file=sys.stderr)
+            else:
+                print(f"{outcome.instance.name}: {'stopped' if outcome.stopped else 'not running'}")
+        return 1 if failed else 0
     if supervisor.stop():
         print("Precursor stopped.")
     else:
@@ -58,31 +97,41 @@ def _cmd_stop(_args: argparse.Namespace) -> int:
 
 
 def _cmd_restart(args: argparse.Namespace) -> int:
+    if args.all:
+        _refuse_port_with_all(args)
+        running = supervisor_fleet.running()
+        outcomes = supervisor_fleet.each(
+            lambda cfg: supervisor.restart(host=args.host, log_level=args.log_level, cfg=cfg),
+            running,
+        )
+        return _print_outcomes(outcomes, "restarted")
     status = supervisor.restart(host=args.host, port=args.port, log_level=args.log_level)
     _print_status(status, as_json=False)
     return 0
 
 
+def _status_all(as_json: bool) -> int:
+    from precursor.backend import instances
+
+    rows = [(i.name, supervisor.status(i.settings())) for i in instances.all_instances()]
+    if as_json:
+        print(json.dumps([{"name": name, **status.as_dict()} for name, status in rows], indent=2))
+    else:
+        for name, status in rows:
+            where = status.state.url if status.running and status.state else "not running"
+            print(f"{name}: {where}")
+    return 0 if any(status.running for _name, status in rows) else 1
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
+    if args.all:
+        return _status_all(args.json)
     status = supervisor.status()
     _print_status(status, as_json=args.json)
     return 0 if status.running else 1
 
 
-def _default_instance_only(action: str) -> None:
-    # Login items still have one fixed name (launchd label, systemd unit, Run
-    # value), so installing them for a named instance would replace or remove
-    # the default instance's. Per-instance units come with #569's second step.
-    name = get_settings().instance
-    if name != "default":
-        raise autostart.AutostartError(
-            f"`service {action}` is not supported for a named instance yet ({name!r}); "
-            f"use `precursor --instance {name} service start` instead."
-        )
-
-
 def _cmd_install(args: argparse.Namespace) -> int:
-    _default_instance_only("install")
     # Before the login item exists, so the unit it registers starts on a port it
     # can actually bind. launchd/systemd start the job as part of registering it,
     # and a busy port would otherwise leave them retrying a doomed bind forever.
@@ -95,7 +144,7 @@ def _cmd_install(args: argparse.Namespace) -> int:
     if reservation.env_file:
         print(f"Port {reservation.port} saved to {reservation.env_file}")
 
-    info = autostart.install(autostart.APP)
+    info = autostart.install(autostart.app_unit(get_settings().instance))
     print(f"Autostart installed ({info.kind}): {info.path}")
 
     # The tray is a second, independent login item — the icon coming back at
@@ -143,10 +192,25 @@ def _cmd_install(args: argparse.Namespace) -> int:
     return 0
 
 
+def _other_app_units_installed() -> bool:
+    from precursor.backend import instances
+
+    current = get_settings().instance
+    return any(
+        autostart.info(autostart.app_unit(i.name)).installed
+        for i in instances.all_instances()
+        if i.name != current
+    )
+
+
 def _cmd_uninstall(_args: argparse.Namespace) -> int:
-    _default_instance_only("uninstall")
-    for info in autostart.uninstall_all():
-        print(f"Autostart removed ({info.kind}): {info.unit}")
+    unit = autostart.app_unit(get_settings().instance)
+    info = autostart.uninstall(unit)
+    print(f"Autostart removed ({info.kind}): {unit.label}")
+    # One tray serves every instance: it goes with the last login item.
+    if not _other_app_units_installed():
+        tray_info = autostart.uninstall(autostart.TRAY)
+        print(f"Autostart removed ({tray_info.kind}): {autostart.TRAY.label}")
     if os.name == "nt":
         # launchd and systemd stop a unit as they unload it. A Windows Run entry
         # is only a command, so removing it leaves the processes running — and
@@ -189,16 +253,15 @@ def _cmd_update(args: argparse.Namespace) -> int:
         # Finished by a helper once this process exits — including the restarts.
         print(updates.apply(info))
         return 0
-    print(updates.apply(info))
-    was_running = supervisor.status().running
-    if was_running:
-        # Restart so the new code is actually serving; the child re-execs from
-        # the freshly installed interpreter environment.
-        _print_status(supervisor.restart(), as_json=False)
-    else:
-        print("Precursor is not running — start it with `precursor service start`.")
+    # One install serves every instance: stop the running ones, upgrade once,
+    # and start exactly those again, on the new code.
+    summary, outcomes = supervisor_fleet.while_stopped(lambda: updates.apply(info))
+    print(summary)
+    code = _print_outcomes(outcomes, "restarted") if outcomes else 0
+    if not outcomes:
+        print("No instance was running — start one with `precursor service start`.")
     _restart_tray_after_update()
-    return 0
+    return code
 
 
 def _restart_tray_after_update() -> None:
@@ -268,6 +331,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--log-level", default=None, help="uvicorn log level.")
         return p
 
+    def _with_all(p: argparse.ArgumentParser, text: str) -> argparse.ArgumentParser:
+        p.add_argument("--all", action="store_true", help=text)
+        return p
+
     start = _with_run_args(sub.add_parser("start", help="Start a background instance."))
     start.add_argument(
         "--foreground",
@@ -276,14 +343,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     start.set_defaults(func=_cmd_start)
 
-    sub.add_parser("stop", help="Stop the background instance.").set_defaults(func=_cmd_stop)
+    _with_all(start, "Start every registered instance.")
 
-    _with_run_args(sub.add_parser("restart", help="Restart the background instance.")).set_defaults(
-        func=_cmd_restart
-    )
+    _with_all(
+        sub.add_parser("stop", help="Stop the background instance."),
+        "Stop every registered instance.",
+    ).set_defaults(func=_cmd_stop)
+
+    _with_all(
+        _with_run_args(sub.add_parser("restart", help="Restart the background instance.")),
+        "Restart every running instance.",
+    ).set_defaults(func=_cmd_restart)
 
     status = sub.add_parser("status", help="Show whether an instance is running.")
     status.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+    _with_all(status, "Every registered instance (with --json: a list).")
     status.set_defaults(func=_cmd_status)
 
     install = sub.add_parser(

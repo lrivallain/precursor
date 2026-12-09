@@ -20,11 +20,11 @@ import contextlib
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from precursor.backend.config import get_settings, is_source_checkout, user_data_dir
+from precursor.backend.config import Settings, get_settings, is_source_checkout, user_data_dir
 
 DEFAULT = "default"
 INSTANCE_ENV_VAR = "PRECURSOR_INSTANCE"
@@ -32,6 +32,17 @@ ENV_FILE_ENV_VAR = "PRECURSOR_ENV_FILE"
 _PORT_ENV_VAR = "PRECURSOR_PORT"
 _REGISTRY_FILENAME = "instances.json"
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+# Taken by the login item of the one tray (autostart.TRAY): an instance of that
+# name would share its launchd label, systemd unit and Run value.
+_RESERVED = frozenset({"tray"})
+# What `select` exports for a named instance.
+EXPORTED_VARS = (
+    INSTANCE_ENV_VAR,
+    "PRECURSOR_DATA_DIR",
+    "PRECURSOR_DATABASE_URL",
+    ENV_FILE_ENV_VAR,
+    "PRECURSOR_INSTANCE_COLOR",
+)
 # How far `add` scans for a free port above the highest one already taken.
 _PORT_SCAN = 100
 
@@ -57,6 +68,24 @@ class Instance:
         # database where it is.
         return f"sqlite+aiosqlite:///{(Path(self.data_dir) / 'precursor.db').as_posix()}"
 
+    def settings(self) -> Settings:
+        """This instance's settings, whichever instance the calling process is.
+
+        What lets one process (``service … --all``, the tray) drive several
+        instances: each call reads the instance's own ``.env``, and the
+        explicit values win over whatever this process exported for itself.
+        """
+        if self.name != DEFAULT:
+            return Settings(
+                _env_file=self.env_file,
+                data_dir=self.data_dir,
+                database_url=self.database_url,
+                instance=self.name,
+                instance_color=self.color,
+            )
+        with _default_environ():
+            return Settings(_env_file=_default_env_file())
+
 
 def root() -> Path:
     """Where the registry and the named instances' directories live.
@@ -80,9 +109,30 @@ def _default_env_file() -> Path:
     return root().parent / ".env" if is_source_checkout() else root() / ".env"
 
 
+@contextlib.contextmanager
+def _default_environ() -> Iterator[None]:
+    """The environment as the ``default`` instance sees it.
+
+    A process that selected a named instance exported that instance's data
+    directory and database; ``default`` must not read them. Only that case
+    touches ``os.environ`` (briefly, while settings are built): otherwise the
+    variables are the default instance's own.
+    """
+    if not os.environ.get(INSTANCE_ENV_VAR):
+        yield
+        return
+    saved = {key: os.environ.pop(key) for key in EXPORTED_VARS if key in os.environ}
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
+
+
 def validate_name(name: str) -> str:
     if name == DEFAULT:
         raise InstanceError(f"'{DEFAULT}' is the built-in instance and can't be added or removed.")
+    if name in _RESERVED:
+        raise InstanceError(f"{name!r} is reserved; choose another name.")
     if not _NAME_RE.match(name):
         raise InstanceError(
             f"Invalid instance name {name!r}: use 1-32 lowercase letters, digits or dashes."

@@ -2,8 +2,9 @@
 
 Set from the Settings panel but read by the tray, a separate process that runs
 whether or not the app is up and never opens the database. So they live in a
-small JSON file in the data directory, next to ``runtime.json`` and
-``tray.json``, rather than in the ``AppSetting`` table.
+small JSON file rather than in the ``AppSetting`` table. One install serves
+every named instance (``instances.py``), so the file sits beside the instance
+registry, not in one instance's data directory.
 
 The ``PRECURSOR_UPDATE_CHANNEL`` and ``PRECURSOR_UPDATE_NOTIFY`` environment
 variables are the factory defaults until the user saves a choice here.
@@ -42,6 +43,13 @@ class UpdatePrefs:
 
 
 def _path() -> Path:
+    from precursor.backend import instances
+
+    return instances.root() / _FILENAME
+
+
+def _legacy_path() -> Path:
+    """Where releases before named instances kept the file: the data directory."""
     return Path(get_settings().data_dir) / _FILENAME
 
 
@@ -61,8 +69,13 @@ def _env_defaults() -> UpdatePrefs:
 def load() -> UpdatePrefs:
     """The saved preferences over the environment defaults."""
     prefs = _env_defaults()
+    path = _path()
+    # Until the first save writes the shared file, the old one still holds the
+    # user's choice.
+    if not path.is_file():
+        path = _legacy_path()
     try:
-        raw = json.loads(_path().read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return prefs
     if not isinstance(raw, dict):

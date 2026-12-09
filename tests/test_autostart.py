@@ -631,7 +631,9 @@ def test_install_starts_what_a_run_entry_only_starts_at_login(
     monkeypatch.setattr(
         supervisor, "reserve_port", lambda **_kw: supervisor.PortReservation(port=8000)
     )
-    monkeypatch.setattr(supervisor, "status", lambda: supervisor.Status(running=False, state=None))
+    monkeypatch.setattr(
+        supervisor, "status", lambda *_a, **_k: supervisor.Status(running=False, state=None)
+    )
     started: list[bool] = []
     monkeypatch.setattr(
         supervisor,
@@ -670,7 +672,9 @@ def test_a_headless_install_skips_the_tray_and_points_at_lingering(
     monkeypatch.setattr(
         supervisor, "reserve_port", lambda **_kw: supervisor.PortReservation(port=8000)
     )
-    monkeypatch.setattr(supervisor, "status", lambda: supervisor.Status(running=False, state=None))
+    monkeypatch.setattr(
+        supervisor, "status", lambda *_a, **_k: supervisor.Status(running=False, state=None)
+    )
     monkeypatch.setattr(
         supervisor, "start", lambda **_kw: supervisor.Status(running=False, state=None)
     )
@@ -691,7 +695,7 @@ def test_uninstall_on_windows_stops_what_the_entries_started(
     from precursor.backend import service_cli, tray
 
     stopped: list[str] = []
-    monkeypatch.setattr(supervisor, "stop", lambda: stopped.append("app") or True)
+    monkeypatch.setattr(supervisor, "stop", lambda **_k: stopped.append("app") or True)
     monkeypatch.setattr(tray, "stop_running", lambda: stopped.append("tray") or True)
     assert service_cli.main(["uninstall"]) == 0
     assert stopped == ["app", "tray"]

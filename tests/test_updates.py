@@ -522,8 +522,10 @@ def test_a_windows_update_stops_everything_and_hands_off(
     _install_extras(monkeypatch, tmp_path, ["tray", "kanban"])
     monkeypatch.setattr(updates.shutil, "which", lambda _name: "C:/uv/uv.exe")
     stopped: list[str] = []
-    monkeypatch.setattr(supervisor, "status", lambda: supervisor.Status(running=True, state=None))
-    monkeypatch.setattr(supervisor, "stop", lambda: stopped.append("app") or True)
+    monkeypatch.setattr(
+        supervisor, "status", lambda *_a, **_k: supervisor.Status(running=True, state=None)
+    )
+    monkeypatch.setattr(supervisor, "stop", lambda **_k: stopped.append("app") or True)
     monkeypatch.setattr(tray, "stop_running", lambda: stopped.append("tray") or True)
     spawned: list[list[str]] = []
     monkeypatch.setattr(winproc, "spawn_detached", lambda argv, **_kw: spawned.append(argv))
@@ -541,5 +543,6 @@ def test_a_windows_update_stops_everything_and_hands_off(
     # The plugin-less retry rides along, as it does in-process.
     assert len(job["commands"]) == 2
     assert "kanban" in job["summaries"][1]
-    assert job["app_command"][-2:] == ["service", "start"]
+    [app_command] = job["app_commands"]  # one per instance that was running
+    assert app_command[-2:] == ["service", "start"]
     assert job["tray_command"][-1] == "tray"

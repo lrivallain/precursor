@@ -68,6 +68,14 @@ def test_a_successful_install_restarts_the_app_and_the_tray(tmp_path: Path) -> N
     assert icon.read_text() == "ran"
 
 
+def test_every_instance_that_was_running_is_started_again(tmp_path: Path) -> None:
+    default, work = tmp_path / "default", tmp_path / "work"
+    job = _job(tmp_path, app_commands=[_write(default), _write(work)])
+
+    assert windows_updater.run(job, io.StringIO())["ok"] is True
+    assert default.read_text() == work.read_text() == "ran"
+
+
 def test_the_fallback_install_is_reported_as_such(tmp_path: Path) -> None:
     job = _job(
         tmp_path,
