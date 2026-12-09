@@ -97,13 +97,8 @@ class Instance:
                 instance_color=self.color,
                 **port,
             )
-        # The `.env` the supervisor's `default` reads: in its working directory,
-        # which for an installed wheel is the data directory, wherever it is.
-        env_file = _default_env_file()
-        if not is_source_checkout():
-            env_file = Path(self.data_dir) / ".env"
         with _default_environ():
-            return Settings(_env_file=env_file, data_dir=self.data_dir)
+            return Settings(_env_file=_runtime_env_file(self), data_dir=self.data_dir)
 
 
 def root() -> Path:
@@ -289,6 +284,15 @@ def _default_setting(key: str) -> str | None:
     return env_file_value(_default_env_file(), key)
 
 
+def _runtime_env_file(instance: Instance) -> Path:
+    """The ``.env`` the supervised ``default`` reads: the one in its working
+    directory, which for an installed wheel is its data directory, wherever
+    ``PRECURSOR_DATA_DIR`` moved it (the repository root in a checkout)."""
+    if is_source_checkout():
+        return _default_env_file()
+    return Path(instance.data_dir) / ".env"
+
+
 def default_instance() -> Instance:
     configured = _default_setting(_DATA_DIR_ENV_VAR)
     if not configured:
@@ -340,13 +344,24 @@ def env_file_port(path: Path) -> int | None:
 
 def port_of(instance: Instance) -> int:
     if instance.name == DEFAULT:
-        port = _as_port(_default_setting(_PORT_ENV_VAR))
+        port = _as_port(_default_port_setting(instance))
     else:
         port = env_file_port(instance.env_file)
     if port is not None:
         return port
     default: int = type(get_settings()).model_fields["port"].default
     return default
+
+
+def _default_port_setting(instance: Instance) -> str | None:
+    """``default``'s port, from the ``.env`` it actually reads (see
+    :meth:`Instance.settings`), unless this process is ``default`` and its
+    environment sets one."""
+    if not os.environ.get(INSTANCE_ENV_VAR, "").strip():
+        value = os.environ.get(_PORT_ENV_VAR, "").strip()
+        if value:
+            return value
+    return env_file_value(_runtime_env_file(instance), _PORT_ENV_VAR)
 
 
 def port_in_use(port: int) -> bool:

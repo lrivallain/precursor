@@ -561,3 +561,17 @@ def test_a_login_item_that_will_not_stop_is_an_error(monkeypatch: pytest.MonkeyP
     with pytest.raises(supervisor.SupervisorError, match="did not stop"):
         supervisor.stop(timeout=0)
     assert supervisor.status().running is True  # its record is kept
+
+
+def test_a_relocated_default_keeps_its_port(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(config, "is_source_checkout", lambda: False)
+    monkeypatch.setattr(instances, "is_source_checkout", lambda: False)
+    data = tmp_path / "elsewhere"
+    data.mkdir()
+    (data / ".env").write_text("PRECURSOR_PORT=8555\n", encoding="utf-8")
+    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(data))
+    assert instances.port_of(instances.default_instance()) == 8555
+    _, port = instances.add("work")
+    assert port == 8556  # never the default's own port
