@@ -111,7 +111,7 @@ def _try_lock(handle: Any) -> bool:
     return True
 
 
-def _take_lock(path: str | None, log: _Log, *, timeout: float = _WAIT_SECONDS) -> Any:
+def _take_lock(path: str | None, log: _Log) -> Any:
     """Take the update lock over from the caller, as it exits; held until we do.
 
     The same byte ``file_lock`` locks (this script runs ``-I``, stdlib only), so
@@ -120,11 +120,13 @@ def _take_lock(path: str | None, log: _Log, *, timeout: float = _WAIT_SECONDS) -
     if not path:
         return None
     handle = Path(path).open("a+b")  # noqa: SIM115 - held for the run
-    deadline = time.monotonic() + timeout
+    # Never installs without it: another installer may be replacing the same
+    # environment. The OS drops a dead holder's lock, so only a live one waits.
+    deadline: float | None = time.monotonic() + _WAIT_SECONDS
     while not _try_lock(handle):
-        if time.monotonic() >= deadline:
-            log("The update lock is still held; installing anyway.")
-            break
+        if deadline is not None and time.monotonic() >= deadline:
+            log("Another update holds the update lock; waiting for it to finish.")
+            deadline = None
         time.sleep(0.05)
     return handle
 

@@ -95,6 +95,25 @@ open({str(probe)!r}, "w").write(state)
         assert free
 
 
+def test_the_helper_never_installs_without_the_update_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from precursor.backend import file_lock
+
+    lock, installed = tmp_path / "update.lock", tmp_path / "installed"
+    job = _job(tmp_path, lock=str(lock), commands=[_write(installed)])
+    log = io.StringIO()
+    with file_lock.held(lock):
+        helper = threading.Thread(target=windows_updater.run, args=(job, log))
+        monkeypatch.setattr(windows_updater, "_WAIT_SECONDS", 0.1)
+        helper.start()
+        helper.join(timeout=1)
+        assert helper.is_alive() and not installed.exists()  # still waiting
+    helper.join(timeout=30)
+    assert installed.read_text() == "ran"
+    assert "waiting for it to finish" in log.getvalue()
+
+
 def test_every_instance_that_was_running_is_started_again(tmp_path: Path) -> None:
     default, work = tmp_path / "default", tmp_path / "work"
     job = _job(tmp_path, app_commands=[_write(default), _write(work)])
