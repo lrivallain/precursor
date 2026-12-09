@@ -431,9 +431,14 @@ class TrayApp:
                 return
             # Every instance runs this install: stop the running ones (read
             # live, not from the polled copy), upgrade once, start those again.
-            summary, _ = supervisor_fleet.while_stopped(lambda: updates.apply(info))
+            summary, outcomes = supervisor_fleet.while_stopped(lambda: updates.apply(info))
             self._update = updates.check(force=True)
-            self._notify("Precursor updated", summary)
+            # Not raised: the icon must still restart onto the new code.
+            if failed := supervisor_fleet.failures(outcomes):
+                logger.error("Instances did not restart after the update: %s", failed)
+                self._notify("Precursor updated, but not restarted", failed)
+            else:
+                self._notify("Precursor updated", summary)
             self._restart_self()
 
         self._in_background(_UPDATING, _run)

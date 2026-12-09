@@ -49,7 +49,9 @@ def port_is_pinned(cfg: Settings | None = None) -> bool:
     break whatever depends on that number. The default is only a starting guess,
     so it may be bumped when the port turns out to be taken.
     """
-    if os.environ.get(PORT_ENV_VAR, "").strip():
+    # The environment pins the port of this process's own instance only.
+    own = cfg is None or cfg.instance == get_settings().instance
+    if own and os.environ.get(PORT_ENV_VAR, "").strip():
         return True
     return env_file_port(env_file(cfg)) is not None
 

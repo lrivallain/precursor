@@ -355,3 +355,66 @@ def test_an_instances_settings_keep_a_database_its_env_file_sets() -> None:
     with work.env_file.open("a", encoding="utf-8") as handle:
         handle.write("PRECURSOR_DATABASE_URL=postgresql+asyncpg://u:p@localhost/work\n")
     assert work.settings().database_url == "postgresql+asyncpg://u:p@localhost/work"
+
+
+# --- review round ------------------------------------------------------------------
+
+
+def test_the_callers_port_does_not_leak_into_another_instance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _work()
+    monkeypatch.setenv("PRECURSOR_PORT", "8000")  # the default's own override
+    work = instances.find("work")
+    assert work is not None
+    assert work.settings().port == 9100
+    assert supervisor_ports.port_is_pinned(work.settings()) is True  # by its .env
+    assert supervisor_ports.port_is_pinned() is True  # the env pins the caller's
+
+    # A named caller's inherited port is not the default's either.
+    instances.select(["--instance", "work"])
+    monkeypatch.setenv("PRECURSOR_PORT", "9100")
+    assert instances.default_instance().settings().port == 8000
+    assert os.environ["PRECURSOR_PORT"] == "9100"
+
+
+def test_a_login_item_failure_does_not_stop_the_others(monkeypatch: pytest.MonkeyPatch) -> None:
+    _work()
+
+    def _start(**kw: object) -> supervisor.Status:
+        cfg = kw["cfg"]
+        assert isinstance(cfg, config.Settings)
+        if cfg.instance == "default":
+            raise autostart.AutostartError("launchctl said no")
+        return supervisor.Status(True, None)
+
+    monkeypatch.setattr(supervisor, "start", _start)
+    outcomes = supervisor_fleet.start()
+    assert [(o.instance.name, o.error) for o in outcomes] == [
+        ("default", "launchctl said no"),
+        ("work", None),
+    ]
+    assert supervisor_fleet.failures(outcomes) == "default: launchctl said no"
+
+
+def test_an_update_refuses_while_a_terminal_instance_listens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _work()
+    monkeypatch.setattr(instances, "port_in_use", lambda port: port == 9100)
+    applied: list[str] = []
+    with pytest.raises(supervisor.SupervisorError, match="work runs outside the service"):
+        supervisor_fleet.while_stopped(lambda: applied.append("apply"))
+    assert applied == []
+
+
+def test_an_instance_with_a_login_item_is_not_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _work()
+    monkeypatch.setattr(
+        autostart,
+        "info",
+        lambda unit: autostart.AutostartInfo(unit.key, True, unit.instance == "work", "launchd"),
+    )
+    with pytest.raises(instances.InstanceError, match="service uninstall"):
+        instances.remove("work")
+    assert instances.find("work") is not None

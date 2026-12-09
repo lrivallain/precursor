@@ -10,9 +10,13 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from precursor.backend import instances, supervisor
+from precursor.backend import autostart, instances, supervisor
 from precursor.backend.config import Settings
 from precursor.backend.instances import Instance
+
+# What one instance's start/stop may raise without stopping the others: a login
+# item (launchd/systemd) can refuse as well as the supervisor.
+_LIFECYCLE_ERRORS = (supervisor.SupervisorError, autostart.AutostartError)
 
 
 @dataclass(frozen=True)
@@ -35,7 +39,7 @@ def each(
     for instance in instances.all_instances() if items is None else items:
         try:
             outcomes.append(Outcome(instance, status=action(instance.settings())))
-        except supervisor.SupervisorError as exc:
+        except _LIFECYCLE_ERRORS as exc:
             outcomes.append(Outcome(instance, error=str(exc)))
     return outcomes
 
@@ -53,17 +57,42 @@ def stop(items: Iterable[Instance] | None = None) -> list[Outcome]:
     for instance in instances.all_instances() if items is None else items:
         try:
             outcomes.append(Outcome(instance, stopped=supervisor.stop(cfg=instance.settings())))
-        except supervisor.SupervisorError as exc:
+        except _LIFECYCLE_ERRORS as exc:
             outcomes.append(Outcome(instance, error=str(exc)))
     return outcomes
+
+
+def refuse_unmanaged() -> None:
+    """Refuse an update while an instance runs that nothing here can stop.
+
+    ``precursor --instance <name>`` in a terminal records no runtime state, so
+    it can't be stopped and restarted; replacing the install under it would
+    leave it on stale code (and on Windows, holding the files).
+    """
+    listening = [
+        i.name for i in instances.all_instances() if instances.state_of(i)[0] == "listening"
+    ]
+    if listening:
+        names = ", ".join(listening)
+        raise supervisor.SupervisorError(
+            f"Not updating: {names} runs outside the service (started in a terminal?). "
+            "Stop it there first, then update."
+        )
+
+
+def failures(outcomes: list[Outcome]) -> str:
+    """``"work: <error>; …"`` for the outcomes that failed, empty when none did."""
+    return "; ".join(f"{o.instance.name}: {o.error}" for o in outcomes if o.error)
 
 
 def while_stopped[T](apply: Callable[[], T]) -> tuple[T, list[Outcome]]:
     """Stop the running instances, call ``apply``, then start exactly those again.
 
     They are started again even when ``apply`` fails, on whatever code is then
-    installed, so a failed update never leaves them down.
+    installed, so a failed update never leaves them down. Refuses first while
+    an instance runs that can't be stopped (:func:`refuse_unmanaged`).
     """
+    refuse_unmanaged()
     stopped = [o.instance for o in stop(running()) if o.stopped]
     try:
         result = apply()

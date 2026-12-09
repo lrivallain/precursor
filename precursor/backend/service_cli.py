@@ -212,7 +212,8 @@ def _cmd_uninstall(_args: argparse.Namespace) -> int:
     info = autostart.uninstall(unit)
     print(f"Autostart removed ({info.kind}): {unit.label}")
     # One tray serves every instance: it goes with the last login item.
-    if not _other_app_units_installed():
+    last = not _other_app_units_installed()
+    if last:
         tray_info = autostart.uninstall(autostart.TRAY)
         print(f"Autostart removed ({tray_info.kind}): {autostart.TRAY.label}")
     if os.name == "nt":
@@ -224,7 +225,7 @@ def _cmd_uninstall(_args: argparse.Namespace) -> int:
 
         if supervisor.stop():
             print("Precursor stopped.")
-        if tray.stop_running():
+        if last and tray.stop_running():
             print("Menu-bar icon stopped.")
     return 0
 

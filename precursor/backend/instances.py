@@ -83,14 +83,19 @@ class Instance:
         instances: each call reads the instance's own ``.env``, and the
         explicit values win over whatever this process exported for itself.
         A database set in the instance's ``.env`` wins, as in :func:`select`.
+        So does its port, unless this process *is* the instance: a
+        ``PRECURSOR_PORT`` in the caller's environment is the caller's own.
         """
         if self.name != DEFAULT:
+            own = os.environ.get(INSTANCE_ENV_VAR, "").strip() == self.name
+            port: dict[str, Any] = {} if own else {"port": port_of(self)}
             return Settings(
                 _env_file=self.env_file,
                 data_dir=self.data_dir,
                 database_url=env_file_value(self.env_file, _DATABASE_ENV_VAR) or self.database_url,
                 instance=self.name,
                 instance_color=self.color,
+                **port,
             )
         with _default_environ():
             return Settings(_env_file=_default_env_file())
@@ -123,14 +128,15 @@ def _default_environ() -> Iterator[None]:
     """The environment as the ``default`` instance sees it.
 
     A process that selected a named instance exported that instance's data
-    directory and database; ``default`` must not read them. Only that case
-    touches ``os.environ`` (briefly, while settings are built): otherwise the
-    variables are the default instance's own.
+    directory and database, and may carry the port it bound; ``default`` must
+    not read them. Only that case touches ``os.environ`` (briefly, while
+    settings are built): otherwise the variables are the default instance's own.
     """
     if not os.environ.get(INSTANCE_ENV_VAR):
         yield
         return
-    saved = {key: os.environ.pop(key) for key in EXPORTED_VARS if key in os.environ}
+    keys = (*EXPORTED_VARS, _PORT_ENV_VAR)
+    saved = {key: os.environ.pop(key) for key in keys if key in os.environ}
     try:
         yield
     finally:
@@ -394,8 +400,21 @@ def _remove(name: str) -> Instance:
             f"Instance {name!r} is running: stop it first "
             f"(`precursor --instance {name} service stop`)."
         )
+    if _has_login_item(name):
+        # Removed first, it would start an unknown instance at every login, and
+        # `--instance {name} service uninstall` could no longer reach it.
+        raise InstanceError(
+            f"Instance {name!r} has a login item: remove it first "
+            f"(`precursor --instance {name} service uninstall`)."
+        )
     _save([i for i in existing if i.name != name])
     return instance
+
+
+def _has_login_item(name: str) -> bool:
+    from precursor.backend import autostart
+
+    return autostart.info(autostart.app_unit(name)).installed
 
 
 def _take_flag(args: list[str]) -> tuple[str | None, list[str]]:

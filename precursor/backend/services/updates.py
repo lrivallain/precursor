@@ -552,6 +552,7 @@ def _apply_out_of_process(
         result.unlink()
 
     # Every instance runs from the environment the update replaces.
+    supervisor_fleet.refuse_unmanaged()
     stopped = [o.instance for o in supervisor_fleet.stop(supervisor_fleet.running()) if o.stopped]
     was_running = bool(stopped)
     caller_is_tray = tray.is_current_process()
@@ -574,7 +575,10 @@ def _apply_out_of_process(
                 "-P",
                 "-m",
                 "precursor.backend",
-                *(["--instance", i.name] if i.name != "default" else []),
+                # Explicit, `default` included: the helper inherits the
+                # environment of whichever instance ran the update.
+                "--instance",
+                i.name,
                 "service",
                 "start",
             ]
