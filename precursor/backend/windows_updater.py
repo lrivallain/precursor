@@ -166,7 +166,7 @@ def _restart(job: dict[str, Any], log: _Log) -> None:
             flags = _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
             subprocess.Popen(
                 tray,
-                cwd=cwd,
+                cwd=job.get("tray_cwd") or cwd,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

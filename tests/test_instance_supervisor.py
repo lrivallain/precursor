@@ -552,3 +552,12 @@ def test_stopping_a_login_item_waits_for_the_claim_to_go(monkeypatch: pytest.Mon
     monkeypatch.setattr(supervisor.time, "sleep", lambda _s: None)
     supervisor.stop(timeout=5)
     assert next(claims, "drained") == "drained"
+
+
+def test_a_login_item_that_will_not_stop_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    supervisor._write_state(_state(os.getpid(), 8000))
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a: autostart.APP)
+    monkeypatch.setattr(autostart, "stop_unit", lambda _unit: None)
+    with pytest.raises(supervisor.SupervisorError, match="did not stop"):
+        supervisor.stop(timeout=0)
+    assert supervisor.status().running is True  # its record is kept

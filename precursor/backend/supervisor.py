@@ -519,6 +519,13 @@ def stop(*, timeout: float = _STOP_TIMEOUT_SECONDS, cfg: Settings | None = None)
             if not status(cfg).running and not data_dir_in_use(_cfg(cfg).data_dir):
                 break
             time.sleep(0.2)
+        else:
+            # Still alive: its record stays, and nobody may act as if it stopped
+            # (an update would replace the install under it).
+            raise SupervisorError(
+                f"The {unit.title} login item did not stop within {int(timeout)}s. "
+                f"See {_log_path(cfg)}."
+            )
         _clear_state(cfg=cfg)
         return was_running
 

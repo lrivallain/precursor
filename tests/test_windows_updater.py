@@ -76,6 +76,18 @@ def test_every_instance_that_was_running_is_started_again(tmp_path: Path) -> Non
     assert default.read_text() == work.read_text() == "ran"
 
 
+def test_the_tray_restarts_in_its_own_directory(tmp_path: Path) -> None:
+    tray_dir = tmp_path / "default"
+    tray_dir.mkdir()
+    job = _job(tmp_path, tray_command=_py("import os; open('cwd', 'w').write(os.getcwd())"))
+    job["tray_cwd"] = str(tray_dir)
+    windows_updater.run(job, io.StringIO())
+    deadline = time.monotonic() + 30  # spawned, not waited on
+    while not (tray_dir / "cwd").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert (tray_dir / "cwd").exists()
+
+
 def test_the_fallback_install_is_reported_as_such(tmp_path: Path) -> None:
     job = _job(
         tmp_path,

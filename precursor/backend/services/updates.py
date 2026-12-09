@@ -40,7 +40,7 @@ import httpx
 
 from precursor import __version__
 from precursor.backend import uv_receipt, winproc
-from precursor.backend.config import get_settings, is_source_checkout
+from precursor.backend.config import Settings, get_settings, is_source_checkout
 from precursor.backend.services import update_prefs
 from precursor.backend.services.update_prefs import Channel
 
@@ -531,6 +531,12 @@ def _base_interpreter() -> str:
     return str(console if console.is_file() else base)
 
 
+def _default_settings() -> Settings:
+    from precursor.backend import instances
+
+    return instances.default_instance().settings()
+
+
 def _default_scoped(command: list[str]) -> list[str]:
     """``command`` selecting ``default`` explicitly: the helper runs it with the
     environment of whichever instance ran the update, and the tray is the
@@ -599,6 +605,9 @@ def _apply_out_of_process(
         ],
         "tray_command": _default_scoped(windows_command(TRAY)) if tray_was_running else None,
         "cwd": str(supervisor.working_dir()),
+        # The tray is the default instance's: its own directory, where a `.env`
+        # is read, not the one of whichever instance ran the update.
+        "tray_cwd": str(supervisor.working_dir(_default_settings())),
         "log": str(logs / WINDOWS_UPDATE_LOG),
         "result": str(result),
         "from_version": info.current_version,
