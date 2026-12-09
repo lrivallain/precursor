@@ -437,7 +437,14 @@ def _add(name: str, port: int | None, color: str) -> tuple[Instance, int]:
     chosen = _pick_port({port_of(i) for i in all_instances()}, kept if kept is not None else port)
     Path(instance.data_dir).mkdir(parents=True, exist_ok=True)
     if kept is None:
+        # A kept `.env` may not end with a newline: don't glue onto its last line.
+        try:
+            unterminated = not instance.env_file.read_bytes().endswith(b"\n")
+        except FileNotFoundError:
+            unterminated = False
         with instance.env_file.open("a", encoding="utf-8") as handle:
+            if unterminated and instance.env_file.stat().st_size:
+                handle.write("\n")
             handle.write(f"# Instance {name!r}, added by `precursor instance add`.\n")
             handle.write(f"{_PORT_ENV_VAR}={chosen}\n")
     _save([*existing, instance])
