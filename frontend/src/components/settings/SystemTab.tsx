@@ -76,6 +76,29 @@ export function SystemTab({
       </section>
 
       <section className="space-y-3">
+        <h3 className="text-sm font-medium">Sub-sessions</h3>
+        <p className="text-[11px] text-muted">
+          Limits on the conversations a model spawns through the{" "}
+          <span className="font-medium">Sub-sessions</span> MCP capability.
+        </p>
+        {numField("Maximum depth", "sub_sessions_max_depth", {
+          min: 1,
+          max: 5,
+          help: "How many levels of delegation: 1 lets a conversation spawn sub-sessions that can't spawn in turn.",
+        })}
+        {numField("Running sub-sessions per conversation", "sub_sessions_max_children", {
+          min: 1,
+          max: 20,
+          help: "How many sub-sessions one conversation may have working at once; further spawns are refused.",
+        })}
+        {numField("Running sub-sessions in total", "sub_sessions_max_running", {
+          min: 1,
+          max: 20,
+          help: "How many sub-session turns run at the same time across the app; further ones wait in a queue.",
+        })}
+      </section>
+
+      <section className="space-y-3">
         <h3 className="text-sm font-medium">Storage / retention</h3>
         {numField("Tool result & thinking retention (days)", "tool_result_retention_days", {
           min: 0,

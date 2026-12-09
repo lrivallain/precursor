@@ -18,5 +18,6 @@ from precursor.backend.services.mcp.precursor_tools import (  # noqa: F401
     workspaces,
     canvas,
     step_plans,
+    sessions,
     basic,
 )

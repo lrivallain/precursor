@@ -49,7 +49,9 @@ export type BusEvent =
       workflow_status?: string | null;
       workflow_name?: string | null;
     }
-  | { type: "step-plan.changed"; step_plan_id?: number | null };
+  | { type: "step-plan.changed"; step_plan_id?: number | null }
+  /** A conversation's sub-sessions changed; `parent_id` is the parent's public id. */
+  | { type: "sub-session.changed"; parent_id?: string | null };
 
 type Handler = (event: BusEvent) => void;
 
@@ -67,6 +69,7 @@ function dispatch(type: BusEvent["type"], raw: string): void {
     meeting_session_id?: number | null;
     workflow_id?: number | null;
     step_plan_id?: number | null;
+    parent_id?: string | null;
     status?: string | null;
     name?: string | null;
   };
@@ -84,6 +87,7 @@ function dispatch(type: BusEvent["type"], raw: string): void {
     meeting_session_id: payload.meeting_session_id ?? null,
     workflow_id: payload.workflow_id ?? null,
     step_plan_id: payload.step_plan_id ?? null,
+    parent_id: payload.parent_id ?? null,
     workflow_status: payload.status ?? null,
     workflow_name: payload.name ?? null,
   } as BusEvent;
@@ -143,6 +147,9 @@ function connect(): void {
   );
   source.addEventListener("step-plan.changed", (e) =>
     dispatch("step-plan.changed", (e as MessageEvent).data),
+  );
+  source.addEventListener("sub-session.changed", (e) =>
+    dispatch("sub-session.changed", (e as MessageEvent).data),
   );
   // A background run (e.g. a scheduled /guard probe) found an MCP server parked
   // in needs_auth. Drive the app-global re-authenticate banner directly — this

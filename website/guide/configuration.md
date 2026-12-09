@@ -179,7 +179,7 @@ audio is never stored.
 | **Presets** | [Model alternatives](#optional-model-alternatives). |
 | **GitHub** | Token, default repository, issue associations. |
 | **Speech-to-text** / **Live** | Azure Speech sign-in; the Live section, insights model, [transcript retention](/features/live-sessions#transcript-retention). |
-| **MCP servers** | [Tool servers](/features/mcp) and which sections the built-in server exposes (off by default). |
+| **MCP servers** | [Tool servers](/features/mcp) and which sections the built-in server exposes (off by default), including [sub-sessions](/features/mcp#sub-sessions); their limits (depth, children per conversation, running at once) are under **System**. |
 | **Precursor IQ** | [Index](/features/iq) status and rebuild, opt-in embeddings, Ask model. |
 | **Skills** / **Roles** / **Memory** | [Skills, roles & memory](/features/skills-memory). |
 | **Collections** | [Collections](/features/collections). |

@@ -68,6 +68,7 @@ from precursor.backend.routers import (
     remote,
     roles,
     search,
+    sessions,
     settings,
     skills,
     stats,
@@ -231,6 +232,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from precursor.backend.services.reminder_ticker import get_reminder_ticker
     from precursor.backend.services.remote_access.tunnel import get_tunnel
     from precursor.backend.services.scheduler import get_scheduler
+    from precursor.backend.services.sub_session_ticker import get_sub_session_ticker
     from precursor.backend.services.telemetry.ticker import get_telemetry_ticker
     from precursor.backend.services.tool_result_ticker import get_tool_result_ticker
     from precursor.backend.services.wakeup_ticker import get_wakeup_ticker
@@ -241,6 +243,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         get_scheduler(),
         get_reminder_ticker(),
         get_wakeup_ticker(),
+        get_sub_session_ticker(),
         get_tool_result_ticker(),
         get_live_transcript_ticker(),
         get_agent_event_ticker(),
@@ -480,6 +483,7 @@ def create_app() -> FastAPI:
         canvas.router,
         reminders.router,
         wakeups.router,
+        sessions.router,
         agent_runtime.router,
         agents.router,
         workflows.router,

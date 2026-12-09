@@ -678,7 +678,7 @@ class AgentManager:
         return utcnow() + timedelta(seconds=delay)
 
     async def _advance_workflows(self, run_id: int) -> None:
-        """Advance the workflow this run belongs to, if any.
+        """Advance the workflow this run belongs to, if any, and report a sub-session.
 
         Enqueued from the completion seam when a run reaches a resting or
         terminal state. Delegates to the workflow coordinator (imported lazily to
@@ -694,6 +694,16 @@ class AgentManager:
                 await workflow_svc.advance_for_run(session, self, run_id)
         except Exception:
             logger.debug("failed to advance workflows after run %s", run_id, exc_info=True)
+        await self._sub_session_rest(run_id)
+
+    async def _sub_session_rest(self, run_id: int) -> None:
+        """Hand a sub-session agent's outcome back to its parent (``services/sub_sessions``)."""
+        try:
+            from precursor.backend.services.sub_sessions import handback
+
+            await handback.on_agent_run_rest(run_id)
+        except Exception:
+            logger.debug("failed to hand back sub-session after run %s", run_id, exc_info=True)
 
     async def release_ready_fleet(self) -> None:
         """Sweep for orphaned ``pending`` agents and start them.

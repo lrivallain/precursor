@@ -235,7 +235,19 @@ Built-in [MCP](/features/mcp) servers are toggled in **Settings → MCP servers*
 `canvas`: `iq` (`retrieve`), `iq_ask` (`ask`), `workspaces` (read),
 `workspaces_write` (create and write; opt-in even for Precursor's agents),
 `canvas` ([canvases](/features/canvas): on by default, writes only to the
-built-in Canvas workspace), `tools` (`get_datetime`, `calculate`, `date_math`, …).
+built-in Canvas workspace), `tools` (`get_datetime`, `calculate`, `date_math`, …),
+`sessions` ([sub-sessions](/features/mcp#sub-sessions); opt-in even for
+Precursor's agents).
+
+### Sub-sessions
+
+Set in **Settings → System → Sub-sessions**; they apply to the `sessions` capability:
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `sub_sessions_max_depth` | `2` | How deep a tree of [sub-sessions](/features/mcp#sub-sessions) may go (1–5). |
+| `sub_sessions_max_children` | `5` | Sub-sessions one conversation may have working at once (1–20). |
+| `sub_sessions_max_running` | `3` | Sub-sessions running app-wide (1–20); extra spawns queue. |
 
 ### WorkIQ / Agent 365 sign-in
 

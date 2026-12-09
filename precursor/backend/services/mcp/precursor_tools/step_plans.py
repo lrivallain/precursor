@@ -16,6 +16,7 @@ from precursor.backend.services.links import app_base_url
 
 if TYPE_CHECKING:
     pass
+from precursor.backend.services.mcp.precursor_tools._app import app_post
 from precursor.backend.services.mcp.precursor_tools._core import _GATED, _section_enabled, mcp
 
 # --------------------------------------------------------------------------
@@ -31,31 +32,6 @@ def _http_detail(exc: Exception) -> str:
 
 def _plan_url(plan_id: int) -> str:
     return f"{app_base_url()}/steps/{plan_id}"
-
-
-async def _app_post(path: str, payload: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """POST to the app's REST API; the error dict on failure, else ``None``.
-
-    A stdio MCP child is not the process that owns the automated run (it lives in
-    the app's event loop), so run control is delegated to the app over loopback.
-    """
-    import httpx
-
-    try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            if payload is None:
-                resp = await client.post(f"{app_base_url()}{path}")
-            else:
-                resp = await client.post(f"{app_base_url()}{path}", json=payload)
-    except httpx.HTTPError as exc:
-        return {"error": f"The Precursor app is not reachable to change the plan: {exc}"}
-    if resp.status_code >= 400:
-        try:
-            detail = resp.json().get("detail", resp.text)
-        except ValueError:
-            detail = resp.text
-        return {"error": str(detail)}
-    return None
 
 
 async def _plan_summary(plan_id: int, *, include_artifacts: bool = False) -> dict[str, Any]:
@@ -177,7 +153,7 @@ async def _launch_run(plan_id: int) -> dict[str, Any] | None:
     from precursor.backend.services.events import is_app_process, publish_step_plan_changed
 
     if not is_app_process():
-        return await _app_post(f"/api/step-plans/{plan_id}/launch")
+        return await app_post(f"/api/step-plans/{plan_id}/launch")
     try:
         async with SessionLocal() as session:
             await runner.launch(session, plan_id)
@@ -518,7 +494,7 @@ async def amend_step_plan(
                 await svc.amend_plan(session, plan_id, payload)
             await publish_step_plan_changed(plan_id)
         else:
-            failure = await _app_post(
+            failure = await app_post(
                 f"/api/step-plans/{plan_id}/amend",
                 payload.model_dump(mode="json", exclude_unset=True),
             )
@@ -696,7 +672,7 @@ async def pause_step_plan(
             async with SessionLocal() as session:
                 await runner.pause(session, plan_id)
         else:
-            failure = await _app_post(f"/api/step-plans/{plan_id}/auto/pause")
+            failure = await app_post(f"/api/step-plans/{plan_id}/auto/pause")
             if failure is not None:
                 return failure
         await publish_step_plan_changed(plan_id)

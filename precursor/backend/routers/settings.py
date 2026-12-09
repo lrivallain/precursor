@@ -80,6 +80,7 @@ from precursor.backend.services.speech_settings import (
     resolve_azure_speech_language,
     resolve_speech_config,
 )
+from precursor.backend.services.sub_session_settings import resolve_sub_session_settings
 from precursor.backend.services.tab_settings import resolve_tabs_max_mounted
 from precursor.backend.services.telemetry import prefs as telemetry_prefs
 
@@ -277,6 +278,7 @@ async def _settings_response(session: AsyncSession) -> SettingsRead:
     system.update(_updates_block())
     system.update(await _telemetry_block(session))
     system["tabs_max_mounted"] = await resolve_tabs_max_mounted(session)
+    system.update(await resolve_sub_session_settings(session))
     return _as_read(
         data, system, cmd_runner.docker_available()[0], await resolve_llm_model(session)
     )

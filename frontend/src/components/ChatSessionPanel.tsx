@@ -284,7 +284,7 @@ export function ChatSessionPanel({
               streaming={streaming}
               scrollRef={conv.scrollRef}
             />
-            <ComposerNotices deletion={conv.deletion} conversation={{ kind: "chat", id: chat.id }} />
+            <ComposerNotices deletion={conv.deletion} conversation={{ kind: "chat", id: chat.id, publicId: chat.public_id }} />
             <ConversationNotes
               notes={conv.notes}
               container="chat"

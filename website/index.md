@@ -70,7 +70,7 @@ features:
   - icon: 🔌
     title: MCP, both ways
     details: >-
-      An MCP server exposing your conversations, and an MCP client loading tools on demand: GitHub, fetch, workspaces, a command runner, WorkIQ and your own.
+      An MCP server exposing your conversations (and delegating to sub-sessions), and an MCP client loading tools on demand: GitHub, fetch, workspaces, a command runner, WorkIQ and your own.
     link: /features/mcp
     linkText: About MCP
   - icon: 🛡️

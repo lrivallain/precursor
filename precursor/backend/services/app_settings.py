@@ -86,13 +86,13 @@ MCP_EXPOSE_SECTIONS: tuple[str, ...] = (
     "schedules",
     "reminders",
     "wakeups",  # self wakeups: a later prompt runs an unattended turn (spends quota)
+    "sessions",  # sub-sessions: spawn and drive other conversations (spends quota)
     # Sandboxed file access to workspace working trees; writes (and creating a
     # workspace, which can clone a repo) are a separate, riskier toggle.
     "workspaces",
     "workspaces_write",
     "canvas",  # conversation canvases: the built-in "canvas" workspace only; on by default
-    # Small stateless helpers (the current date and time, ...). They read no
-    # Precursor data, so this is the one section with nothing to disclose.
+    # Stateless helpers (date and time, ...): the one section with nothing to disclose.
     "tools",
 )
 DEFAULT_MCP_EXPOSE: dict[str, bool] = {s: s == "canvas" for s in MCP_EXPOSE_SECTIONS}

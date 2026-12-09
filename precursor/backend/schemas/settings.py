@@ -47,6 +47,11 @@ class SettingsPayload(BaseModel):
     show_quick_actions: bool | None = None
     # How many in-app tabs keep their view mounted (older ones are discarded).
     tabs_max_mounted: int | None = Field(default=None, ge=1, le=30)
+    # MCP sub-sessions: how deep a spawned conversation may spawn again, how many
+    # children one parent may have running, and how many run app-wide.
+    sub_sessions_max_depth: int | None = Field(default=None, ge=1, le=5)
+    sub_sessions_max_children: int | None = Field(default=None, ge=1, le=20)
+    sub_sessions_max_running: int | None = Field(default=None, ge=1, le=20)
     # When true, the SPA shows a browser notification on turn completion while
     # the window is unfocused (requires the user to grant browser permission).
     notifications_enabled: bool | None = None
@@ -190,6 +195,9 @@ class SettingsRead(BaseModel):
     show_chat_stats: bool = True
     show_quick_actions: bool = True
     tabs_max_mounted: int = 6
+    sub_sessions_max_depth: int = 2
+    sub_sessions_max_children: int = 5
+    sub_sessions_max_running: int = 3
     notifications_enabled: bool = False
     completion_sound_enabled: bool = False
     max_tool_rounds: int = 15

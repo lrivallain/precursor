@@ -18,6 +18,7 @@ import { AgentPaneTabs, AgentResultView } from "../AgentResults";
 import { TimelineRail } from "../TimelineRail";
 import { AgentAttention, MissionStrip, RunFilterNotice } from "./AgentAttention";
 import { AgentFollowUpComposer } from "./AgentFollowUpComposer";
+import { SubSessionStrip } from "../SubSessionStrip";
 import { WakeupBanner } from "../WakeupIndicator";
 import { AgentRuntimeStrip } from "./AgentGates";
 import { AgentInsightsPanel } from "./AgentInsightsPanel";
@@ -332,7 +333,7 @@ export function AgentCockpit(p: AgentCockpitProps) {
         ) : (
           <ActivityPane state={state} p={p} rowCtx={rowCtx} errorLine={errorLine} attention={attention} />
         )}
-        <div className="px-4 pb-1 empty:hidden"><WakeupBanner kind="agent" id={agent.id} /></div>
+        <div className="space-y-1 px-4 pb-1 empty:hidden"><WakeupBanner kind="agent" id={agent.id} />{agent.public_id && <SubSessionStrip publicId={agent.public_id} />}</div>
         <AgentFollowUpComposer
           wrapRef={composerWrapRef}
           pane={pane}
