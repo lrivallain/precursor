@@ -310,7 +310,8 @@ run the same install), and starts exactly those again.
 When more than one instance is registered, each window says which one it is:
 the tab title ends with the instance's name (`Chats · Precursor · work`), and
 its colour (`--color`, a hex colour such as `#2f81f7`; otherwise one picked from
-the name) marks the favicon and the avatar in the sidebar footer.
+the name) marks the favicon and the avatar in the sidebar footer. A window
+already open picks up a newly added instance when it is reloaded.
 
 ::: warning Work in progress
 For now, the menu-bar icon only shows and controls the `default` instance.

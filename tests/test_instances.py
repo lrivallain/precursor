@@ -477,7 +477,8 @@ def test_startup_fails_when_the_claim_cannot_be_taken(tmp_path: Path) -> None:
 def test_version_tells_which_instance_serves_the_window() -> None:
     from precursor.backend.routers.version import version_info
 
-    assert (version_info().instance_name, version_info().instance_count) == ("default", 1)
+    info = version_info()
+    assert (info.instance_name, info.instance_count) == ("default", 1)
 
     instances.add("work", color="#2f81f7")
     instances.select(["--instance", "work"])

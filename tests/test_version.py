@@ -44,6 +44,7 @@ def test_version_endpoint() -> None:
         assert body["version"] == __version__
         assert "commit" in body
         assert "build_date" in body
+        assert {"instance_name", "instance_color", "instance_count"} <= body.keys()
 
 
 def test_parse_local_clean_release() -> None:
