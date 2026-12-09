@@ -28,6 +28,12 @@ Read next:
   `uv` with `UV_FROZEN=1` (the Makefile sets it) and install frontend packages
   with `npm ci`. If you change dependencies, commit the manifest only and let
   the Relock workflow regenerate the lockfile.
+- **Review your diff before pushing.** Plan the hazards before writing code
+  (**Hazards** in the `review` skill) and run the local review of the
+  `ship-change` skill before the first push: each finding after a push costs a
+  CI run and a review round.
+- **Don't stack too early.** Start a PR on top of another only once the base
+  PR's review has settled.
 - **Definition of done:** `make check` passes (lint, types, tests, ratchet, API
   types, frontend typecheck, unit tests and build), docs are updated for
   user-facing changes, and new logic has tests (`tests/` for the backend,
@@ -46,9 +52,9 @@ The full design is [ADR-0001](docs/adr/0001-agent-assisted-delivery.md).
 - **The path of an issue:** `needs-triage` → `status:accepted` (maintainer,
   G1) → `status:spec-draft` → `status:spec-approved` (maintainer, G2; skipped
   for R0 and small R1) → claimed → `status:in-progress` → PR with
-  `Closes #N` → `status:in-review` → merge (maintainer, G3). The Issue status
-  workflow moves the labels on assignments and PR events; you only set
-  `status:spec-draft` and the claim.
+  `Closes #N`, ready for review → `status:in-review` → merge (maintainer,
+  G3). The Issue status workflow moves the labels on assignments and PR
+  events; you only set `status:spec-draft` and the claim.
 - **Claim before you work:** see [Working on an issue](#working-on-an-issue).
 - **Changelog:** add a fragment in `changelog.d/`, never edit `CHANGELOG.md`
   in a PR.

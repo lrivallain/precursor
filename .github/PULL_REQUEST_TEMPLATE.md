@@ -20,6 +20,8 @@ Closes #
       frontend typecheck, unit tests and build)
 - [ ] New logic has tests (`tests/` for the backend, `*.test.ts` for the frontend)
 - [ ] Manually exercised the affected flow
+- [ ] Local review ran before the first push (the `review` skill, or a second
+      reader) and found nothing left to fix
 
 ## Reuse
 

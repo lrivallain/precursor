@@ -27,7 +27,9 @@ Skip this step for a change without an issue.
 ## 2. Make the change
 
 1. **Scope.** Summarise what will change. If it mixes unrelated concerns,
-   stop and propose a split.
+   stop and propose a split. Without an approved spec, list the hazard
+   families that apply yourself (**Hazards** in
+   `.github/skills/review/SKILL.md`) before writing code.
 2. **Branch** off `main`: `feat/<slug>`, `fix/<slug>`, `chore/<slug>` or
    `docs/<slug>` (an agent app may impose its own prefix; keep it).
 3. **Code and tests.** Reuse the building blocks in `ARCHITECTURE.md`; new
@@ -37,6 +39,15 @@ Skip this step for a change without an issue.
    changelog fragment (next section).
 5. **Quality gates.** `make check` must pass. Fix what is red; never bypass a
    gate or raise `scripts/quality_baseline.json`.
+6. **Local review, before the first push.** Have a subagent (or a fresh
+   session) run the `review` skill on your diff, given the diff, the issue and
+   its spec but not your reasoning. Fix every `blocker` and `should`, rerun the gates, and repeat
+   until it finds nothing new. A round here takes minutes; the same finding
+   after a push costs a CI run and a review round. (In Claude Code,
+   `/code-review` at high effort is a further check, not a replacement: it
+   doesn't walk the repository's checklist or the hazard families.) This is
+   the author's own check: Copilot code review and the maintainer still
+   review the PR.
 
 ## 3. Changelog fragment
 
@@ -58,10 +69,14 @@ entry itself, one or more Markdown bullets in the changelog's voice, e.g.
    a lockfile or the dev database) and commit with a Conventional Commits
    message: `type(scope): summary`, and a body that explains why.
 2. Push and open the PR with `gh pr create`, following the PR template. Put
-   `Closes #<n>` in the body so the issue moves to `status:in-review` and closes
-   on merge. Open it as a draft while work remains.
+   `Closes #<n>` in the body so the issue closes on merge, and tick **Local
+   review** under Verification. The issue moves to `status:in-review` when the
+   PR is ready for review: open it as a draft only while work remains, then
+   `gh pr ready <n>`.
 3. Watch the checks (`gh pr checks`); on a failure read
-   `gh run view <id> --log-failed`, fix on the same branch and push.
+   `gh run view <id> --log-failed`, fix on the same branch and push. Fix all the
+   comments of a review round, then push once: each push starts a new CI run
+   and review round.
 4. Report the PR URL, its risk label (set by the PR risk workflow) and the
    check status.
 
@@ -69,5 +84,7 @@ entry itself, one or more Markdown bullets in the changelog's voice, e.g.
 
 - Don't force-push a shared branch, merge, tag or release.
 - Keep the diff on topic; flag unrelated debt instead of fixing it here.
+- Stack a PR on another only once the base PR's review has settled: every fix
+  to the base has to be merged into the stacked branch and reviewed again.
 - If you stop before opening the PR, remove your claim:
   `gh issue edit <n> --remove-assignee @me --remove-label runner:local`.
