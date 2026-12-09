@@ -87,6 +87,7 @@ from precursor.backend.services.agents.directives import (  # noqa: E402
 from precursor.backend.services.schedule_timing import RecurrenceRule  # noqa: E402
 from scripts.demo_canvases import seed_canvas_chat  # noqa: E402
 from scripts.demo_side_chats import seed_side_chats  # noqa: E402
+from scripts.demo_sub_sessions import seed_sub_sessions  # noqa: E402
 
 NOW = datetime.now(UTC)
 
@@ -200,10 +201,8 @@ _HANDBOOK_EDITS = {
 
 def _git(cwd: Path, *args: str, env: dict[str, str] | None = None) -> None:
     # The developer's own git config (signing, hooks, aliases) stays out of it.
-    base = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-    subprocess.run(
-        ["git", *args], cwd=cwd, env={**base, **(env or {})}, check=True, capture_output=True
-    )
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **(env or {})}
+    subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
 
 
 def seed_handbook_repo(data_dir: Path) -> str:
@@ -1444,6 +1443,7 @@ async def seed() -> None:
         await _seed_edited_reply_chat(s)
         await seed_side_chats(s, platform.id)  # side chats from a topic and its replies
         await seed_canvas_chat(s)
+        await seed_sub_sessions(s)  # a parent chat and the chats it spawned
         await _seed_step_plan(s, t_release.id)
         await _seed_step_prompt_traces(s, platform.id)
 
