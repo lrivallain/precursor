@@ -433,7 +433,7 @@ def test_a_claimed_data_dir_blocks_a_second_start_and_an_update(
 ) -> None:
     work = _work()
     monkeypatch.setattr(instances, "data_dir_in_use", lambda d: d == work.data_dir)
-    with pytest.raises(supervisor.SupervisorError, match="outside the service"):
+    with pytest.raises(supervisor.SupervisorError, match="Another Precursor is using"):
         supervisor.start(cfg=work.settings())
     with pytest.raises(supervisor.SupervisorError, match="work runs outside the service"):
         supervisor_fleet.refuse_unmanaged()

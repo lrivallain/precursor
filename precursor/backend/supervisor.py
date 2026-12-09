@@ -375,8 +375,8 @@ def start(
         # A process holds the data directory without having recorded itself:
         # `precursor` run in a terminal. A second one would share its database.
         raise SupervisorError(
-            f"Precursor ({_cfg(cfg).instance}) is already running outside the service "
-            "(started in a terminal?). Stop it there first."
+            f"Another Precursor is using {_cfg(cfg).data_dir} (running outside the "
+            "service, or being removed). Stop it there first."
         )
 
     settings = instance_settings(cfg)

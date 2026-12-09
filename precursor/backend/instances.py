@@ -207,27 +207,47 @@ class DataDirInUseError(RuntimeError):
     """Another live process already serves this data directory."""
 
 
+def _try_claim(path: Path) -> IO[bytes] | None:
+    """The locked claim file, or ``None`` when another holder has it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = path.open("a+b")
+    if file_lock.lock(handle, blocking=False):
+        return handle
+    handle.close()
+    return None
+
+
 def claim_data_dir(data_dir: str) -> None:
     """Mark ``data_dir`` as in use by this process until it exits.
 
-    Raises :class:`DataDirInUseError` when another process holds it: a second
-    server on the same data (another port, another host) would be invisible to
-    `remove` once the first exits, and two writers share one database.
+    Raises :class:`DataDirInUseError` when another process holds it (a second
+    server on the same data would be invisible to ``remove`` once the first
+    exits, and two writers share one database), or when the selected named
+    instance was removed meanwhile (``remove`` deregisters before releasing the
+    claim, so this check after taking it can't miss that).
     """
     path = Path(data_dir).resolve() / _IN_USE_FILENAME
     if str(path) in _claimed:
         return
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handle = path.open("a+b")
+        handle = _try_claim(path)
     except OSError:
         return  # Unwritable data dir: startup fails on its own, more clearly.
-    if not file_lock.lock(handle, blocking=False):
-        handle.close()
+    if handle is None:
         raise DataDirInUseError(
-            f"Another Precursor is already running on {path.parent}. "
+            f"Another Precursor is using {path.parent} (running, or being removed). "
             "Stop it first (`precursor service stop`, or Ctrl-C in its terminal)."
         )
+    name = os.environ.get(INSTANCE_ENV_VAR, "").strip()
+    current = find(name) if name and name != DEFAULT else None
+    if (
+        name
+        and name != DEFAULT
+        and (current is None or Path(current.data_dir).resolve() != path.parent)
+    ):
+        file_lock.unlock(handle)
+        handle.close()
+        raise DataDirInUseError(f"Instance {name!r} is no longer registered.")
     _claimed[str(path)] = handle
 
 
@@ -413,44 +433,64 @@ def remove(name: str, *, delete_data: bool = False) -> tuple[Instance, bool]:
     """Drop ``name`` from the registry; with ``delete_data``, its directory too.
 
     Returns the instance and whether its data was deleted: only a directory
-    ``add`` created is, never one somebody pointed the registry at. Both happen
-    under the registry lock, so a concurrent ``add`` can't re-register the
-    directory in between.
+    ``add`` created is, never one somebody pointed the registry at.
+
+    Holds the registry lock (no concurrent ``add`` re-registers the directory)
+    and the data directory's own claim (no server starts on it) from the
+    liveness check to the deletion. A server that tries to start meanwhile fails
+    its claim, and one that gets it afterwards finds the instance unregistered
+    (see :func:`claim_data_dir`).
     """
     validate_name(name)
     with _registry_lock():
-        instance = _remove(name)
+        existing = named()
+        instance = next((i for i in existing if i.name == name), None)
+        if instance is None:
+            raise InstanceError(f"Unknown instance {name!r}.")
         data_dir = Path(instance.data_dir)
-        if not delete_data or data_dir.parent != root() / "instances":
-            return instance, False
+        claim = _try_claim(data_dir / _IN_USE_FILENAME)
         try:
-            shutil.rmtree(data_dir)
-        except OSError as exc:
-            raise InstanceError(
-                f"Instance {name!r} was removed, but {data_dir} could not be fully deleted: {exc}"
-            ) from exc
+            if claim is None or running_url(instance) or port_in_use(port_of(instance)):
+                raise InstanceError(
+                    f"Instance {name!r} is running: stop it first "
+                    f"(`precursor --instance {name} service stop`)."
+                )
+            if _has_login_item(name):
+                # Removed first, it would start an unknown instance at every login,
+                # and `--instance <name> service uninstall` could no longer reach it.
+                raise InstanceError(
+                    f"Instance {name!r} has a login item: remove it first "
+                    f"(`precursor --instance {name} service uninstall`)."
+                )
+            _save([i for i in existing if i.name != name])
+            if not delete_data or data_dir.parent != root() / "instances":
+                return instance, False
+            try:
+                _delete_contents(data_dir, keep=_IN_USE_FILENAME)
+            except OSError as exc:
+                raise InstanceError(
+                    f"Instance {name!r} was removed, but {data_dir} could not be fully "
+                    f"deleted: {exc}"
+                ) from exc
+        finally:
+            if claim is not None:
+                file_lock.unlock(claim)
+                claim.close()
+        # The claim file last, once released (Windows can't delete an open file).
+        with contextlib.suppress(OSError):
+            (data_dir / _IN_USE_FILENAME).unlink()
+            data_dir.rmdir()
         return instance, True
 
 
-def _remove(name: str) -> Instance:
-    existing = named()
-    instance = next((i for i in existing if i.name == name), None)
-    if instance is None:
-        raise InstanceError(f"Unknown instance {name!r}.")
-    if state_of(instance)[0] != "stopped":
-        raise InstanceError(
-            f"Instance {name!r} is running: stop it first "
-            f"(`precursor --instance {name} service stop`)."
-        )
-    if _has_login_item(name):
-        # Removed first, it would start an unknown instance at every login, and
-        # `--instance {name} service uninstall` could no longer reach it.
-        raise InstanceError(
-            f"Instance {name!r} has a login item: remove it first "
-            f"(`precursor --instance {name} service uninstall`)."
-        )
-    _save([i for i in existing if i.name != name])
-    return instance
+def _delete_contents(directory: Path, *, keep: str) -> None:
+    for child in directory.iterdir():
+        if child.name == keep:
+            continue
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
 
 
 def _has_login_item(name: str) -> bool:
