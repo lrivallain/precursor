@@ -310,9 +310,9 @@ def test_a_failed_delete_is_reported(
     def _fail(_path: object) -> None:
         raise PermissionError("locked")
 
-    monkeypatch.setattr(instance_cli.shutil, "rmtree", _fail)
+    monkeypatch.setattr(instances.shutil, "rmtree", _fail)
     assert instance_cli.main(["remove", "work", "--delete-data"]) == 1
-    assert "could not delete" in capsys.readouterr().err
+    assert "could not be fully deleted" in capsys.readouterr().err
 
 
 def test_env_file_lookups_parse_like_the_settings(_isolated: Path) -> None:
@@ -377,3 +377,27 @@ def test_list_shows_a_foreground_instance_as_listening(
     assert rows["work"]["running"] is True
     assert rows["work"]["url"] == "http://127.0.0.1:8001/"
     assert rows["default"]["state"] == "stopped"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock probe")
+def test_data_is_deleted_while_the_registry_is_locked(
+    monkeypatch: pytest.MonkeyPatch, _isolated: Path
+) -> None:
+    import fcntl
+
+    instances.add("work")
+    seen: list[bool] = []
+
+    def _probe(_path: object) -> None:
+        with (_isolated / "instances.lock").open("a+b") as handle:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                seen.append(True)
+            else:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                seen.append(False)
+
+    monkeypatch.setattr(instances.shutil, "rmtree", _probe)
+    assert instances.remove("work", delete_data=True)[1] is True
+    assert seen == [True]
