@@ -522,8 +522,17 @@ def test_a_windows_update_stops_everything_and_hands_off(
     _install_extras(monkeypatch, tmp_path, ["tray", "kanban"])
     monkeypatch.setattr(updates.shutil, "which", lambda _name: "C:/uv/uv.exe")
     stopped: list[str] = []
+    ran = supervisor.RuntimeState(
+        pid=1,
+        host="127.0.0.1",
+        port=8123,
+        url="http://127.0.0.1:8123/",
+        version="2026.9.1",
+        started_at="",
+        log_file="",
+    )
     monkeypatch.setattr(
-        supervisor, "status", lambda *_a, **_k: supervisor.Status(running=True, state=None)
+        supervisor, "status", lambda *_a, **_k: supervisor.Status(running=True, state=ran)
     )
     monkeypatch.setattr(supervisor, "stop", lambda **_k: stopped.append("app") or True)
     monkeypatch.setattr(tray, "stop_running", lambda: stopped.append("tray") or True)
@@ -544,5 +553,15 @@ def test_a_windows_update_stops_everything_and_hands_off(
     assert len(job["commands"]) == 2
     assert "kanban" in job["summaries"][1]
     [app_command] = job["app_commands"]  # one per instance that was running
-    assert app_command[-2:] == ["service", "start"]
+    # Named explicitly, and back where it ran.
+    assert app_command[-8:] == [
+        "--instance",
+        "default",
+        "service",
+        "start",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8123",
+    ]
     assert job["tray_command"][-1] == "tray"
