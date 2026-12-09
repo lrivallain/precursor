@@ -195,3 +195,162 @@ def test_main_dispatches_the_instance_subcommand(
     monkeypatch.setattr("sys.argv", ["precursor", "--instance", "nope", "service", "status"])
     with pytest.raises(SystemExit, match="Unknown instance 'nope'"):
         entry.main()
+
+
+def test_remove_refuses_an_instance_whose_port_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A foreground `precursor --instance work` writes no runtime.json.
+    instances.add("work")
+    monkeypatch.setattr(entry, "_port_free", lambda _host, _port: False)
+    with pytest.raises(instances.InstanceError, match="is running"):
+        instances.remove("work")
+    assert instances.find("work") is not None
+
+
+def test_selecting_default_drops_what_a_named_instance_exported() -> None:
+    instances.add("work")
+    instances.select(["--instance", "work"])
+    assert config.get_settings().instance == "work"
+
+    # A command run from inside `work` inherits its variables.
+    assert instances.select(["--instance", "default"]) == []
+    for key in _EXPORTED[:-1]:
+        assert key not in os.environ
+    assert config.get_settings().instance == "default"
+
+
+def test_select_default_keeps_the_users_own_overrides(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path / "mine"))
+    instances.select([])
+    assert os.environ["PRECURSOR_DATA_DIR"] == str(tmp_path / "mine")
+
+
+def test_a_database_in_the_instance_env_file_wins() -> None:
+    work, _ = instances.add("work")
+    with work.env_file.open("a", encoding="utf-8") as handle:
+        handle.write("PRECURSOR_DATABASE_URL=postgresql+asyncpg://u:p@localhost/work\n")
+    instances.select(["--instance", "work"])
+    assert "PRECURSOR_DATABASE_URL" not in os.environ
+    assert config.get_settings().database_url == "postgresql+asyncpg://u:p@localhost/work"
+
+
+def test_default_follows_its_own_overrides(
+    monkeypatch: pytest.MonkeyPatch, _isolated: Path, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path / "elsewhere"))
+    monkeypatch.setenv("PRECURSOR_PORT", "8300")
+    default = instances.default_instance()
+    assert default.data_dir == str(tmp_path / "elsewhere")
+    assert instances.port_of(default) == 8300
+    _, port = instances.add("work")
+    assert port == 8301
+
+    # Inside a named instance, those variables are the named one's.
+    instances.select(["--instance", "work"])
+    assert instances.default_instance().data_dir == str(_isolated)
+
+
+@pytest.mark.parametrize("port", [0, -1, 65536, 10**9])
+def test_out_of_range_ports_are_refused(port: int) -> None:
+    with pytest.raises(instances.InstanceError, match="out of range"):
+        instances.add("work", port=port)
+
+
+def test_the_automatic_scan_stops_at_the_last_port() -> None:
+    instances.add("top", port=65535)
+    with pytest.raises(instances.InstanceError, match="pass --port"):
+        instances.add("work")
+
+
+def test_re_adding_a_kept_directory_checks_its_port(_isolated: Path) -> None:
+    work, _ = instances.add("work", port=9000)
+    instances.remove("work")
+    instances.add("personal", port=9001)
+
+    with pytest.raises(instances.InstanceError, match="already pins port 9000"):
+        instances.add("work", port=9002)
+    _, port = instances.add("work")
+    assert port == 9000
+
+    instances.remove("work")
+    work.env_file.write_text("PRECURSOR_PORT=9001\n", encoding="utf-8")
+    with pytest.raises(instances.InstanceError, match="another instance"):
+        instances.add("work")
+
+
+def test_a_failed_delete_is_reported(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    instances.add("work")
+
+    def _fail(_path: object) -> None:
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(instance_cli.shutil, "rmtree", _fail)
+    assert instance_cli.main(["remove", "work", "--delete-data"]) == 1
+    assert "could not delete" in capsys.readouterr().err
+
+
+def test_env_file_lookups_parse_like_the_settings(_isolated: Path) -> None:
+    work, _ = instances.add("work")
+    work.env_file.write_text(
+        "PRECURSOR_PORT=9000\n"
+        "export PRECURSOR_DATABASE_URL='postgresql+asyncpg://u:p@localhost/work'  # work db\n"
+        "precursor_port=9100\n",
+        encoding="utf-8",
+    )
+    assert instances.port_of(work) == 9100  # last assignment wins, any case
+    instances.select(["--instance", "work"])
+    assert "PRECURSOR_DATABASE_URL" not in os.environ
+    assert config.get_settings().database_url == "postgresql+asyncpg://u:p@localhost/work"
+    assert config.get_settings().port == 9100
+
+
+def test_concurrent_adds_never_share_a_port_or_lose_one() -> None:
+    import threading
+
+    names = [f"i{n}" for n in range(6)]
+    threads = [threading.Thread(target=instances.add, args=(n,)) for n in names]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    registered = instances.named()
+    assert sorted(i.name for i in registered) == sorted(names)
+    ports = [instances.port_of(i) for i in registered]
+    assert len(set(ports)) == len(ports)
+
+
+def test_switching_instance_drops_the_inherited_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    instances.add("work")
+    _, personal_port = instances.add("personal")
+    # A shell started by `work`'s command runner.
+    monkeypatch.setenv("PRECURSOR_INSTANCE", "work")
+    monkeypatch.setenv("PRECURSOR_PORT", "8001")
+
+    instances.select(["--instance", "personal"])
+    assert "PRECURSOR_PORT" not in os.environ
+    assert config.get_settings().port == personal_port
+
+
+def test_a_child_of_the_same_instance_keeps_its_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    instances.add("work")
+    monkeypatch.setenv("PRECURSOR_INSTANCE", "work")
+    monkeypatch.setenv("PRECURSOR_PORT", "8123")
+    instances.select([])
+    assert os.environ["PRECURSOR_PORT"] == "8123"
+
+
+def test_list_shows_a_foreground_instance_as_listening(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    instances.add("work")
+    monkeypatch.setattr(entry, "_port_free", lambda _host, port: port != 8001)
+    assert instance_cli.main(["list", "--json"]) == 0
+    rows = {r["name"]: r for r in json.loads(capsys.readouterr().out)}
+    assert rows["work"]["state"] == "listening"
+    assert rows["work"]["running"] is True
+    assert rows["work"]["url"] == "http://127.0.0.1:8001/"
+    assert rows["default"]["state"] == "stopped"

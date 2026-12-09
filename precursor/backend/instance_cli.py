@@ -20,18 +20,21 @@ def _cmd_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def _row(instance: instances.Instance) -> dict[str, object]:
+    state, url = instances.state_of(instance)
+    return {
+        "name": instance.name,
+        "port": instances.port_of(instance),
+        "data_dir": instance.data_dir,
+        "color": instance.color,
+        "state": state,
+        "running": state != "stopped",
+        "url": url,
+    }
+
+
 def _rows() -> list[dict[str, object]]:
-    return [
-        {
-            "name": i.name,
-            "port": instances.port_of(i),
-            "data_dir": i.data_dir,
-            "color": i.color,
-            "running": (url := instances.running_url(i)) is not None,
-            "url": url,
-        }
-        for i in instances.all_instances()
-    ]
+    return [_row(i) for i in instances.all_instances()]
 
 
 def _cmd_list(args: argparse.Namespace) -> int:
@@ -41,7 +44,7 @@ def _cmd_list(args: argparse.Namespace) -> int:
         return 0
     width = max(len(str(r["name"])) for r in rows)
     for r in rows:
-        state = f"running  {r['url']}" if r["running"] else "stopped"
+        state = f"{r['state']}  {r['url']}" if r["running"] else "stopped"
         print(f"{r['name']!s:<{width}}  {r['port']!s:>5}  {state:<32}  {r['data_dir']}")
     return 0
 
@@ -52,7 +55,11 @@ def _cmd_remove(args: argparse.Namespace) -> int:
     data_dir = Path(instance.data_dir)
     # Only ever delete a directory `add` created, never one somebody pointed at.
     if args.delete_data and data_dir.parent == instances.root() / "instances":
-        shutil.rmtree(data_dir, ignore_errors=True)
+        try:
+            shutil.rmtree(data_dir)
+        except OSError as exc:
+            print(f"error: could not delete all of {data_dir}: {exc}", file=sys.stderr)
+            return 1
         print(f"Deleted {data_dir}")
     else:
         print(f"Its data is still in {data_dir}")

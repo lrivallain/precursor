@@ -17,12 +17,16 @@ Stdlib + ``config`` only: this runs first thing in ``main()``.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import json
 import os
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
+
+from dotenv import dotenv_values
 
 from precursor.backend.config import Settings, get_settings, is_source_checkout, user_data_dir
 
@@ -30,19 +34,22 @@ DEFAULT = "default"
 INSTANCE_ENV_VAR = "PRECURSOR_INSTANCE"
 ENV_FILE_ENV_VAR = "PRECURSOR_ENV_FILE"
 _PORT_ENV_VAR = "PRECURSOR_PORT"
+_DATA_DIR_ENV_VAR = "PRECURSOR_DATA_DIR"
+_DATABASE_ENV_VAR = "PRECURSOR_DATABASE_URL"
+# What `select` exports for a named instance, and clears again for `default`.
+EXPORTED_VARS = (
+    INSTANCE_ENV_VAR,
+    _DATA_DIR_ENV_VAR,
+    _DATABASE_ENV_VAR,
+    ENV_FILE_ENV_VAR,
+    "PRECURSOR_INSTANCE_COLOR",
+)
+_MAX_PORT = 65535
 _REGISTRY_FILENAME = "instances.json"
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 # Taken by the login item of the one tray (autostart.TRAY): an instance of that
 # name would share its launchd label, systemd unit and Run value.
 _RESERVED = frozenset({"tray"})
-# What `select` exports for a named instance.
-EXPORTED_VARS = (
-    INSTANCE_ENV_VAR,
-    "PRECURSOR_DATA_DIR",
-    "PRECURSOR_DATABASE_URL",
-    ENV_FILE_ENV_VAR,
-    "PRECURSOR_INSTANCE_COLOR",
-)
 # How far `add` scans for a free port above the highest one already taken.
 _PORT_SCAN = 100
 
@@ -74,12 +81,13 @@ class Instance:
         What lets one process (``service … --all``, the tray) drive several
         instances: each call reads the instance's own ``.env``, and the
         explicit values win over whatever this process exported for itself.
+        A database set in the instance's ``.env`` wins, as in :func:`select`.
         """
         if self.name != DEFAULT:
             return Settings(
                 _env_file=self.env_file,
                 data_dir=self.data_dir,
-                database_url=self.database_url,
+                database_url=env_file_value(self.env_file, _DATABASE_ENV_VAR) or self.database_url,
                 instance=self.name,
                 instance_color=self.color,
             )
@@ -159,6 +167,36 @@ def named() -> list[Instance]:
     return out
 
 
+@contextlib.contextmanager
+def _registry_lock() -> Iterator[None]:
+    """Serialise read-check-write of the registry across processes.
+
+    Two `instance add` at once would otherwise read the same list, pick the same
+    port and each save over the other.
+    """
+    path = root() / "instances.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        if os.name == "nt":  # pragma: no cover - Windows-only path
+            # Typed as Any: mypy on macOS/Linux has no msvcrt stubs.
+            msvcrt: Any = importlib.import_module("msvcrt")
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _save(items: Sequence[Instance]) -> None:
     path = _registry_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -169,8 +207,25 @@ def _save(items: Sequence[Instance]) -> None:
     os.replace(tmp, path)
 
 
+def _default_setting(key: str) -> str | None:
+    """A setting of the ``default`` instance, as its own process would see it.
+
+    The environment counts only when this process *is* the default instance:
+    in a named one, those variables are the named instance's (see :func:`select`).
+    """
+    if not os.environ.get(INSTANCE_ENV_VAR, "").strip():
+        value = os.environ.get(key, "").strip()
+        if value:
+            return value
+    return env_file_value(_default_env_file(), key)
+
+
 def default_instance() -> Instance:
-    return Instance(name=DEFAULT, data_dir=str(root()))
+    configured = _default_setting(_DATA_DIR_ENV_VAR)
+    if not configured:
+        return Instance(name=DEFAULT, data_dir=str(root()))
+    # Relative paths resolve where the supervisor runs `default` (see _default_env_file).
+    return Instance(name=DEFAULT, data_dir=str((_default_env_file().parent / configured).resolve()))
 
 
 def all_instances() -> list[Instance]:
@@ -183,29 +238,52 @@ def find(name: str) -> Instance | None:
     return next((i for i in named() if i.name == name), None)
 
 
+def env_file_value(path: Path, name: str) -> str | None:
+    """``name``'s value in a ``.env``, parsed as the settings parse it.
+
+    Same parser as pydantic-settings (python-dotenv: ``export``, quotes, inline
+    comments, last assignment wins) and case-insensitive like ``Settings``.
+    """
+    if not path.is_file():
+        return None
+    try:
+        values = dotenv_values(path, encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    found = None
+    for key, value in values.items():
+        if key.upper() == name and value:
+            found = value.strip()
+    return found or None
+
+
+def _as_port(raw: str | None) -> int | None:
+    try:
+        return int(raw) if raw is not None else None
+    except ValueError:
+        return None
+
+
 def env_file_port(path: Path) -> int | None:
     """The port assigned by an uncommented ``PRECURSOR_PORT`` line, if any."""
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    for line in lines:
-        key, sep, value = line.strip().partition("=")
-        if sep and key.strip().upper() == _PORT_ENV_VAR:
-            try:
-                return int(value.strip().strip("\"'"))
-            except ValueError:
-                return None
-    return None
+    return _as_port(env_file_value(path, _PORT_ENV_VAR))
 
 
 def port_of(instance: Instance) -> int:
-    env_file = _default_env_file() if instance.name == DEFAULT else instance.env_file
-    port = env_file_port(env_file)
+    if instance.name == DEFAULT:
+        port = _as_port(_default_setting(_PORT_ENV_VAR))
+    else:
+        port = env_file_port(instance.env_file)
     if port is not None:
         return port
     default: int = type(get_settings()).model_fields["port"].default
     return default
+
+
+def port_in_use(port: int) -> bool:
+    from precursor.backend.__main__ import _port_free
+
+    return not _port_free("127.0.0.1", port)
 
 
 def running_url(instance: Instance) -> str | None:
@@ -220,32 +298,61 @@ def running_url(instance: Instance) -> str | None:
     return url if pid_alive(pid) else None
 
 
-def _pick_port(taken: set[int], requested: int | None) -> int:
-    from precursor.backend.__main__ import _port_free
+def state_of(instance: Instance) -> tuple[str, str | None]:
+    """``("running", url)``, ``("listening", url)`` or ``("stopped", None)``.
 
+    *listening*: nothing recorded in ``runtime.json`` but the instance's port
+    answers, which is what a foreground ``precursor --instance <name>`` looks
+    like (it writes no runtime state). It counts as running wherever being
+    wrong would cost data.
+    """
+    url = running_url(instance)
+    if url:
+        return "running", url
+    port = port_of(instance)
+    if port_in_use(port):
+        return "listening", f"http://127.0.0.1:{port}/"
+    return "stopped", None
+
+
+def _pick_port(taken: set[int], requested: int | None) -> int:
     if requested is not None:
+        if not 1 <= requested <= _MAX_PORT:
+            raise InstanceError(f"Port {requested} is out of range (1-{_MAX_PORT}).")
         if requested in taken:
             raise InstanceError(f"Port {requested} is already used by another instance.")
-        if not _port_free("127.0.0.1", requested):
+        if port_in_use(requested):
             raise InstanceError(f"Port {requested} is in use on this machine.")
         return requested
     start = max(taken) + 1
-    for port in range(start, start + _PORT_SCAN):
-        if port not in taken and _port_free("127.0.0.1", port):
+    stop = min(start + _PORT_SCAN, _MAX_PORT + 1)
+    for port in range(start, stop):
+        if port not in taken and not port_in_use(port):
             return port
-    raise InstanceError(f"No free port in {start}-{start + _PORT_SCAN - 1}; pass --port.")
+    raise InstanceError(f"No free port from {start} on; pass --port.")
 
 
 def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instance, int]:
     """Register ``name`` with its own data directory and a port no other instance uses."""
     validate_name(name)
+    with _registry_lock():
+        return _add(name, port, color)
+
+
+def _add(name: str, port: int | None, color: str) -> tuple[Instance, int]:
     existing = named()
     if any(i.name == name for i in existing):
         raise InstanceError(f"Instance {name!r} already exists.")
-    chosen = _pick_port({port_of(i) for i in all_instances()}, port)
     instance = Instance(name=name, data_dir=str(root() / "instances" / name), color=color)
+    # A directory kept by an earlier `remove` brings its port back: check it too.
+    kept = env_file_port(instance.env_file)
+    if kept is not None and port is not None and port != kept:
+        raise InstanceError(
+            f"{instance.env_file} already pins port {kept}; edit it or drop --port."
+        )
+    chosen = _pick_port({port_of(i) for i in all_instances()}, kept if kept is not None else port)
     Path(instance.data_dir).mkdir(parents=True, exist_ok=True)
-    if env_file_port(instance.env_file) is None:
+    if kept is None:
         with instance.env_file.open("a", encoding="utf-8") as handle:
             handle.write(f"# Instance {name!r}, added by `precursor instance add`.\n")
             handle.write(f"{_PORT_ENV_VAR}={chosen}\n")
@@ -256,11 +363,16 @@ def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instanc
 def remove(name: str) -> Instance:
     """Drop ``name`` from the registry (its data directory is left alone)."""
     validate_name(name)
+    with _registry_lock():
+        return _remove(name)
+
+
+def _remove(name: str) -> Instance:
     existing = named()
     instance = next((i for i in existing if i.name == name), None)
     if instance is None:
         raise InstanceError(f"Unknown instance {name!r}.")
-    if running_url(instance):
+    if state_of(instance)[0] != "stopped":
         raise InstanceError(
             f"Instance {name!r} is running: stop it first "
             f"(`precursor --instance {name} service stop`)."
@@ -291,9 +403,21 @@ def select(argv: Sequence[str]) -> list[str]:
     :func:`get_settings`; the cache is cleared in case something already did.
     """
     flag, rest = _take_flag(list(argv))
-    name = flag or os.environ.get(INSTANCE_ENV_VAR, "").strip() or DEFAULT
+    inherited = os.environ.get(INSTANCE_ENV_VAR, "").strip() or DEFAULT
+    name = flag or inherited
+    if name != inherited:
+        # A running instance exports the port it bound (`_run_prod`), and its
+        # command runner's shells inherit it. Kept, it would beat the target's
+        # own `.env`; a child of the same instance keeps it. Use --port instead.
+        os.environ.pop(_PORT_ENV_VAR, None)
     if name == DEFAULT:
+        # Inherited from a named instance (a command run from inside one): what it
+        # exported points at that instance, not at `default`.
+        if os.environ.get(INSTANCE_ENV_VAR, "").strip() not in ("", DEFAULT):
+            for key in EXPORTED_VARS:
+                os.environ.pop(key, None)
         os.environ.pop(INSTANCE_ENV_VAR, None)
+        get_settings.cache_clear()
         return rest
     instance = find(name)
     if instance is None:
@@ -302,12 +426,17 @@ def select(argv: Sequence[str]) -> list[str]:
     os.environ.update(
         {
             INSTANCE_ENV_VAR: instance.name,
-            "PRECURSOR_DATA_DIR": instance.data_dir,
-            "PRECURSOR_DATABASE_URL": instance.database_url,
+            _DATA_DIR_ENV_VAR: instance.data_dir,
             ENV_FILE_ENV_VAR: str(instance.env_file),
             "PRECURSOR_INSTANCE_COLOR": instance.color,
         }
     )
+    # Only a default: a database set in the instance's own `.env` (PostgreSQL...)
+    # wins, and the variable must not stay exported over it.
+    if env_file_value(instance.env_file, _DATABASE_ENV_VAR):
+        os.environ.pop(_DATABASE_ENV_VAR, None)
+    else:
+        os.environ[_DATABASE_ENV_VAR] = instance.database_url
     get_settings.cache_clear()
     return rest
 

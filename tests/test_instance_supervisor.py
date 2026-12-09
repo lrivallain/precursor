@@ -350,3 +350,10 @@ def test_a_database_too_new_names_its_instance() -> None:
     _work()
     instances.select(["--instance", "work"])
     assert "'work' instance" in str(db.DatabaseNewerThanAppError("abc123"))
+
+
+def test_an_instances_settings_keep_a_database_its_env_file_sets() -> None:
+    work = _work()
+    with work.env_file.open("a", encoding="utf-8") as handle:
+        handle.write("PRECURSOR_DATABASE_URL=postgresql+asyncpg://u:p@localhost/work\n")
+    assert work.settings().database_url == "postgresql+asyncpg://u:p@localhost/work"
