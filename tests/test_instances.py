@@ -425,6 +425,19 @@ def test_a_live_process_on_any_port_blocks_removal(capsys: pytest.CaptureFixture
         assert holder.stdout is not None
         assert holder.stdout.readline().strip() == "ready"
         assert instances.state_of(work) == ("running", None)
+        # A second server on the same data refuses to start, whatever its port.
+        second = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from precursor.backend import instances; "
+                f"instances.claim_data_dir({work.data_dir!r})",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert second.returncode != 0
+        assert "already running" in second.stderr
         with pytest.raises(instances.InstanceError, match="is running"):
             instances.remove("work", delete_data=True)
         assert Path(work.data_dir).is_dir()
