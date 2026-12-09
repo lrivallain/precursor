@@ -19,7 +19,7 @@ from precursor.backend import (
     supervisor_fleet,
     supervisor_ports,
 )
-from precursor.backend.services import update_prefs
+from precursor.backend.services import update_prefs, updates
 from tests.support import isolate_instances
 
 _EXPORTED = (*instances.EXPORTED_VARS, "PRECURSOR_PORT")
@@ -447,15 +447,33 @@ def test_a_login_item_failure_does_not_stop_the_others(monkeypatch: pytest.Monke
     assert supervisor_fleet.failures(outcomes) == "default: launchctl said no"
 
 
-def test_an_update_refuses_while_a_terminal_instance_listens(
+def test_another_program_on_a_stopped_instances_port_does_not_block_an_update(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _work()
     monkeypatch.setattr(instances, "port_in_use", lambda port: port == 9100)
-    applied: list[str] = []
-    with pytest.raises(supervisor.SupervisorError, match="work runs outside the service"):
-        supervisor_fleet.while_stopped(lambda: applied.append("apply"))
-    assert applied == []
+    summary, outcomes = supervisor_fleet.while_stopped(lambda: "done")
+    assert (summary, outcomes) == ("done", [])
+
+
+def test_an_update_that_cannot_apply_stops_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    info = updates.UpdateInfo("1", None, "2", None, True, "stable", "wheel")
+    monkeypatch.setattr(updates, "check", lambda **_k: info)
+
+    def _must_not_stop() -> list[object]:
+        raise AssertionError("stopped the instances for an update that can't apply")
+
+    monkeypatch.setattr(supervisor_fleet, "stop_running", _must_not_stop)
+    assert service_cli.main(["update"]) == 1
+
+
+def test_a_second_update_is_refused_while_one_runs() -> None:
+    with (
+        supervisor_fleet.one_update(),
+        pytest.raises(supervisor.SupervisorError, match="already running"),
+    ):
+        supervisor_fleet.while_stopped(lambda: "done")
+    assert supervisor_fleet.while_stopped(lambda: "done")[0] == "done"
 
 
 def test_an_instance_with_a_login_item_is_not_removed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -595,11 +613,25 @@ def test_the_login_item_yields_to_a_terminal_instance(monkeypatch: pytest.Monkey
 def test_stopping_a_login_item_waits_for_the_claim_to_go(monkeypatch: pytest.MonkeyPatch) -> None:
     claims = iter([True, True, False])
     monkeypatch.setattr(instances, "data_dir_in_use", lambda _d: next(claims, False))
+    running = iter([True])  # running when asked first, then gone
+    monkeypatch.setattr(
+        supervisor, "status", lambda *_a: supervisor.Status(next(running, False), None)
+    )
     monkeypatch.setattr(supervisor, "managed_unit", lambda *_a: autostart.APP)
     monkeypatch.setattr(autostart, "stop_unit", lambda _unit: None)
     monkeypatch.setattr(supervisor.time, "sleep", lambda _s: None)
-    supervisor.stop(timeout=5)
+    assert supervisor.stop(timeout=5) is True
     assert next(claims, "drained") == "drained"
+
+
+def test_stopping_a_yielded_login_item_ignores_the_terminal_runs_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It yielded to a terminal run (exit 0), whose claim a stop never releases."""
+    monkeypatch.setattr(instances, "data_dir_in_use", lambda _d: True)
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a: autostart.APP)
+    monkeypatch.setattr(autostart, "stop_unit", lambda _unit: None)
+    assert supervisor.stop(timeout=0.5) is False
 
 
 def test_a_login_item_that_will_not_stop_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:

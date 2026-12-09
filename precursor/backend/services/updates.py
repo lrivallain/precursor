@@ -576,8 +576,9 @@ def _apply_out_of_process(
         result.unlink()
 
     # Every instance runs from the environment the update replaces.
-    supervisor_fleet.refuse_unmanaged()
-    stopped = supervisor_fleet.stop_running()
+    with supervisor_fleet.one_update():
+        supervisor_fleet.refuse_unmanaged()
+        stopped = supervisor_fleet.stop_running()
     was_running = bool(stopped)
     caller_is_tray = tray.is_current_process()
     tray_was_running = caller_is_tray or tray.stop_running()
@@ -613,6 +614,8 @@ def _apply_out_of_process(
             ]
             for i, state in stopped
         ],
+        # Each instance from its own directory, where its `.env` is read.
+        "app_cwds": [str(supervisor.working_dir(i.settings())) for i, _ in stopped],
         "tray_command": _default_scoped(windows_command(TRAY)) if tray_was_running else None,
         "cwd": str(supervisor.working_dir()),
         # The tray is the default instance's: its own directory, where a `.env`
@@ -653,6 +656,26 @@ def take_windows_update_result() -> dict[str, Any] | None:
     return raw if isinstance(raw, dict) else None
 
 
+def ensure_applicable(info: UpdateInfo) -> None:
+    """Raise :class:`UpdateError` when this install can't apply ``info``.
+
+    Called by :func:`apply`, and by callers before they stop any instance for
+    an update that would only fail.
+    """
+    if info.install_mode == "source":
+        return
+    if info.install_mode != "uv-tool":
+        raise UpdateError(
+            "This installation was not made with `uv tool install`, so Precursor "
+            "cannot upgrade itself safely. Reinstall with "
+            f'`uv tool install --force "{_requirement()}"`.'
+        )
+    if shutil.which("uv") is None:
+        raise UpdateError("`uv` is not on PATH, so the wheel cannot be reinstalled.")
+    if info.channel == "nightly" and not info.wheel_url:
+        raise UpdateError("The nightly release did not advertise a wheel to install.")
+
+
 def apply(info: UpdateInfo | None = None) -> str:
     """Upgrade the installation in place. Returns a human-readable summary.
 
@@ -662,6 +685,7 @@ def apply(info: UpdateInfo | None = None) -> str:
     """
     info = info or check(force=True)
     mode = info.install_mode
+    ensure_applicable(info)
 
     if mode == "source":
         root = repo_root()
@@ -672,19 +696,7 @@ def apply(info: UpdateInfo | None = None) -> str:
         invalidate()
         return f"Updated the checkout at {root}."
 
-    if mode != "uv-tool":
-        raise UpdateError(
-            "This installation was not made with `uv tool install`, so Precursor "
-            "cannot upgrade itself safely. Reinstall with "
-            f'`uv tool install --force "{_requirement()}"`.'
-        )
-
-    uv = shutil.which("uv")
-    if uv is None:
-        raise UpdateError("`uv` is not on PATH, so the wheel cannot be reinstalled.")
-
-    if info.channel == "nightly" and not info.wheel_url:
-        raise UpdateError("The nightly release did not advertise a wheel to install.")
+    uv = shutil.which("uv") or "uv"  # found by ensure_applicable
 
     extras = _extras()
     with_arguments = _with_arguments(info)

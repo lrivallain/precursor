@@ -156,8 +156,8 @@ The notification goes through the OS notification centre, so Focus / Do Not
 Disturb apply; on macOS it is listed under *Script Editor*. The menu shows 🟡
 either way, and nothing is ever installed on its own.
 
-These preferences are stored in `update-prefs.json` in the default instance's
-data folder and shared by every [instance](#several-instances), so they apply
+These preferences are stored in `update-prefs.json` beside the instance registry
+(the default instance's data folder, unless you moved it) and shared by every [instance](#several-instances), so they apply
 whether or not the app is running, and the channel also drives
 `precursor service update`. Until you save a choice, `PRECURSOR_UPDATE_CHANNEL`
 and `PRECURSOR_UPDATE_NOTIFY` supply the defaults.
@@ -288,7 +288,8 @@ A running instance has to be stopped first.
 
 `start`, `stop`, `restart` and `status` take `--all` to act on every instance
 (`restart --all` restarts the running ones; `status --all` also shows an
-instance run in a terminal, as *listening*; with `--json` it prints a list):
+instance run in a terminal as *running*, and *listening* when only its port
+answers; with `--json` it prints a list):
 
 ```bash
 precursor service start --all

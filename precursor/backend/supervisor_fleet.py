@@ -7,10 +7,11 @@ this module today; the tray drives the same helpers.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+import contextlib
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
-from precursor.backend import autostart, instances, supervisor
+from precursor.backend import autostart, file_lock, instances, supervisor
 from precursor.backend.config import Settings
 from precursor.backend.instances import Instance
 
@@ -67,13 +68,13 @@ def refuse_unmanaged() -> None:
 
     ``precursor --instance <name>`` in a terminal records no runtime state, so
     it can't be stopped and restarted; replacing the install under it would
-    leave it on stale code (and on Windows, holding the files). ``state_of``
-    sees it through the data directory's claim, or else its port.
+    leave it on stale code (and on Windows, holding the files). It holds its
+    data directory's claim. Not its port: another program may well use it.
     """
     unmanaged = [
         i.name
         for i in instances.all_instances()
-        if instances.state_of(i)[0] != "stopped" and not supervisor.status(i.settings()).running
+        if instances.data_dir_in_use(i.data_dir) and not supervisor.status(i.settings()).running
     ]
     if unmanaged:
         names = ", ".join(unmanaged)
@@ -93,24 +94,39 @@ def while_stopped[T](apply: Callable[[], T]) -> tuple[T, list[Outcome]]:
 
     They are started again even when ``apply`` fails, on whatever code is then
     installed, so a failed update never leaves them down. Refuses first while
-    an instance runs that can't be stopped (:func:`refuse_unmanaged`).
+    an instance runs that can't be stopped (:func:`refuse_unmanaged`), or
+    another update does (:func:`one_update`).
     """
-    refuse_unmanaged()
-    stopped = stop_running()
-    try:
-        result = apply()
-    except BaseException as exc:
-        # Ctrl-C included: the previous build is likely intact, bring them back.
-        recovery = failures(start_as_before(stopped))
-        if recovery and isinstance(exc, Exception):
-            # The update's own error comes first; which instances stayed down too.
-            raise supervisor.SupervisorError(
-                f"{exc}; and could not start again {recovery}"
-            ) from exc
-        if recovery:
-            exc.add_note(f"Could not start again {recovery}")
-        raise
-    return result, start_as_before(stopped)
+    with one_update():
+        refuse_unmanaged()
+        stopped = stop_running()
+        try:
+            result = apply()
+        except BaseException as exc:
+            # Ctrl-C included: the previous build is likely intact, bring them back.
+            recovery = failures(start_as_before(stopped))
+            if recovery and isinstance(exc, Exception):
+                # The update's own error comes first; which instances stayed down too.
+                raise supervisor.SupervisorError(
+                    f"{exc}; and could not start again {recovery}"
+                ) from exc
+            if recovery:
+                exc.add_note(f"Could not start again {recovery}")
+            raise
+        return result, start_as_before(stopped)
+
+
+@contextlib.contextmanager
+def one_update() -> Iterator[None]:
+    """Refuse a second update (the tray's and a terminal's) while one runs.
+
+    Otherwise one restarts the instances while the other still replaces the
+    install under them.
+    """
+    with file_lock.held(instances.root() / "update.lock", blocking=False) as held:
+        if not held:
+            raise supervisor.SupervisorError("Another update is already running.")
+        yield
 
 
 def stop_running() -> list[tuple[Instance, supervisor.RuntimeState]]:

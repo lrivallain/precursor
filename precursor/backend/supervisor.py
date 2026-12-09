@@ -518,9 +518,12 @@ def stop(*, timeout: float = _STOP_TIMEOUT_SECONDS, cfg: Settings | None = None)
 
         # Until the process is gone, not only its record: it holds the data
         # directory's claim until it exits, and a start before that is refused.
+        # Not when it wasn't running: the claim is then a terminal run's, which
+        # the login item yielded to and which stopping it never releases.
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if not status(cfg).running and not data_dir_in_use(_cfg(cfg).data_dir):
+            claimed = was_running and data_dir_in_use(_cfg(cfg).data_dir)
+            if not status(cfg).running and not claimed:
                 break
             time.sleep(0.2)
         else:

@@ -50,8 +50,11 @@ def _path() -> Path:
 
 
 def _legacy_path() -> Path:
-    """Where releases before named instances kept the file: the data directory."""
-    return Path(get_settings().data_dir) / _FILENAME
+    """Where releases before named instances kept the file: the data directory
+    (of ``default``, the only instance there was)."""
+    from precursor.backend import instances
+
+    return Path(instances.default_instance().data_dir) / _FILENAME
 
 
 def _as_channel(raw: Any) -> Channel | None:

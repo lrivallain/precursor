@@ -141,14 +141,15 @@ def _restart(job: dict[str, Any], log: _Log) -> None:
     cwd = job.get("cwd") or None
     # One per instance that was running; `app_command` is the older, single form.
     apps = job.get("app_commands") or ([job["app_command"]] if job.get("app_command") else [])
-    for app in apps:
+    cwds = job.get("app_cwds") or []
+    for n, app in enumerate(apps):
         log(f"Starting Precursor: {subprocess.list2cmdline(app)}")
         try:
             # Waited on: `service start` returns once the instance answers, so
             # the log says whether it actually came back.
             result = subprocess.run(
                 app,
-                cwd=cwd,
+                cwd=cwds[n] if n < len(cwds) else cwd,
                 capture_output=True,
                 encoding="utf-8",
                 errors="replace",

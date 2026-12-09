@@ -61,6 +61,8 @@ def _refuse_port_with_all(args: argparse.Namespace) -> None:
 
 def _cmd_start(args: argparse.Namespace) -> int:
     if args.foreground:
+        if args.all:
+            raise supervisor.SupervisorError("--foreground runs one instance; drop --all.")
         supervisor.run_foreground(host=args.host, port=args.port, log_level=args.log_level)
         return 0
     if args.all:
@@ -269,6 +271,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
         return 0
     # One install serves every instance: stop the running ones, upgrade once,
     # and start exactly those again, on the new code.
+    updates.ensure_applicable(info)  # before stopping anything
     summary, outcomes = supervisor_fleet.while_stopped(lambda: updates.apply(info))
     print(summary)
     code = _print_outcomes(outcomes, "restarted") if outcomes else 0

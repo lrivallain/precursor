@@ -439,6 +439,7 @@ class TrayApp:
                 return
             # Every instance runs this install: stop the running ones (read
             # live, not from the polled copy), upgrade once, start those again.
+            updates.ensure_applicable(info)  # before stopping anything
             summary, outcomes = supervisor_fleet.while_stopped(lambda: updates.apply(info))
             self._update = updates.check(force=True)
             # Not raised: the icon must still restart onto the new code.
