@@ -487,3 +487,13 @@ def test_a_symlinked_instance_directory_is_never_deleted_through(
     instances.add("work")
     assert instances.remove("work", delete_data=True)[1] is False
     assert (target / "precious.txt").read_text(encoding="utf-8") == "keep me"
+
+
+def test_re_adding_appends_the_port_on_its_own_line(_isolated: Path) -> None:
+    work, _ = instances.add("work")
+    instances.remove("work")
+    work.env_file.write_text("PRECURSOR_LOG_LEVEL=debug", encoding="utf-8")  # no newline
+
+    _, port = instances.add("work")
+    assert instances.env_file_value(work.env_file, "PRECURSOR_LOG_LEVEL") == "debug"
+    assert instances.env_file_port(work.env_file) == port
