@@ -472,3 +472,27 @@ def test_startup_fails_when_the_claim_cannot_be_taken(tmp_path: Path) -> None:
     (tmp_path / "in-use.lock").mkdir()
     with pytest.raises(instances.DataDirInUseError, match="Could not lock"):
         instances.claim_data_dir(str(tmp_path))
+
+
+def test_version_tells_which_instance_serves_the_window() -> None:
+    from precursor.backend.routers.version import version_info
+
+    info = version_info()
+    assert (info.instance_name, info.instance_count) == ("default", 1)
+
+    instances.add("work", color="#2f81f7")
+    instances.select(["--instance", "work"])
+    info = version_info()
+    assert (info.instance_name, info.instance_color, info.instance_count) == ("work", "#2f81f7", 2)
+
+
+def test_only_a_hex_colour_reaches_the_ui(_isolated: Path) -> None:
+    with pytest.raises(instances.InstanceError, match="Invalid colour"):
+        instances.add("work", color="red;}")
+    # A colour edited by hand into the registry is dropped, not passed on.
+    (_isolated / "instances.json").write_text(
+        json.dumps({"instances": [{"name": "work", "data_dir": "x", "color": "url(x)"}]}),
+        encoding="utf-8",
+    )
+    assert instances.valid_color(instances.find("work").color) == ""  # type: ignore[union-attr]
+    assert instances.valid_color("#abc") == "#abc"

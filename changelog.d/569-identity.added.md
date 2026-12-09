@@ -1,0 +1,1 @@
+- **Which instance is this window?** With several instances registered, the tab title ends with the instance's name and its colour marks the favicon and the sidebar avatar. `GET /api/version` returns `instance_name`, `instance_color` and `instance_count`; `precursor instance add --color` accepts hex colours only.

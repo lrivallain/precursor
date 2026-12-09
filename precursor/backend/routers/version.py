@@ -7,6 +7,8 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from precursor import __version__
+from precursor.backend import instances
+from precursor.backend.config import get_settings
 from precursor.backend.services import updates
 
 router = APIRouter(prefix="/api/version", tags=["version"])
@@ -18,6 +20,11 @@ class VersionInfo(BaseModel):
     # null for clean tagged releases.
     commit: str | None = None
     build_date: str | None = None
+    # Which named instance serves this window (#569), so the UI can tell two
+    # apart; `instance_count` > 1 is when that matters.
+    instance_name: str = instances.DEFAULT
+    instance_color: str = ""
+    instance_count: int = 1
 
 
 def _parse_local(v: str) -> tuple[str | None, str | None]:
@@ -36,12 +43,22 @@ def _parse_local(v: str) -> tuple[str | None, str | None]:
 
 def version_info() -> VersionInfo:
     commit, build_date = _parse_local(__version__)
-    return VersionInfo(version=__version__, commit=commit, build_date=build_date)
+    settings = get_settings()
+    return VersionInfo(
+        version=__version__,
+        commit=commit,
+        build_date=build_date,
+        instance_name=settings.instance,
+        # The registry is a file anyone can edit: only a colour the UI can use.
+        instance_color=instances.valid_color(settings.instance_color),
+        instance_count=len(instances.all_instances()),
+    )
 
 
 @router.get("", response_model=VersionInfo)
 async def get_version() -> VersionInfo:
-    return version_info()
+    # Reads the instance registry from disk.
+    return await run_in_threadpool(version_info)
 
 
 class UpdateCheck(BaseModel):

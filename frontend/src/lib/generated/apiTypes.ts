@@ -3220,6 +3220,9 @@ export interface VersionInfo {
   version: string;
   commit: string | null;
   build_date: string | null;
+  instance_name: string;
+  instance_color: string;
+  instance_count: number;
 }
 
 /** A paused conversation and when (and with what prompt) it wakes up. */
