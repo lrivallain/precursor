@@ -97,8 +97,13 @@ class Instance:
                 instance_color=self.color,
                 **port,
             )
+        # The `.env` the supervisor's `default` reads: in its working directory,
+        # which for an installed wheel is the data directory, wherever it is.
+        env_file = _default_env_file()
+        if not is_source_checkout():
+            env_file = Path(self.data_dir) / ".env"
         with _default_environ():
-            return Settings(_env_file=_default_env_file())
+            return Settings(_env_file=env_file, data_dir=self.data_dir)
 
 
 def root() -> Path:

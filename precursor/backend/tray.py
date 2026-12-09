@@ -97,8 +97,16 @@ _GUI_MODULES = ("pystray", "PIL")
 _STATE_FILENAME = "tray.json"
 
 
+def _tray_dir() -> Path:
+    """The default instance's data directory: one tray serves every instance,
+    so an update run as a named instance must still find it."""
+    from precursor.backend import instances
+
+    return Path(instances.default_instance().data_dir).resolve()
+
+
 def _state_path() -> Path:
-    return Path(get_settings().data_dir) / _STATE_FILENAME
+    return _tray_dir() / _STATE_FILENAME
 
 
 def _recorded_pid() -> int | None:
@@ -181,7 +189,7 @@ def _claim_single_instance() -> bool:
 
 
 def _instance_name() -> str:
-    scope = hashlib.sha256(str(Path(get_settings().data_dir).resolve()).encode()).hexdigest()
+    scope = hashlib.sha256(str(_tray_dir()).encode()).hexdigest()
     return f"Local\\Precursor.tray.{scope[:16]}"
 
 

@@ -16,7 +16,7 @@ from precursor.backend.instances import Instance
 
 # What one instance's start/stop may raise without stopping the others: a login
 # item (launchd/systemd) can refuse as well as the supervisor.
-_LIFECYCLE_ERRORS = (supervisor.SupervisorError, autostart.AutostartError)
+_LIFECYCLE_ERRORS = (supervisor.SupervisorError, autostart.AutostartError, OSError)
 
 
 @dataclass(frozen=True)
@@ -115,16 +115,25 @@ def stop_running() -> list[tuple[Instance, supervisor.RuntimeState]]:
         current = supervisor.status(instance.settings())
         if current.running and current.state is not None:
             states.append((instance, current.state))
-    stopped = {o.instance.name for o in stop([i for i, _ in states]) if o.stopped}
-    return [(i, state) for i, state in states if i.name in stopped]
+    outcomes = stop([i for i, _ in states])
+    stopped = {o.instance.name for o in outcomes if o.stopped}
+    done = [(i, state) for i, state in states if i.name in stopped]
+    if failed := failures(outcomes):
+        # Never upgrade under a running instance: bring back what was stopped.
+        start_as_before(done)
+        raise supervisor.SupervisorError(f"Not updating: could not stop {failed}")
+    return done
 
 
 def start_as_before(stopped: list[tuple[Instance, supervisor.RuntimeState]]) -> list[Outcome]:
     """Start each instance on the host and port it had (:func:`stop_running`)."""
     where = {i.name: state for i, state in stopped}
-    return each(
-        lambda cfg: supervisor.start(
-            host=where[cfg.instance].host, port=where[cfg.instance].port, cfg=cfg
-        ),
-        [i for i, _ in stopped],
-    )
+
+    def _start(cfg: Settings) -> supervisor.Status:
+        if supervisor.managed_unit(cfg) is not None:
+            # Its login item has its own configuration: start it as it is.
+            return supervisor.start(cfg=cfg)
+        state = where[cfg.instance]
+        return supervisor.start(host=state.host, port=state.port, cfg=cfg)
+
+    return each(_start, [i for i, _ in stopped])

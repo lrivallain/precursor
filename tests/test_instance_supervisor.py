@@ -461,3 +461,59 @@ def test_the_tray_launched_from_a_named_instance_is_the_default_ones(
     env = seen["env"]
     assert isinstance(env, dict)
     assert "PRECURSOR_INSTANCE" not in env
+
+
+def test_an_update_aborts_and_restores_when_an_instance_will_not_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _work()
+    calls: list[str] = []
+    monkeypatch.setattr(supervisor, "status", lambda *_a: supervisor.Status(True, _state(1, 8000)))
+
+    def _stop(**kw: object) -> bool:
+        cfg = kw["cfg"]
+        assert isinstance(cfg, config.Settings)
+        if cfg.instance == "work":
+            raise OSError("access denied")
+        calls.append(f"stop {cfg.instance}")
+        return True
+
+    def _start(**kw: object) -> supervisor.Status:
+        cfg = kw["cfg"]
+        assert isinstance(cfg, config.Settings)
+        calls.append(f"start {cfg.instance}")
+        return supervisor.Status(True, None)
+
+    monkeypatch.setattr(supervisor, "stop", _stop)
+    monkeypatch.setattr(supervisor, "start", _start)
+    with pytest.raises(supervisor.SupervisorError, match="could not stop work"):
+        supervisor_fleet.while_stopped(lambda: calls.append("apply"))
+    assert calls == ["stop default", "start default"]
+
+
+def test_a_login_item_comes_back_with_its_own_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(supervisor, "managed_unit", lambda *_a: autostart.APP)
+    monkeypatch.setattr(
+        supervisor, "start", lambda **kw: seen.update(kw) or supervisor.Status(True, None)
+    )
+    supervisor_fleet.start_as_before([(instances.default_instance(), _state(1, 8123))])
+    assert "port" not in seen and "host" not in seen
+
+
+def test_the_default_settings_follow_its_data_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(config, "is_source_checkout", lambda: False)
+    monkeypatch.setattr(instances, "is_source_checkout", lambda: False)
+    data = tmp_path / "elsewhere"
+    data.mkdir()
+    (data / ".env").write_text("PRECURSOR_PORT=8555\n", encoding="utf-8")
+    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(data))
+    default = instances.default_instance()
+    cfg = default.settings()
+    # Its `.env` is the one in its data directory, where the supervisor runs it.
+    assert cfg.data_dir == default.data_dir == str(data.resolve())
+    assert cfg.port == 8555
