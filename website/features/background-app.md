@@ -313,10 +313,15 @@ its colour (`--color`, a hex colour such as `#2f81f7`; otherwise one picked from
 the name) marks the favicon and the avatar in the sidebar footer. A window
 already open picks up a newly added instance when it is reloaded.
 
-::: warning Work in progress
-For now, the menu-bar icon only shows and controls the `default` instance.
-Drive the named ones with `precursor --instance <name> service …`.
-:::
+One menu-bar icon drives them all. With a single instance its menu is the one
+described above; once a second one is registered, the menu lists every
+instance with its state (🟢 running and its port, ⚪ stopped, 🔴 when its
+settings can't be read) and opens a submenu for each: Open, Start or Stop and
+Restart, its data folder and its log. **Start all** and **Stop all** act on
+every instance, and the icon shows as running while any of them runs. An
+instance added or removed from the command line appears in the menu within a
+few seconds. `precursor tray --start` still starts only the `default`
+instance; give a named instance its own login item to start it at login.
 
 ### What instances still share
 

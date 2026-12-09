@@ -37,7 +37,14 @@ from typing import Any, Literal
 # instance against. Aliased so the staleness check reads as a deliberate
 # snapshot rather than a live lookup.
 from precursor import __version__ as _OWN_VERSION
-from precursor.backend import desktop, supervisor, supervisor_fleet, winproc
+from precursor.backend import (
+    desktop,
+    supervisor,
+    supervisor_fleet,
+    tray_instances,
+    tray_menu,
+    winproc,
+)
 from precursor.backend.config import get_settings
 from precursor.backend.logging_config import TRAY_LOG_FILENAME, configure_logging, log_path
 from precursor.backend.services import update_prefs, updates
@@ -283,6 +290,9 @@ class TrayApp:
         self._check_updates = check_updates
         self._stop = threading.Event()
         self._status = supervisor.status()
+        # Every registered instance (#569); the menu shows them once there are two.
+        self._rows = tray_instances.poll()
+        self.actions = tray_instances.Actions(self._in_background, self._notify)
         self._update: updates.UpdateInfo | None = None
         self._busy: str | None = None
         self._icon: Any | None = None
@@ -304,7 +314,8 @@ class TrayApp:
         # icon that looks "ready" while its code is being replaced is a lie.
         if self._busy:
             return "busy"
-        return "running" if self._running else "stopped"
+        running = self._running or any(row.running for row in self._rows)
+        return "running" if running else "stopped"
 
     def _stale_build(self) -> str | None:
         """The instance's version, when this process is running a different one.
@@ -330,6 +341,7 @@ class TrayApp:
 
     def _refresh(self) -> None:
         self._status = supervisor.status()
+        self._rows = tray_instances.poll()
         if self._icon is not None:
             _on_ui_thread(self._redraw)
 
@@ -344,6 +356,8 @@ class TrayApp:
     def _title(self) -> str:
         if self._busy:
             return f"Precursor — {self._busy}"
+        if len(self._rows) > 1:
+            return tray_instances.summary(self._rows)
         if self._status.running and self._status.state is not None:
             return f"Precursor — running on :{self._status.state.port}"
         return "Precursor — stopped"
@@ -622,53 +636,14 @@ class TrayApp:
             return "Show data folder in Explorer"
         return "Open data folder"
 
-    _LOG_LABEL = "Open log file"
+    _LOG_LABEL = tray_menu.LOG_LABEL
+
+    @staticmethod
+    def pystray() -> Any:
+        return _pystray()
 
     def _build_menu(self) -> Any:
-        pystray = _pystray()
-
-        return pystray.Menu(
-            pystray.MenuItem(lambda _: self._title(), lambda *_: None, enabled=False),
-            pystray.MenuItem(lambda _: self._update_status(), lambda *_: None, enabled=False),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem(
-                "Open Precursor",
-                self._open,
-                default=True,
-                enabled=lambda _: self._running and self._busy is None,
-            ),
-            # Deliberately not gated on the instance running: the database and
-            # the logs are exactly what you want to reach when it *won't* start.
-            pystray.MenuItem(self._reveal_label(), self._reveal_data_dir),
-            pystray.MenuItem(self._LOG_LABEL, self._open_log),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem(
-                "Start",
-                self._start,
-                visible=lambda _: not self._running,
-                enabled=lambda _: self._busy is None,
-            ),
-            pystray.MenuItem(
-                "Stop",
-                self._stop_instance,
-                visible=lambda _: self._running,
-                enabled=lambda _: self._busy is None,
-            ),
-            pystray.MenuItem(
-                "Restart",
-                self._restart,
-                visible=lambda _: self._running,
-                enabled=lambda _: self._busy is None,
-            ),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem(
-                lambda _: self._update_label(),
-                self._update_action,
-                enabled=lambda _: self._busy is None,
-            ),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit tray", self._quit),
-        )
+        return tray_menu.build(self)
 
     # --- loop ------------------------------------------------------------
 

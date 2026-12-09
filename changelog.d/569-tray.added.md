@@ -1,0 +1,1 @@
+- **One menu-bar icon for every instance.** With several instances registered, the tray lists each one with its state and gives it a submenu (Open, Start/Stop/Restart, data folder, log), plus **Start all** and **Stop all**. An instance added from the command line shows up on the next poll; with a single instance the menu is unchanged.
