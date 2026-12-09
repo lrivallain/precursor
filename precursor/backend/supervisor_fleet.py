@@ -67,13 +67,16 @@ def refuse_unmanaged() -> None:
 
     ``precursor --instance <name>`` in a terminal records no runtime state, so
     it can't be stopped and restarted; replacing the install under it would
-    leave it on stale code (and on Windows, holding the files).
+    leave it on stale code (and on Windows, holding the files). ``state_of``
+    sees it through the data directory's claim, or else its port.
     """
-    listening = [
-        i.name for i in instances.all_instances() if instances.state_of(i)[0] == "listening"
+    unmanaged = [
+        i.name
+        for i in instances.all_instances()
+        if instances.state_of(i)[0] != "stopped" and not supervisor.status(i.settings()).running
     ]
-    if listening:
-        names = ", ".join(listening)
+    if unmanaged:
+        names = ", ".join(unmanaged)
         raise supervisor.SupervisorError(
             f"Not updating: {names} runs outside the service (started in a terminal?). "
             "Stop it there first, then update."
@@ -93,9 +96,35 @@ def while_stopped[T](apply: Callable[[], T]) -> tuple[T, list[Outcome]]:
     an instance runs that can't be stopped (:func:`refuse_unmanaged`).
     """
     refuse_unmanaged()
-    stopped = [o.instance for o in stop(running()) if o.stopped]
+    stopped = stop_running()
     try:
         result = apply()
     finally:
-        outcomes = start(stopped)
+        outcomes = start_as_before(stopped)
     return result, outcomes
+
+
+def stop_running() -> list[tuple[Instance, supervisor.RuntimeState]]:
+    """Stop the running instances; return each with where it ran.
+
+    Stopping clears ``runtime.json``, and an instance started with
+    ``--host``/``--port`` must come back there, not on its configured port.
+    """
+    states = []
+    for instance in instances.all_instances():
+        current = supervisor.status(instance.settings())
+        if current.running and current.state is not None:
+            states.append((instance, current.state))
+    stopped = {o.instance.name for o in stop([i for i, _ in states]) if o.stopped}
+    return [(i, state) for i, state in states if i.name in stopped]
+
+
+def start_as_before(stopped: list[tuple[Instance, supervisor.RuntimeState]]) -> list[Outcome]:
+    """Start each instance on the host and port it had (:func:`stop_running`)."""
+    where = {i.name: state for i, state in stopped}
+    return each(
+        lambda cfg: supervisor.start(
+            host=where[cfg.instance].host, port=where[cfg.instance].port, cfg=cfg
+        ),
+        [i for i, _ in stopped],
+    )

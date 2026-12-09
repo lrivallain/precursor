@@ -553,7 +553,7 @@ def _apply_out_of_process(
 
     # Every instance runs from the environment the update replaces.
     supervisor_fleet.refuse_unmanaged()
-    stopped = [o.instance for o in supervisor_fleet.stop(supervisor_fleet.running()) if o.stopped]
+    stopped = supervisor_fleet.stop_running()
     was_running = bool(stopped)
     caller_is_tray = tray.is_current_process()
     tray_was_running = caller_is_tray or tray.stop_running()
@@ -581,8 +581,13 @@ def _apply_out_of_process(
                 i.name,
                 "service",
                 "start",
+                # Where it ran, which may not be its configured port.
+                "--host",
+                state.host,
+                "--port",
+                str(state.port),
             ]
-            for i in stopped
+            for i, state in stopped
         ],
         "tray_command": windows_command(TRAY) if tray_was_running else None,
         "cwd": str(supervisor.working_dir()),

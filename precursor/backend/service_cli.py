@@ -118,7 +118,16 @@ def _status_all(as_json: bool) -> int:
         status = supervisor.status(instance.settings())
         # `state_of` also sees a foreground run, which records no runtime state.
         state, url = instances.state_of(instance)
-        rows.append({"name": instance.name, "state": state, "url": url, **status.as_dict()})
+        rows.append(
+            {
+                **status.as_dict(),
+                "name": instance.name,
+                "state": state,
+                "url": url,
+                # Also an instance run in a terminal, which records no state.
+                "running": state != "stopped",
+            }
+        )
     if as_json:
         print(json.dumps(rows, indent=2))
     else:

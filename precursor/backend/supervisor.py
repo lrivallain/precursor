@@ -319,7 +319,7 @@ def _child_command(port: int, host: str, *, log_level: str) -> list[str]:
     ]
 
 
-def _child_env(cfg: Settings | None = None) -> dict[str, str]:
+def child_env(cfg: Settings | None = None) -> dict[str, str]:
     """The environment a detached instance runs with.
 
     The instance's own variables are set explicitly rather than inherited: the
@@ -369,6 +369,15 @@ def start(
     current = status(cfg)
     if current.running:
         return current
+    from precursor.backend.instances import data_dir_in_use
+
+    if data_dir_in_use(_cfg(cfg).data_dir):
+        # A process holds the data directory without having recorded itself:
+        # `precursor` run in a terminal. A second one would share its database.
+        raise SupervisorError(
+            f"Precursor ({_cfg(cfg).instance}) is already running outside the service "
+            "(started in a terminal?). Stop it there first."
+        )
 
     settings = instance_settings(cfg)
     explicit_port = port is not None
@@ -427,7 +436,7 @@ def start(
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
             cwd=str(working_dir(cfg)),
-            env=_child_env(cfg),
+            env=child_env(cfg),
         )
     finally:
         handle.close()

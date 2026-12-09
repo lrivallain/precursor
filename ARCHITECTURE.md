@@ -58,6 +58,7 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | Keep a route off a paired phone (local-only), or tell a tunneled request from a local one | `Depends(require_local)`; `is_remote(scope)` | `routers/deps.py`, `services/remote_access/` |
 | Named instances (registry, port per instance, the instance this process runs as); choose one before settings load | `instances.select` (from `main()`), `all_instances`, `find`, `port_of`; `get_settings().instance` | `instances.py`, `instance_cli.py` |
 | Drive another instance's process (status, start, stop, its ports and login item) or every instance at once (`--all`, updates) | `supervisor.*(cfg=instance.settings())`, `supervisor_ports`, `autostart.app_unit(name)`; `supervisor_fleet` (`each`, `running`, `while_stopped`) | `supervisor.py`, `supervisor_ports.py`, `autostart.py`, `supervisor_fleet.py` |
+| An inter-process lock on a file, or "is a live process using this data dir" (released by the OS when the process dies) | `file_lock.lock(handle, blocking=)` / `unlock`; `instances.claim_data_dir` / `data_dir_in_use` | `file_lock.py`, `instances.py` |
 | DB session in a route | `Depends(get_session)` | `db.py` |
 | DB session outside a request (tasks, streams) | `async with SessionLocal() as session` | `db.py` |
 | A per-user setting stored in the DB | a `resolve_*` function | `services/app_settings.py` |

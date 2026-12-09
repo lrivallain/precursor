@@ -17,7 +17,6 @@ Stdlib + ``config`` only: this runs first thing in ``main()``.
 from __future__ import annotations
 
 import contextlib
-import importlib
 import json
 import os
 import re
@@ -25,10 +24,11 @@ import shutil
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from dotenv import dotenv_values
 
+from precursor.backend import file_lock
 from precursor.backend.config import Settings, get_settings, is_source_checkout, user_data_dir
 
 DEFAULT = "default"
@@ -184,24 +184,49 @@ def _registry_lock() -> Iterator[None]:
     path = root() / "instances.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
-        if os.name == "nt":  # pragma: no cover - Windows-only path
-            # Typed as Any: mypy on macOS/Linux has no msvcrt stubs.
-            msvcrt: Any = importlib.import_module("msvcrt")
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-            try:
-                yield
-            finally:
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
+        file_lock.lock(handle)
+        try:
+            yield
+        finally:
+            file_lock.unlock(handle)
 
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+# The serving process holds this lock in its data directory for its lifetime
+# (`claim_data_dir`, from the app lifespan): whatever port or host it bound, and
+# whether or not it wrote runtime.json, the lock says the directory is in use.
+_IN_USE_FILENAME = "in-use.lock"
+_claimed: dict[str, IO[bytes]] = {}
+
+
+def claim_data_dir(data_dir: str) -> None:
+    """Mark ``data_dir`` as in use by this process until it exits (best effort)."""
+    path = Path(data_dir).resolve() / _IN_USE_FILENAME
+    if str(path) in _claimed:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.open("a+b")
+    except OSError:
+        return
+    if file_lock.lock(handle, blocking=False):
+        _claimed[str(path)] = handle
+    else:
+        handle.close()
+
+
+def data_dir_in_use(data_dir: str) -> bool:
+    """Whether a live process (this one included) holds ``data_dir``'s claim."""
+    path = Path(data_dir).resolve() / _IN_USE_FILENAME
+    if str(path) in _claimed:
+        return True
+    try:
+        with path.open("rb") as handle:
+            if not file_lock.lock(handle, blocking=False):
+                return True
+            file_lock.unlock(handle)
+    except OSError:
+        return False
+    return False
 
 
 def _save(items: Sequence[Instance]) -> None:
@@ -308,13 +333,13 @@ def running_url(instance: Instance) -> str | None:
 def state_of(instance: Instance) -> tuple[str, str | None]:
     """``("running", url)``, ``("listening", url)`` or ``("stopped", None)``.
 
-    *listening*: nothing recorded in ``runtime.json`` but the instance's port
-    answers, which is what a foreground ``precursor --instance <name>`` looks
-    like (it writes no runtime state). It counts as running wherever being
-    wrong would cost data.
+    *running* without a URL: a process holds the data directory's claim but
+    recorded no ``runtime.json`` (a foreground ``precursor --instance <name>``).
+    *listening*: no claim, but the instance's port answers. Both count as
+    running wherever being wrong would cost data.
     """
     url = running_url(instance)
-    if url:
+    if url or data_dir_in_use(instance.data_dir):
         return "running", url
     port = port_of(instance)
     if port_in_use(port):

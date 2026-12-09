@@ -82,7 +82,7 @@ def test_an_instances_settings_ignore_what_this_process_selected(tmp_path: Path)
 
 def test_the_child_gets_its_instances_variables_explicitly() -> None:
     work = _work()
-    env = supervisor._child_env(work.settings())
+    env = supervisor.child_env(work.settings())
     assert env["PRECURSOR_INSTANCE"] == "work"
     assert env["PRECURSOR_DATA_DIR"] == work.data_dir
     assert env["PRECURSOR_DATABASE_URL"] == work.database_url
@@ -90,7 +90,7 @@ def test_the_child_gets_its_instances_variables_explicitly() -> None:
 
     # From a process running as `work`, the default's child inherits none of it.
     instances.select(["--instance", "work"])
-    default_env = supervisor._child_env(instances.default_instance().settings())
+    default_env = supervisor.child_env(instances.default_instance().settings())
     assert "PRECURSOR_INSTANCE" not in default_env
     assert "PRECURSOR_ENV_FILE" not in default_env
     assert default_env["PRECURSOR_DATA_DIR"] != work.data_dir
@@ -282,7 +282,9 @@ def test_an_update_restarts_exactly_the_running_instances(monkeypatch: pytest.Mo
 
     def _status(cfg: config.Settings | None = None) -> supervisor.Status:
         assert cfg is not None
-        return supervisor.Status(cfg.instance in running, None)
+        live = cfg.instance in running
+        # `work` was started on another port than its configured 9100.
+        return supervisor.Status(live, _state(1, 9150) if live else None)
 
     def _stop(**kw: object) -> bool:
         cfg = kw["cfg"]
@@ -294,7 +296,7 @@ def test_an_update_restarts_exactly_the_running_instances(monkeypatch: pytest.Mo
     def _start(**kw: object) -> supervisor.Status:
         cfg = kw["cfg"]
         assert isinstance(cfg, config.Settings)
-        calls.append(f"start {cfg.instance}")
+        calls.append(f"start {cfg.instance} {kw['host']}:{kw['port']}")
         return supervisor.Status(True, None)
 
     monkeypatch.setattr(supervisor, "status", _status)
@@ -303,13 +305,19 @@ def test_an_update_restarts_exactly_the_running_instances(monkeypatch: pytest.Mo
 
     summary, outcomes = supervisor_fleet.while_stopped(lambda: calls.append("apply") or "done")
     assert summary == "done"
-    assert calls == ["stop default", "stop work", "apply", "start default", "start work"]
+    assert calls == [
+        "stop default",
+        "stop work",
+        "apply",
+        "start default 127.0.0.1:9150",
+        "start work 127.0.0.1:9150",
+    ]
     assert [o.instance.name for o in outcomes] == ["default", "work"]
 
 
 def test_a_failed_update_still_brings_the_instances_back(monkeypatch: pytest.MonkeyPatch) -> None:
     started: list[str] = []
-    monkeypatch.setattr(supervisor, "status", lambda *_a: supervisor.Status(True, None))
+    monkeypatch.setattr(supervisor, "status", lambda *_a: supervisor.Status(True, _state(1, 8000)))
     monkeypatch.setattr(supervisor, "stop", lambda **_k: True)
     monkeypatch.setattr(
         supervisor,
@@ -418,3 +426,38 @@ def test_an_instance_with_a_login_item_is_not_removed(monkeypatch: pytest.Monkey
     with pytest.raises(instances.InstanceError, match="service uninstall"):
         instances.remove("work")
     assert instances.find("work") is not None
+
+
+def test_a_claimed_data_dir_blocks_a_second_start_and_an_update(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    work = _work()
+    monkeypatch.setattr(instances, "data_dir_in_use", lambda d: d == work.data_dir)
+    with pytest.raises(supervisor.SupervisorError, match="outside the service"):
+        supervisor.start(cfg=work.settings())
+    with pytest.raises(supervisor.SupervisorError, match="work runs outside the service"):
+        supervisor_fleet.refuse_unmanaged()
+
+
+def test_status_all_counts_a_terminal_instance_as_running(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work = _work()
+    monkeypatch.setattr(instances, "data_dir_in_use", lambda d: d == work.data_dir)
+    assert service_cli.main(["status", "--all", "--json"]) == 0
+    rows = {r["name"]: r for r in json.loads(capsys.readouterr().out)}
+    assert (rows["work"]["state"], rows["work"]["running"]) == ("running", True)
+    assert rows["default"]["running"] is False
+
+
+def test_the_tray_launched_from_a_named_instance_is_the_default_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _work()
+    instances.select(["--instance", "work"])
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(autostart.subprocess, "Popen", lambda _cmd, **kw: seen.update(kw))
+    autostart.launch(autostart.TRAY)
+    env = seen["env"]
+    assert isinstance(env, dict)
+    assert "PRECURSOR_INSTANCE" not in env

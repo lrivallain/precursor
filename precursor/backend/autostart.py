@@ -371,9 +371,14 @@ def launch(unit: Unit) -> None:
     (``--now``) start the unit as part of registering it.
     """
     cwd = _ensure_working_dir(unit)
+    from precursor.backend.supervisor import child_env
+
     subprocess.Popen(
         windows_command(unit) if os.name == "nt" else _launch_command(unit),
         cwd=str(cwd),
+        # The unit's own instance, not the caller's: the tray launched from
+        # `--instance work service install` must not inherit `work`.
+        env=child_env(_unit_cfg(unit)),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
