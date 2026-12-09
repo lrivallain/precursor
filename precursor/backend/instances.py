@@ -463,7 +463,7 @@ def remove(name: str, *, delete_data: bool = False) -> tuple[Instance, bool]:
                     f"(`precursor --instance {name} service uninstall`)."
                 )
             _save([i for i in existing if i.name != name])
-            if not delete_data or data_dir.parent != root() / "instances":
+            if not delete_data or not _owned_by_registry(name, data_dir):
                 return instance, False
             try:
                 _delete_contents(data_dir, keep=_IN_USE_FILENAME)
@@ -481,6 +481,18 @@ def remove(name: str, *, delete_data: bool = False) -> tuple[Instance, bool]:
             (data_dir / _IN_USE_FILENAME).unlink()
             data_dir.rmdir()
         return instance, True
+
+
+def _owned_by_registry(name: str, data_dir: Path) -> bool:
+    """Whether ``data_dir`` is the real directory ``add`` made for ``name``.
+
+    Not a path somebody pointed the registry at, and not a symlink: deleting
+    through one would reach whatever it targets.
+    """
+    expected = root() / "instances" / name
+    if data_dir != expected or expected.is_symlink() or not expected.is_dir():
+        return False
+    return expected.resolve().parent == (root() / "instances").resolve()
 
 
 def _delete_contents(directory: Path, *, keep: str) -> None:
