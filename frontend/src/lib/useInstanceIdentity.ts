@@ -9,7 +9,7 @@ const MAX_RETRY_MS = 60_000;
 // Read once per window: the instance serving it never changes while it runs
 // (an instance added meanwhile shows after a reload). A failed read is retried,
 // backing off, since the readers stay subscribed for the window's whole life.
-class InstanceIdentityStore extends VersionedStore {
+export class InstanceIdentityStore extends VersionedStore {
   private identity: InstanceIdentity | null = null;
   private requested = false;
   private retryMs = RETRY_MS;
