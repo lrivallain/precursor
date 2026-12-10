@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.models import AgentSession
 from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.events import broadcast_events
+
+if TYPE_CHECKING:
+    from precursor.backend.services.sub_sessions.handback import Rest
 from precursor.backend.services.sub_sessions.common import (
     Conversation,
     Kind,
@@ -128,7 +132,6 @@ async def _run_and_report(
     message_kind: str | None,
     user_message_id: int | None,
 ) -> None:
-    from precursor.backend.services.sub_sessions import handback
     from precursor.backend.services.turn import run_container_turn
 
     try:
@@ -142,23 +145,57 @@ async def _run_and_report(
         )
         outcome = "parked" if result.awaiting_approval else "idle"
     except asyncio.CancelledError:
-        _reporting(kind, row_id)
-        if not _stopping:
+        if _stopping:
+            _reporting(kind, row_id)
+        else:
             with contextlib.suppress(Exception):
-                await _settle(public_id, user_message_id)
-                await handback.child_rested(public_id, "cancelled")
+                await _finish(kind, row_id, public_id, user_message_id, "cancelled")
         raise
     except Exception:
         logger.exception("Sub-session turn in %s %s failed", kind, row_id)
         outcome = "failed"
+    await _finish(kind, row_id, public_id, user_message_id, outcome)
+
+
+async def _finish(
+    kind: Kind, row_id: int, public_id: str, user_message_id: int | None, outcome: str
+) -> None:
+    """Record how the turn ended while it still holds its conversation, then free
+    it and report: a send right after can't be the run recorded as ended."""
+    from precursor.backend.services.sub_sessions import handback
+
+    record = asyncio.ensure_future(_record(public_id, user_message_id, outcome))
+    try:
+        recorded = await asyncio.shield(record)
+    except asyncio.CancelledError:
+        # Stopped while recording: the record still lands (the ticker hands a
+        # pending report back), so the run is never swept as failed. Shielded
+        # again on every wait: a second Stop must not cancel the record itself.
+        while not record.done():
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.shield(record)
+        if not record.cancelled() and record.exception() is not None:
+            logger.error(
+                "Recording the end of %s %s failed", kind, row_id, exc_info=record.exception()
+            )
+        _reporting(kind, row_id)
+        raise
     _reporting(kind, row_id)
+    if outcome == "parked":
+        await handback.after_park(recorded)
+    else:
+        await handback.after_rest(recorded)
+
+
+async def _record(public_id: str, user_message_id: int | None, outcome: str) -> Rest:
+    from precursor.backend.services.sub_sessions import handback
+
     await _settle(public_id, user_message_id)
     if outcome == "parked":
         # Parked on the user's approval: still working. The resumed turn ends
         # outside this task; the ticker settles it then (queue.settle_orphans).
-        await handback.child_parked(public_id)
-    else:
-        await handback.child_rested(public_id, outcome)
+        return await handback.record_park(public_id)
+    return await handback.record_rest(public_id, outcome)
 
 
 def _reporting(kind: Kind, row_id: int) -> None:
@@ -190,6 +227,10 @@ async def stop(conv: Conversation) -> None:
         agent_rested(conv.public_id)
         return
     await turn_lifecycle.cancel_running_turns(conv.kind, conv.id)
+    # Reports a cut-short turn of its own was answering: never run again now.
+    from precursor.backend.services.sub_sessions import delivery
+
+    await delivery.settle(conv.public_id)
     # A turn parked on an approval has no task: settle its cards, or answering
     # one later would resume the cancelled work.
     from precursor.backend.db import SessionLocal

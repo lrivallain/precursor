@@ -277,3 +277,83 @@ async def test_a_recovered_parent_reports_to_its_own_parent_once_after_its_turn(
     # The grandparent heard of the parent once, after its recovered turn.
     assert (await _row(parent)).outcome == "idle"
     assert (await _row(child)).handback_status == "delivered"
+
+
+async def test_a_recovered_parent_that_had_answered_rests_once(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from precursor.backend.models import SubSession
+
+    grand_id, grand = await _parent_chat("Grandparent")
+    chat_id, parent, child = await _crashed_delivery(monkeypatch, link_to=grand)
+    async with SessionLocal() as session:
+        session.add(Message(chat_id=chat_id, role=MessageRole.ASSISTANT, content="seen"))
+        await session.commit()
+    assert not await handback.deliver(parent)
+    await _drain()
+    # The parent isn't run again; only the grandparent takes its report.
+    assert [chat for chat, _ in runs] == [grand_id]
+    assert (await _row(child)).handback_status == "delivered"
+    async with SessionLocal() as session:
+        link = (
+            await session.execute(select(SubSession).where(SubSession.child_public_id == parent))
+        ).scalar_one()
+    # Its turn ended before the stop: the grandparent hears "idle", not "failed".
+    assert (link.state, link.outcome) == ("done", "idle")
+
+
+async def test_stopping_a_parent_whose_delivery_was_cut_short_never_reruns_it(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _chat, parent, child = await _crashed_delivery(monkeypatch)
+    from precursor.backend.services.sub_sessions.common import load
+
+    async with SessionLocal() as session:
+        conv = await load(session, parent)
+    assert conv is not None
+    await runner.stop(conv)
+    await SubSessionTicker().run_once()
+    await _drain()
+    assert runs == []
+    assert (await _row(child)).handback_status == "delivered"
+
+
+async def test_a_recovered_tool_call_without_its_answer_is_not_a_rest(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _grand_id, grand = await _parent_chat("Grandparent")
+    chat_id, parent, child = await _crashed_delivery(monkeypatch, link_to=grand)
+    async with SessionLocal() as session:
+        session.add(
+            Message(chat_id=chat_id, role=MessageRole.ASSISTANT, content="", tool_calls="[]")
+        )
+        await session.commit()
+    assert not await handback.deliver(parent)
+    await _drain()
+    assert runs == []
+    assert (await _row(child)).handback_status == "delivered"
+    # Cut short mid-turn: left to the orphan sweep, not reported as idle.
+    assert (await _row(parent)).state == "started"
+
+
+async def test_a_parent_working_again_keeps_its_own_report_in_flight(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.sub_session_helpers import _link
+
+    _grand_id, grand = await _parent_chat("Grandparent")
+    _parent_id, parent = await _parent_chat("Parent")
+    _child_id, child = await _parent_chat("Child")
+    async with SessionLocal() as session:
+        session.add(
+            _link(parent, grand, state="done", outcome="idle", handback_status="delivering")
+        )
+        session.add(_link(child, parent, state="done", outcome="idle", handback_status="pending"))
+        await session.commit()
+    monkeypatch.setattr("precursor.backend.services.events._live_streams", {})
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "start_turn", lambda *_a, **_kw: True)
+        assert await handback.deliver(parent)
+    link = await _row(parent)
+    # Working again, but the grandparent's turn on its report is still in flight.
+    assert (link.state, link.handback_status) == ("started", "delivering")

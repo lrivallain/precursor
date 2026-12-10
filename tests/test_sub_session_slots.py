@@ -211,17 +211,62 @@ async def test_a_turn_reporting_back_no_longer_holds_its_conversation(
     monkeypatch: pytest.MonkeyPatch, turns: list[Turn]
 ) -> None:
     seen: list[bool] = []
-    rested = handback.child_rested
+    held: list[bool] = []
+    rested = handback.after_rest
+    record = handback.record_rest
+    child: list[str] = []
 
-    async def spy(public_id: str, outcome: str) -> None:
+    async def record_spy(public_id: str, outcome: str) -> handback.Rest:
         async with SessionLocal() as session:
             conv = await load(session, public_id)
         assert conv is not None
-        seen.append(turn_lifecycle.is_busy(conv.kind, conv.id))
-        await rested(public_id, outcome)
+        held.append(turn_lifecycle.is_busy(conv.kind, conv.id))
+        return await record(public_id, outcome)
 
-    monkeypatch.setattr(handback, "child_rested", spy)
-    await _spawn(None)
+    async def spy(rest: handback.Rest) -> None:
+        async with SessionLocal() as session:
+            conv = await load(session, child[0])
+        assert conv is not None
+        seen.append(turn_lifecycle.is_busy(conv.kind, conv.id))
+        # Recorded before the conversation was let go.
+        assert (await _row(child[0])).state == "done"
+        await rested(rest)
+
+    monkeypatch.setattr(handback, "after_rest", spy)
+    monkeypatch.setattr(handback, "record_rest", record_spy)
+    child.append(await _spawn(None))
     await _drain()
     # stream.ended is out: a message the user sends now starts a turn.
     assert seen == [False]
+    # Recorded while the turn still held it.
+    assert held == [True]
+
+
+async def test_a_stop_while_the_turn_records_its_end_still_records_it(
+    monkeypatch: pytest.MonkeyPatch, turns: list[Turn]
+) -> None:
+    recording, release = asyncio.Event(), asyncio.Event()
+    settle = runner._settle
+
+    async def slow_settle(public_id: str, user_message_id: int | None) -> None:
+        recording.set()
+        await release.wait()
+        await settle(public_id, user_message_id)
+
+    monkeypatch.setattr(runner, "_settle", slow_settle)
+    child = await _spawn(None)
+    await asyncio.wait_for(recording.wait(), 5)
+    async with SessionLocal() as session:
+        conv = await load(session, child)
+    assert conv is not None
+    # Two Stops (another window, a cascade): neither cancels the record itself.
+    first = asyncio.create_task(turn_lifecycle.cancel_running_turns(conv.kind, conv.id))
+    await asyncio.sleep(0.01)
+    second = asyncio.create_task(turn_lifecycle.cancel_running_turns(conv.kind, conv.id))
+    await asyncio.sleep(0.01)
+    release.set()
+    await asyncio.gather(first, second)
+    await _drain()
+    row = await _row(child)
+    # The turn had ended: a Stop meanwhile doesn't leave it to be swept as failed.
+    assert (row.state, row.outcome) == ("done", "idle")

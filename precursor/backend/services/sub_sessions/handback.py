@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from dataclasses import dataclass
+from typing import Literal
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +38,16 @@ from precursor.backend.services.sub_sessions.queue import PARKED, slot_lock
 
 logger = logging.getLogger(__name__)
 
+
+@dataclass(frozen=True, slots=True)
+class Rest:
+    """What a child's rest (or park) recorded, for the reporting that follows."""
+
+    recorded: bool
+    parent: str | None
+    found: bool = True
+
+
 _EXCERPT_CHARS = 1500
 # Agent run states a resting child can end in, as the outcome the parent reads.
 _AGENT_OUTCOME = {
@@ -53,49 +65,59 @@ DELIVERABLE = ("pending", "approval")
 
 
 async def child_rested(public_id: str, outcome: str) -> None:
-    """Record how the child's run ended and hand it back if its parent asked.
+    """Record how the child's run ended and hand it back if its parent asked."""
+    await after_rest(await record_rest(public_id, outcome))
 
-    Then starts the queued sub-sessions a freed run slot lets through: this
-    turn's, even when the conversation is not a sub-session (a report turn, a
-    send outside a tree).
-    """
+
+async def record_rest(public_id: str, outcome: str) -> Rest:
+    """Mark the started child done. A turn records this before it frees its
+    conversation: a send right after must not be the run marked done."""
+    if runner.stopping():
+        return Rest(False, None)
+    async with SessionLocal() as session:
+        rest = await _rest_row(session, public_id, outcome)
+        await session.commit()
+        return rest
+
+
+async def _rest_row(session: AsyncSession, public_id: str, outcome: str) -> Rest:
+    """``record_rest`` in the caller's transaction."""
+    row = (
+        await session.execute(select(SubSession).where(SubSession.child_public_id == public_id))
+    ).scalar_one_or_none()
+    if row is None or row.state != "started":
+        return Rest(False, None)
+    parent = row.parent_public_id
+    handback = None if parent is None else ("pending" if row.notify_parent else "skipped")
+    # Conditional, so two reporters of one rest (the agent seam and the
+    # orphan sweep, say) can't both hand it back.
+    done = await session.execute(
+        update(SubSession)
+        .where(SubSession.id == row.id, SubSession.state == "started")
+        .values(
+            state="done",
+            outcome=outcome,
+            finished_at=utcnow(),
+            approval_notified=False,
+            handback_status=handback,
+        )
+    )
+    return Rest(rowcount(done) == 1, parent)
+
+
+async def after_rest(rest: Rest) -> None:
+    """Hand the recorded rest back, then start the queued sub-sessions a freed
+    run slot lets through: this turn's too, when it was not a sub-session (a
+    report turn, a send outside a tree)."""
     from precursor.backend.services.sub_sessions import queue
 
     if runner.stopping():
         return
-    recorded, parent = await _record_rest(public_id, outcome)
-    if recorded:
-        await publish_sub_session_changed(parent)
-        if parent is not None:
-            await deliver(parent)
+    if rest.recorded:
+        await publish_sub_session_changed(rest.parent)
+        if rest.parent is not None:
+            await deliver(rest.parent)
     await queue.start_queued()
-
-
-async def _record_rest(public_id: str, outcome: str) -> tuple[bool, str | None]:
-    """Mark the started child done; whether it was, and its parent."""
-    async with SessionLocal() as session:
-        row = (
-            await session.execute(select(SubSession).where(SubSession.child_public_id == public_id))
-        ).scalar_one_or_none()
-        if row is None or row.state != "started":
-            return False, None
-        parent = row.parent_public_id
-        handback = None if parent is None else ("pending" if row.notify_parent else "skipped")
-        # Conditional, so two reporters of one rest (the agent seam and the
-        # orphan sweep, say) can't both hand it back.
-        done = await session.execute(
-            update(SubSession)
-            .where(SubSession.id == row.id, SubSession.state == "started")
-            .values(
-                state="done",
-                outcome=outcome,
-                finished_at=utcnow(),
-                approval_notified=False,
-                handback_status=handback,
-            )
-        )
-        await session.commit()
-        return rowcount(done) == 1, parent
 
 
 async def child_parked(public_id: str) -> None:
@@ -104,21 +126,32 @@ async def child_parked(public_id: str) -> None:
     The parent hears once that it waits for the user; the turn the user's
     answer resumes is settled by the ticker when it ends.
     """
+    await after_park(await record_park(public_id))
+
+
+async def record_park(public_id: str) -> Rest:
+    """Mark the child parked; ``recorded`` when its parent is to be told."""
     async with SessionLocal() as session:
         row = (
             await session.execute(select(SubSession).where(SubSession.child_public_id == public_id))
         ).scalar_one_or_none()
         if row is None or row.state != "started":
-            return
+            return Rest(False, None, found=False)
         row.outcome = PARKED
         parent = row.parent_public_id
         tell = parent is not None and row.notify_parent and not row.approval_notified
         if tell:
             row.approval_notified, row.handback_status = True, "approval"
         await session.commit()
-    await publish_sub_session_changed(parent)
-    if tell and parent is not None:
-        await deliver(parent)
+        return Rest(tell, parent)
+
+
+async def after_park(park: Rest) -> None:
+    if not park.found:
+        return
+    await publish_sub_session_changed(park.parent)
+    if park.recorded and park.parent is not None:
+        await deliver(park.parent)
 
 
 async def on_agent_run_rest(run_id: int) -> None:
@@ -188,49 +221,64 @@ async def deliver(parent_public_id: str) -> bool:
     """Send the parent its pending notices in one turn, unless it is busy."""
     if runner.stopping():
         return False
+    outcome = await _deliver(parent_public_id)
+    if isinstance(outcome, Rest):
+        # It answered its last report before the app stopped: that turn ended,
+        # so it rested (its own parent hears of it), then takes newer reports.
+        await after_rest(outcome)
+        outcome = await _deliver(parent_public_id)
+    return outcome == "started"
+
+
+async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
     # Under the slot lock, like every other turn start: a send to the parent
     # can't start it between the busy check and this turn's start.
     async with slot_lock, SessionLocal() as session, contextlib.AsyncExitStack() as held:
         parent = await load(session, parent_public_id)
         if parent is not None and not await _hold_parent(session, parent, held):
-            return False
-        # The app stopped during the parent's turn on its last notice: run it again.
-        stored = await _recover(session, parent, parent_public_id)
-        if stored is not None and parent is not None:
+            return "none"
+        # The app stopped during the parent's turn on its last notice.
+        recovery = await _recover(session, parent, parent_public_id)
+        if recovery.notice is not None and parent is not None:
             # Working again, as on the first delivery: its own parent waits for it.
             await _restart_parent_link(session, parent_public_id)
             await session.commit()
-            return runner.start_turn(
-                parent, stored[0], message_kind=MESSAGE_KIND_SUB_SESSION, user_message_id=stored[1]
+            text, message_id = recovery.notice
+            started = runner.start_turn(
+                parent, text, message_kind=MESSAGE_KIND_SUB_SESSION, user_message_id=message_id
             )
+            return "started" if started else "none"
+        if recovery.answered:
+            # Recorded while the parent is still held: a send to it right after
+            # starts a turn that is not the one marked done.
+            rest = await _rest_row(session, parent_public_id, "idle")
+            await session.commit()
+            return rest
         lines = await _ack_rows(session, parent, parent_public_id)
-        message_id: int | None = None
+        stored: int | None = None
         if parent is not None and lines:
             await _restart_parent_link(session, parent_public_id)
             if delivery.durable(parent):
-                message_id = await delivery.stage_notice(session, parent, _notice(lines))
+                stored = await delivery.stage_notice(session, parent, _notice(lines))
         await session.commit()
         if parent is None or not lines:
-            return False
+            return "none"
         runner.start_turn(
-            parent,
-            _notice(lines),
-            message_kind=MESSAGE_KIND_SUB_SESSION,
-            user_message_id=message_id,
+            parent, _notice(lines), message_kind=MESSAGE_KIND_SUB_SESSION, user_message_id=stored
         )
-    if message_id is not None:
+    if stored is not None:
         from precursor.backend.services.turn_engine import publish_container_changed
 
         await publish_container_changed(parent.kind, parent.id)  # type: ignore[arg-type]
     await publish_sub_session_changed(parent_public_id)
-    return True
+    return "started"
 
 
 async def _recover(
     session: AsyncSession, parent: Conversation | None, parent_public_id: str
-) -> tuple[str, int] | None:
+) -> delivery.Recovery:
     if parent is None or not await delivery.in_flight(session, parent_public_id):
-        return None
+        return delivery.Recovery()
     return await delivery.recover(session, parent)
 
 
@@ -279,7 +327,9 @@ async def _restart_parent_link(session: AsyncSession, parent_public_id: str) -> 
     ).scalar_one_or_none()
     if link is not None and link.state == "done":
         link.state, link.outcome, link.finished_at = "started", None, None
-        link.handback_status = None
+        if link.handback_status != delivery.DELIVERING:
+            # Kept while its own parent answers the stored report: recovery reads it.
+            link.handback_status = None
 
 
 async def flag_approvals(session: AsyncSession) -> set[str]:

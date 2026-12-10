@@ -12,6 +12,8 @@ Agent parents still take their notice as a plain message (follow-up in #579).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,9 +62,19 @@ async def in_flight(session: AsyncSession, parent_public_id: str) -> bool:
     return found.first() is not None
 
 
-async def recover(session: AsyncSession, parent: Conversation) -> tuple[str, int] | None:
-    """The stored notice to run the parent's turn from again, if it never got an
-    answer; otherwise the reports are settled (in the caller's transaction)."""
+@dataclass(frozen=True, slots=True)
+class Recovery:
+    """What a delivery the app stopped in leaves to do."""
+
+    # The stored notice to run the parent's turn from again: nothing answered it.
+    notice: tuple[str, int] | None = None
+    # The parent's answer was saved before the stop: its turn did end.
+    answered: bool = False
+
+
+async def recover(session: AsyncSession, parent: Conversation) -> Recovery:
+    """Run the parent's turn again from its stored notice if nothing answered
+    it; otherwise settle the reports (in the caller's transaction)."""
     column = Message.topic_id if parent.kind == "topic" else Message.chat_id
     notice = (
         await session.execute(
@@ -77,15 +89,23 @@ async def recover(session: AsyncSession, parent: Conversation) -> tuple[str, int
         )
     ).scalar_one_or_none()
     if notice is not None:
-        later = await session.execute(
-            select(Message.id).where(column == parent.id, Message.id > notice.id).limit(1)
-        )
-        if later.first() is None:
-            return notice.content, notice.id
-    # Answered (or cut short mid-answer, like any interrupted turn), or the
-    # history was cleared: nothing left to run.
+        last = (
+            await session.execute(
+                select(Message.role, Message.tool_calls)
+                .where(column == parent.id, Message.id > notice.id)
+                .order_by(Message.id.desc())
+                .limit(1)
+            )
+        ).first()
+        if last is None:
+            return Recovery(notice=(notice.content, notice.id))
+        # Answered, or cut short mid-answer (like any interrupted turn): only a
+        # final answer, not a tool call waiting on its results, ended the turn.
+        await _mark_delivered(session, parent.public_id)
+        return Recovery(answered=last.role == MessageRole.ASSISTANT and last.tool_calls is None)
+    # The history was cleared: nothing left to run.
     await _mark_delivered(session, parent.public_id)
-    return None
+    return Recovery()
 
 
 async def settle(parent_public_id: str) -> None:
