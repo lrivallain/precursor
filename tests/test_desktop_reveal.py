@@ -146,3 +146,92 @@ def test_open_file_will_not_open_a_directory(
     _record(monkeypatch)
     with pytest.raises(desktop.RevealError):
         desktop.open_file(tmp_path)
+
+
+# --- edit_text: a text file in a text editor ---------------------------------
+
+
+@pytest.fixture
+def env_file(tmp_path: Path) -> Path:
+    path = tmp_path / ".env"
+    path.write_text("PRECURSOR_PORT=9100\n", encoding="utf-8")
+    return path
+
+
+def test_edit_text_on_macos_uses_textedit(monkeypatch: pytest.MonkeyPatch, env_file: Path) -> None:
+    """`open` alone would ask which app opens a `.env`; `-t` is the text editor."""
+    monkeypatch.setattr(desktop.sys, "platform", "darwin")
+    seen = _record(monkeypatch)
+    desktop.edit_text(env_file)
+    assert seen == [["open", "-t", str(env_file)]]
+
+
+def test_edit_text_on_linux_uses_xdg_open(monkeypatch: pytest.MonkeyPatch, env_file: Path) -> None:
+    monkeypatch.setattr(desktop.sys, "platform", "linux")
+    monkeypatch.setattr(desktop.os, "name", "posix")
+    monkeypatch.setattr(desktop.shutil, "which", lambda name: f"/usr/bin/{name}")
+    seen = _record(monkeypatch)
+    desktop.edit_text(env_file)
+    assert seen == [["xdg-open", str(env_file)]]
+
+
+def test_edit_text_on_windows_uses_notepad_without_waiting(
+    monkeypatch: pytest.MonkeyPatch, env_file: Path
+) -> None:
+    monkeypatch.setattr(desktop.sys, "platform", "win32")
+    monkeypatch.setattr(desktop.os, "name", "nt")
+    waited = _record(monkeypatch)
+    spawned: list[list[str]] = []
+    monkeypatch.setattr(desktop.subprocess, "Popen", lambda argv, **_: spawned.append(argv))
+    desktop.edit_text(env_file)
+    # Notepad runs until closed: started, never waited on.
+    assert spawned == [["notepad.exe", str(env_file)]]
+    assert waited == []
+
+
+def test_edit_text_on_windows_reports_a_missing_notepad(
+    monkeypatch: pytest.MonkeyPatch, env_file: Path
+) -> None:
+    monkeypatch.setattr(desktop.sys, "platform", "win32")
+    monkeypatch.setattr(desktop.os, "name", "nt")
+
+    def missing(argv: list[str], **_: Any) -> None:
+        raise FileNotFoundError(2, "not found", argv[0])
+
+    monkeypatch.setattr(desktop.subprocess, "Popen", missing)
+    with pytest.raises(desktop.RevealError, match="Could not open"):
+        desktop.edit_text(env_file)
+
+
+def test_edit_text_reports_a_missing_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(desktop.sys, "platform", "darwin")
+    seen = _record(monkeypatch)
+    with pytest.raises(desktop.RevealError, match="no file"):
+        desktop.edit_text(tmp_path / ".env")
+    assert seen == []
+    assert not (tmp_path / ".env").exists()
+
+
+def test_edit_text_can_create_a_missing_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(desktop.sys, "platform", "darwin")
+    seen = _record(monkeypatch)
+    path = tmp_path / "not" / "there" / ".env"
+    desktop.edit_text(path, create_with="# Settings go here.\n")
+    assert path.read_text(encoding="utf-8") == "# Settings go here.\n"
+    assert seen == [["open", "-t", str(path)]]
+    # An existing file is opened as it is.
+    path.write_text("PRECURSOR_PORT=1\n", encoding="utf-8")
+    desktop.edit_text(path, create_with="# Settings go here.\n")
+    assert path.read_text(encoding="utf-8") == "PRECURSOR_PORT=1\n"
+
+
+def test_edit_text_reports_a_file_it_cant_create(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "blocker").write_text("", encoding="utf-8")
+    seen = _record(monkeypatch)
+    with pytest.raises(desktop.RevealError, match="Could not create"):
+        desktop.edit_text(tmp_path / "blocker" / ".env", create_with="#\n")
+    assert seen == []

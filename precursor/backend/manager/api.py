@@ -13,9 +13,12 @@ start with an underscore.
 
 from __future__ import annotations
 
+import functools
 import os
+import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Concatenate, Literal, TypedDict
 
 from precursor import __version__
 from precursor.backend import desktop, instances, supervisor, supervisor_fleet, tray_instances
@@ -58,8 +61,30 @@ class LogTail(TypedDict):
     lines: list[str]
 
 
+def _serialised[**P, R](
+    method: Callable[Concatenate[ManagerApi, P], R],
+) -> Callable[Concatenate[ManagerApi, P], R]:
+    """One change at a time: pywebview runs each call on a thread of its own,
+    and two clicks must not, say, rename an instance while it starts."""
+
+    def locked(self: ManagerApi, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        with self._changing:
+            return method(self, *args, **kwargs)
+
+    functools.update_wrapper(locked, method)
+    return locked
+
+
 class ManagerApi:
-    """The bridge's methods, one per action of the window."""
+    """The bridge's methods, one per action of the window.
+
+    Those that change something are :func:`_serialised`; reading (the
+    snapshot, a log) and handing a file to the desktop are not.
+    """
+
+    def __init__(self) -> None:
+        # Reentrant: a change returns `self.snapshot()`, and may grow to call another.
+        self._changing = threading.RLock()
 
     def snapshot(self) -> Snapshot:
         return {
@@ -69,55 +94,55 @@ class ManagerApi:
             "version": __version__,
         }
 
+    @_serialised
     def add(self, name: str, port: int | None, color: str) -> Snapshot:
         # A JavaScript number may arrive as a float: `.env` must get `9100`.
         instances.add(name, port=int(port) if port else None, color=color or "")
         return self.snapshot()
 
+    @_serialised
     def rename(self, old: str, name: str) -> Snapshot:
-        _refuse_running(_find(old))
-        with login_item.lifted(old) as had:
-            renamed = instances.rename(old, name)
-        if had:
-            try:
-                login_item.reinstall_stopped(renamed.name)
-            except Exception as exc:
-                raise instances.InstanceError(
-                    f"Renamed to {renamed.name!r}, but its login item could not be "
-                    f"registered again: {exc}. Switch “Start at login” on to retry."
-                ) from exc
+        login_item.rename_with_login_item(old, name)
         return self.snapshot()
 
+    @_serialised
     def set_color(self, name: str, color: str) -> Snapshot:
         instances.set_color(name, color)
         return self.snapshot()
 
+    @_serialised
     def remove(self, name: str, delete_data: bool) -> Snapshot:
-        _refuse_running(_find(name))
+        login_item.refuse_running(_find(name))
         with login_item.lifted(name):
             instances.remove(name, delete_data=bool(delete_data))
         return self.snapshot()
 
+    @_serialised
     def start(self, name: str) -> Snapshot:
         supervisor.start(cfg=_find(name).settings())
         return self.snapshot()
 
+    @_serialised
     def stop(self, name: str) -> Snapshot:
         supervisor.stop(cfg=_find(name).settings())
         return self.snapshot()
 
+    @_serialised
     def restart(self, name: str) -> Snapshot:
         supervisor.restart(cfg=_find(name).settings())
         return self.snapshot()
 
+    @_serialised
     def start_all(self) -> Snapshot:
-        _raise_failures(supervisor_fleet.start())
+        supervisor_fleet.raise_failures(supervisor_fleet.start())
         return self.snapshot()
 
+    @_serialised
     def stop_all(self) -> Snapshot:
-        _raise_failures(supervisor_fleet.stop())
+        supervisor_fleet.raise_failures(supervisor_fleet.stop())
         return self.snapshot()
 
+    @_serialised
     def set_login_item(self, name: str, enabled: bool) -> Snapshot:
         login_item.set_enabled(_find(name), bool(enabled))
         return self.snapshot()
@@ -133,12 +158,11 @@ class ManagerApi:
         tray_instances.open_log_file(tray_instances.row_of(_find(name)))
 
     def edit_env(self, name: str) -> None:
-        path = instances.env_file_of(_find(name))
-        if not path.exists():
-            # `default` may have none yet: an empty one is where its settings go.
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("# Precursor settings for this instance (PRECURSOR_*).\n", "utf-8")
-        desktop.edit_text(path)
+        # `default` may have none yet: an empty one is where its settings go.
+        desktop.edit_text(
+            instances.env_file_of(_find(name)),
+            create_with="# Precursor settings for this instance (PRECURSOR_*).\n",
+        )
 
     def log_tail(self, name: str, lines: int) -> LogTail:
         path = tray_instances.log_file(tray_instances.row_of(_find(name)))
@@ -150,18 +174,6 @@ def _find(name: str) -> Instance:
     if instance is None:
         raise instances.InstanceError(f"Unknown instance {name!r}.")
     return instance
-
-
-def _refuse_running(instance: Instance) -> None:
-    """Before its login item is touched: dropping it would stop a running one."""
-    state, _ = instances.state_of(instance)
-    if state != "stopped":
-        raise instances.InstanceError(f"{instance.name} is running: stop it first.")
-
-
-def _raise_failures(outcomes: list[supervisor_fleet.Outcome]) -> None:
-    if failed := supervisor_fleet.failures(outcomes):
-        raise supervisor.SupervisorError(failed)
 
 
 def _settings_error(instance: Instance) -> str | None:

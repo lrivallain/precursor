@@ -154,3 +154,29 @@ def test_env_file_of_default_is_the_one_it_reads(_isolated: Path) -> None:
     assert instances.env_file_of(work) == work.env_file
     # A checkout's default reads the repository's `.env`, the root's parent here.
     assert instances.env_file_of(instances.default_instance()) == _isolated.parent / ".env"
+
+
+@pytest.mark.parametrize("resolved", [False, True])
+def test_rename_refuses_an_env_naming_a_path_inside_the_directory(
+    _isolated: Path, resolved: bool
+) -> None:
+    """Moved, the directory would leave that setting pointing at the old place."""
+    work, _ = instances.add("work")
+    source = Path(work.data_dir)
+    named = source.resolve() if resolved else source
+    with work.env_file.open("a", encoding="utf-8") as env:
+        env.write(f"PRECURSOR_DATABASE_URL=sqlite+aiosqlite:///{named}/other.db\n")
+
+    with pytest.raises(instances.InstanceError, match="names a path inside"):
+        instances.rename("work", "office")
+
+    assert instances.find("work") == work
+    assert source.is_dir()
+
+
+def test_rename_keeps_an_env_naming_a_directory_it_doesnt_move(_isolated: Path) -> None:
+    elsewhere = _isolated.parent / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / ".env").write_text(f"PRECURSOR_SKILLS_DIR={elsewhere}/skills\n", encoding="utf-8")
+    instances._save([instances.Instance(name="work", data_dir=str(elsewhere))])
+    assert instances.rename("work", "office").data_dir == str(elsewhere)

@@ -27,7 +27,7 @@ export function RemoveInstanceDialog({
   };
 
   return (
-    <Sheet title={`Remove “${row.name}”?`} onClose={onClose} onSubmit={() => void submit()}>
+    <Sheet title={`Remove “${row.name}”?`} busy={saving} onClose={onClose} onSubmit={() => void submit()}>
       <p className="text-sm">
         It leaves the registry and the tray{row.login_item ? ", and its login item is removed" : ""}.
       </p>
@@ -54,11 +54,11 @@ export function RemoveInstanceDialog({
       )}
       {error && <span className={ERROR}>{error}</span>}
       <div className="flex justify-end gap-2">
-        <button type="button" autoFocus className={BUTTON} onClick={onClose}>
+        <button type="button" autoFocus className={BUTTON} disabled={saving} onClick={onClose}>
           Cancel
         </button>
         <button type="submit" className={DANGER_SOLID} disabled={saving}>
-          {deleteData ? "Remove and delete data" : "Remove"}
+          {saving ? "Removing…" : deleteData ? "Remove and delete data" : "Remove"}
         </button>
       </div>
     </Sheet>

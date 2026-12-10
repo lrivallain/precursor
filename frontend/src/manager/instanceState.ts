@@ -35,3 +35,11 @@ export function removeBlocker(row: InstanceRow, busy: boolean): string {
   if (row.state === "running") return "Stop it to remove it.";
   return "";
 }
+
+/**
+ * The colour to save before renaming `row`, or null: an uncoloured instance
+ * shows a colour derived from its name, which a rename would change.
+ */
+export function colourToPin(row: Pick<InstanceRow, "name" | "color" | "is_default">): string | null {
+  return row.is_default || row.color ? null : instanceColor(row.name, "");
+}

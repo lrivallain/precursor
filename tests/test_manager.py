@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import types
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +16,13 @@ from precursor.backend import __main__ as entry
 from precursor.backend import autostart, config, file_lock, instances, supervisor, tray
 from precursor.backend import tray_instances as ti
 from precursor.backend.manager import api, login_item, window
-from tests.support import fake_running, isolate_instances, runtime_state
+from tests.support import (
+    fake_login_items,
+    fake_running,
+    isolate_instances,
+    record_supervisor,
+    runtime_state,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -27,41 +33,16 @@ def _registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     config.get_settings.cache_clear()
 
 
-def _record(monkeypatch: pytest.MonkeyPatch, *kinds: str) -> list[tuple[str, str]]:
-    """Stub the supervisor's ``kinds``; record (kind, instance) per call."""
-    seen: list[tuple[str, str]] = []
+def login_kind(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """Login items read as ``kind``'s (launchd, systemd, registry), installed
+    when their (throwaway) unit file exists."""
 
-    def stub(kind: str) -> Callable[..., Any]:
-        def call(*, cfg: config.Settings, **_: object) -> Any:
-            seen.append((kind, cfg.instance))
-            return False if kind == "stop" else supervisor.Status(False, None)
-
-        return call
-
-    for kind in kinds:
-        monkeypatch.setattr(supervisor, kind, stub(kind))
-    return seen
-
-
-def _fake_login_items(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """install/uninstall write and delete the (throwaway) unit file, nothing else."""
-    seen: list[tuple[str, str]] = []
-
-    def install(unit: autostart.Unit) -> None:
-        seen.append(("install", unit.instance))
+    def info(unit: autostart.Unit = autostart.APP) -> autostart.AutostartInfo:
         path = autostart._target_path(unit)
-        assert path is not None
-        path.write_text("", encoding="utf-8")
+        installed = path is not None and path.exists()
+        return autostart.AutostartInfo(unit.label, True, installed, kind)
 
-    def uninstall(unit: autostart.Unit) -> None:
-        seen.append(("uninstall", unit.instance))
-        path = autostart._target_path(unit)
-        assert path is not None
-        path.unlink(missing_ok=True)
-
-    monkeypatch.setattr(autostart, "install", install)
-    monkeypatch.setattr(autostart, "uninstall", uninstall)
-    return seen
+    monkeypatch.setattr(autostart, "info", info)
 
 
 def _rows(snapshot: api.Snapshot) -> dict[str, api.InstanceRow]:
@@ -113,7 +94,7 @@ def test_a_broken_env_reads_as_an_error_not_a_crash() -> None:
 
 
 def test_a_login_item_shows(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fake_login_items(monkeypatch)
+    fake_login_items(monkeypatch)
     instances.add("work")
     autostart.install(autostart.app_unit("work"))
     assert _rows(api.ManagerApi().snapshot())["work"]["login_item"] is True
@@ -124,7 +105,7 @@ def test_a_login_item_shows(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_lifecycle_actions_use_the_instances_own_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     instances.add("work")
-    seen = _record(monkeypatch, "start", "stop", "restart")
+    seen = record_supervisor(monkeypatch, "start", "stop", "restart")
     manager = api.ManagerApi()
     manager.start("work")
     manager.stop("work")
@@ -134,10 +115,45 @@ def test_lifecycle_actions_use_the_instances_own_settings(monkeypatch: pytest.Mo
         manager.start("ghost")
 
 
+def test_changes_never_overlap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """pywebview runs each call on its own thread: one change waits for the other."""
+    instances.add("work")
+    inside = threading.Event()
+    release = threading.Event()
+    active: list[str] = []
+    peak: list[int] = []
+
+    def slow(*, cfg: config.Settings, **_: object) -> supervisor.Status:
+        active.append(cfg.instance)
+        peak.append(len(active))
+        inside.set()
+        release.wait(5)
+        active.remove(cfg.instance)
+        return supervisor.Status(False, None)
+
+    monkeypatch.setattr(supervisor, "start", slow)
+    monkeypatch.setattr(supervisor, "stop", slow)
+    manager = api.ManagerApi()
+    first = threading.Thread(target=manager.start, args=("work",))
+    first.start()
+    assert inside.wait(5)
+    inside.clear()
+    second = threading.Thread(target=manager.stop, args=("default",))
+    second.start()
+    assert not inside.wait(0.2)
+    # Reading is not held up by a change.
+    assert manager.log_tail("work", 1)["lines"] == []
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert inside.is_set()
+    assert peak == [1, 1]
+
+
 def test_start_all_and_stop_all_report_who_failed(monkeypatch: pytest.MonkeyPatch) -> None:
     instances.add("work")
     instances.add("lab")
-    seen = _record(monkeypatch, "start", "stop")
+    seen = record_supervisor(monkeypatch, "start", "stop")
     manager = api.ManagerApi()
     manager.start_all()
     manager.stop_all()
@@ -172,7 +188,7 @@ def test_rename_and_remove_refuse_a_running_instance_before_its_login_item(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     work, _ = instances.add("work")
-    seen = _fake_login_items(monkeypatch)
+    seen = fake_login_items(monkeypatch)
     autostart.install(autostart.app_unit("work"))
     Path(work.data_dir, "runtime.json").write_text(
         json.dumps({"pid": os.getpid(), "url": "http://127.0.0.1:8001/"}), encoding="utf-8"
@@ -187,8 +203,8 @@ def test_rename_and_remove_refuse_a_running_instance_before_its_login_item(
 
 def test_rename_moves_the_login_item_to_the_new_name(monkeypatch: pytest.MonkeyPatch) -> None:
     instances.add("work")
-    seen = _fake_login_items(monkeypatch)
-    stops = _record(monkeypatch, "stop")
+    seen = fake_login_items(monkeypatch)
+    stops = record_supervisor(monkeypatch, "stop")
     autostart.install(autostart.app_unit("work"))
 
     rows = _rows(api.ManagerApi().rename("work", "office"))
@@ -204,8 +220,8 @@ def test_a_failed_rename_puts_the_login_item_back(
     monkeypatch: pytest.MonkeyPatch, _registry: Path
 ) -> None:
     instances.add("work")
-    seen = _fake_login_items(monkeypatch)
-    stops = _record(monkeypatch, "stop")
+    seen = fake_login_items(monkeypatch)
+    stops = record_supervisor(monkeypatch, "stop")
     autostart.install(autostart.app_unit("work"))
     (_registry / "instances" / "office").mkdir()
 
@@ -219,7 +235,7 @@ def test_a_failed_rename_puts_the_login_item_back(
 
 def test_remove_drops_the_login_item(monkeypatch: pytest.MonkeyPatch) -> None:
     instances.add("work")
-    seen = _fake_login_items(monkeypatch)
+    seen = fake_login_items(monkeypatch)
     autostart.install(autostart.app_unit("work"))
     assert "work" not in _rows(api.ManagerApi().remove("work", False))
     assert seen == [("install", "work"), ("uninstall", "work")]
@@ -230,8 +246,8 @@ def test_the_login_switch_leaves_a_stopped_instance_stopped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     instances.add("work")
-    seen = _fake_login_items(monkeypatch)
-    calls = _record(monkeypatch, "reserve_port", "stop", "start")
+    seen = fake_login_items(monkeypatch)
+    calls = record_supervisor(monkeypatch, "reserve_port", "stop", "start")
     manager = api.ManagerApi()
 
     assert _rows(manager.set_login_item("work", True))["work"]["login_item"] is True
@@ -247,20 +263,77 @@ def test_the_login_switch_keeps_a_running_instance_running(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     instances.add("work")
-    _fake_login_items(monkeypatch)
-    calls = _record(monkeypatch, "reserve_port", "stop", "start")
+    fake_login_items(monkeypatch)
+    calls = record_supervisor(monkeypatch, "reserve_port", "stop", "start")
+    login_kind(monkeypatch, "launchd")
+    running = [True]
     monkeypatch.setattr(
-        supervisor, "status", lambda cfg=None: supervisor.Status(True, runtime_state(8001))
+        supervisor,
+        "status",
+        lambda cfg=None: supervisor.Status(running[0], runtime_state(8001) if running[0] else None),
     )
-    monkeypatch.setattr(login_item, "_SETTLE_SECONDS", 0.0)
-    manager = api.ManagerApi()
 
+    def uninstall(unit: autostart.Unit) -> None:
+        # Dropping a launchd/systemd unit stops its process.
+        autostart._target_path(unit).unlink()  # type: ignore[union-attr]
+        running[0] = False
+
+    manager = api.ManagerApi()
     manager.set_login_item("work", True)
     assert calls == [("reserve_port", "work")]
     calls.clear()
-    # Dropping a launchd/systemd unit stops its process: started again.
+    monkeypatch.setattr(autostart, "uninstall", uninstall)
     manager.set_login_item("work", False)
     assert calls == [("start", "work")]
+
+
+def test_dropping_a_run_entry_never_restarts_the_instance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Windows Run entry never owned the process: it runs on, no wait."""
+    instances.add("work")
+    fake_login_items(monkeypatch)
+    login_kind(monkeypatch, "registry")
+    autostart.install(autostart.app_unit("work"))
+    calls = record_supervisor(monkeypatch, "start")
+    monkeypatch.setattr(
+        supervisor, "status", lambda cfg=None: supervisor.Status(True, runtime_state(8001))
+    )
+    monkeypatch.setattr(login_item.time, "sleep", _no_wait)
+
+    api.ManagerApi().set_login_item("work", False)
+
+    assert calls == []
+    assert not login_item.installed("work")
+
+
+def _no_wait(_seconds: float) -> None:
+    raise AssertionError("waited for a process that was never stopped")
+
+
+@pytest.mark.parametrize(
+    ("states", "started"),
+    [
+        # Released, then started: still stopped right before the start.
+        ([True, False], True),
+        # Started again meanwhile (or never let go): nothing to start.
+        ([True, True, True], False),
+    ],
+)
+def test_a_released_instance_is_started_only_if_still_stopped(
+    monkeypatch: pytest.MonkeyPatch, states: list[bool], started: bool
+) -> None:
+    work, _ = instances.add("work")
+    calls = record_supervisor(monkeypatch, "start")
+    seen = iter(states)
+    monkeypatch.setattr(supervisor, "status", lambda cfg=None: supervisor.Status(next(seen), None))
+    clock = iter([0.0, 0.0, 1.0, 20.0, 40.0])
+    monkeypatch.setattr(login_item.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(login_item.time, "sleep", lambda _s: None)
+
+    login_item._start_when_released(work)
+
+    assert calls == ([("start", "work")] if started else [])
 
 
 def test_open_needs_a_running_instance(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -280,7 +353,13 @@ def test_files_open_on_the_desktop(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     revealed: list[Path] = []
     edited: list[Path] = []
     monkeypatch.setattr(ti.desktop, "reveal", revealed.append)
-    monkeypatch.setattr(ti.desktop, "edit_text", edited.append)
+    created_with: list[str | None] = []
+
+    def edit_text(path: Path, *, create_with: str | None = None) -> None:
+        edited.append(path)
+        created_with.append(create_with)
+
+    monkeypatch.setattr(ti.desktop, "edit_text", edit_text)
     manager = api.ManagerApi()
 
     manager.reveal("work")
@@ -292,7 +371,7 @@ def test_files_open_on_the_desktop(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     manager.edit_env("default")
     default_env = instances.env_file_of(instances.default_instance())
     assert edited == [work.env_file, default_env]
-    assert default_env.read_text(encoding="utf-8").startswith("#")
+    assert all(text and text.startswith("#") for text in created_with)
 
 
 def test_log_tail_reads_the_end_of_the_instances_log() -> None:
@@ -376,7 +455,21 @@ def test_main_opens_the_page_with_the_bridge(
     assert args == ("Precursor Manager",)
     assert kwargs["url"] == str(tmp_path / "manager.html")
     assert isinstance(kwargs["js_api"], api.ManagerApi)
-    assert calls["start"] == {"http_server": True, "debug": False}
+    assert calls["start"]["http_server"] is True
+    assert calls["start"]["debug"] is False
+
+
+@pytest.mark.parametrize(
+    ("platform", "gui"), [("darwin", None), ("linux", None), ("win32", "edgechromium")]
+)
+def test_windows_asks_for_webview2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str, gui: str | None
+) -> None:
+    """MSHTML, pywebview's fallback without WebView2, shows the page blank."""
+    calls = _fake_webview(monkeypatch, tmp_path)
+    monkeypatch.setattr(window.sys, "platform", platform)
+    assert window.main([]) == 0
+    assert calls["start"].get("gui") == gui
 
 
 def test_one_window_at_a_time(
@@ -398,8 +491,15 @@ def test_a_window_that_cant_start_says_why(
         raise RuntimeError("no GTK or QT")
 
     monkeypatch.setattr(sys.modules["webview"], "start", no_gui)
-    assert window.main([]) == 1
-    assert "no GTK or QT" in capsys.readouterr().err
+    for platform, hint in [
+        ("linux", "GTK (WebKit2) or Qt"),
+        ("win32", "Microsoft Edge WebView2 Runtime"),
+        ("darwin", ""),
+    ]:
+        monkeypatch.setattr(window.sys, "platform", platform)
+        assert window.main([]) == 1
+        err = capsys.readouterr().err
+        assert "no GTK or QT" in err and hint in err
 
 
 def test_precursor_manager_is_a_subcommand(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -411,31 +511,6 @@ def test_precursor_manager_is_a_subcommand(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 # --- the tray -----------------------------------------------------------------
-
-
-def _actions() -> tuple[ti.Actions, list[str]]:
-    notes: list[str] = []
-    return ti.Actions(lambda _l, fn: fn(), lambda t, m: notes.append(f"{t}: {m}")), notes
-
-
-def test_the_tray_spawns_the_manager(monkeypatch: pytest.MonkeyPatch) -> None:
-    launched: list[autostart.Unit] = []
-    monkeypatch.setattr(autostart, "launch", launched.append)
-    monkeypatch.setattr(window, "available", lambda: True)
-    actions, notes = _actions()
-    actions.open_manager()
-    assert [u.args for u in launched] == [("manager",)]
-    assert notes == []
-
-
-def test_the_tray_says_how_to_install_the_manager(monkeypatch: pytest.MonkeyPatch) -> None:
-    launched: list[autostart.Unit] = []
-    monkeypatch.setattr(autostart, "launch", launched.append)
-    monkeypatch.setattr(window, "available", lambda: False)
-    actions, notes = _actions()
-    actions.open_manager()
-    assert launched == []
-    assert notes and "uv tool install" in notes[0]
 
 
 @pytest.mark.skipif(not tray.gui_available(), reason="needs the `tray` extra (pystray + Pillow)")

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { errorMessage, getBridge, type BridgeHost } from "./bridge";
+import { errorMessage, watchBridge, type BridgeHost, type ManagerBridge } from "./bridge";
 
 function host(): BridgeHost & EventTarget {
   return new EventTarget() as BridgeHost & EventTarget;
@@ -7,35 +7,59 @@ function host(): BridgeHost & EventTarget {
 
 const api = { snapshot: async () => ({ instances: [], named_colors: {}, suggested_port: 0, version: "" }) };
 
-describe("getBridge", () => {
+function watch(h: BridgeHost) {
+  const seen: (ManagerBridge | null)[] = [];
+  const stop = watchBridge((b) => seen.push(b), 1000, h);
+  return { seen, stop };
+}
+
+describe("watchBridge", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("resolves at once when the bridge is already there", async () => {
+  it("reports the bridge at once when it is already there", () => {
     const h = host();
     h.pywebview = { api };
-    await expect(getBridge(1000, h)).resolves.toBe(api);
+    expect(watch(h).seen).toEqual([api]);
   });
 
   it("waits for pywebviewready", async () => {
     const h = host();
     h.pywebview = { api: {} };
-    const pending = getBridge(1000, h);
+    const { seen } = watch(h);
     await vi.advanceTimersByTimeAsync(500);
+    // Still filling in: not ready yet.
+    h.dispatchEvent(new Event("pywebviewready"));
+    expect(seen).toEqual([]);
     h.pywebview = { api };
     h.dispatchEvent(new Event("pywebviewready"));
-    await expect(pending).resolves.toBe(api);
+    expect(seen).toEqual([api]);
+    // The timeout is cleared: no null afterwards.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(seen).toEqual([api]);
   });
 
-  it("gives up with null after the timeout", async () => {
+  it("reports null after the timeout, then a bridge that comes late", async () => {
     const h = host();
-    const pending = getBridge(1000, h);
+    const { seen } = watch(h);
     await vi.advanceTimersByTimeAsync(1000);
-    await expect(pending).resolves.toBeNull();
-    // A late event changes nothing (the listener is gone).
+    expect(seen).toEqual([null]);
     h.pywebview = { api };
     h.dispatchEvent(new Event("pywebviewready"));
-    await expect(pending).resolves.toBeNull();
+    expect(seen).toEqual([null, api]);
+    // Only once: the listener is gone.
+    h.dispatchEvent(new Event("pywebviewready"));
+    expect(seen).toEqual([null, api]);
+  });
+
+  it("stops listening once unsubscribed", async () => {
+    const h = host();
+    const { seen, stop } = watch(h);
+    stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    h.pywebview = { api };
+    h.dispatchEvent(new Event("pywebviewready"));
+    expect(seen).toEqual([]);
   });
 });
 

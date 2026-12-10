@@ -38,10 +38,14 @@ describe("parseHex", () => {
 });
 
 describe("portProblem", () => {
-  it("accepts an empty field or a port in range", () => {
+  it("accepts an empty field or a port in range (1-65535, as the backend)", () => {
     expect(portProblem("")).toBe("");
     expect(portProblem("9100")).toBe("");
-    expect(portProblem("80")).not.toBe("");
+    expect(portProblem("1")).toBe("");
+    expect(portProblem("80")).toBe("");
+    expect(portProblem("65535")).toBe("");
+    expect(portProblem("0")).not.toBe("");
+    expect(portProblem("65536")).not.toBe("");
     expect(portProblem("70000")).not.toBe("");
     expect(portProblem("91.5")).not.toBe("");
   });

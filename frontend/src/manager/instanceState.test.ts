@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InstanceRow } from "./bridge";
-import { logoColor, removeBlocker, renameBlocker, shownState } from "./instanceState";
+import { colourToPin, logoColor, removeBlocker, renameBlocker, shownState } from "./instanceState";
 
 function row(extra: Partial<InstanceRow> = {}): InstanceRow {
   return {
@@ -41,5 +41,13 @@ describe("instanceState", () => {
     expect(renameBlocker(row(), true)).toMatch(/Wait/);
     expect(renameBlocker(row({ name: "default", is_default: true }), false)).toMatch(/default/);
     expect(removeBlocker(row({ name: "default", is_default: true }), false)).toMatch(/default/);
+  });
+
+  it("pins the derived colour of an uncoloured instance before a rename", () => {
+    const pinned = colourToPin(row({ color: "" }));
+    expect(pinned).toBe(logoColor(row({ color: "" })));
+    expect(pinned).toMatch(/^#[0-9a-f]{6}$/);
+    expect(colourToPin(row())).toBeNull();
+    expect(colourToPin(row({ name: "default", is_default: true, color: "" }))).toBeNull();
   });
 });

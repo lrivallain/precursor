@@ -42,7 +42,7 @@ export function AddInstanceDialog({
   };
 
   return (
-    <Sheet title="Add an instance" onClose={onClose} onSubmit={() => void submit()}>
+    <Sheet title="Add an instance" busy={saving} onClose={onClose} onSubmit={() => void submit()}>
       <label className={LABEL}>
         Name
         <input
@@ -63,7 +63,7 @@ export function AddInstanceDialog({
         Port
         <input
           type="number"
-          min={1024}
+          min={1}
           max={65535}
           value={port}
           onChange={(e) => setPort(e.target.value)}
@@ -83,7 +83,7 @@ export function AddInstanceDialog({
       </div>
       {serverError && <span className={ERROR}>{serverError}</span>}
       <div className="flex justify-end gap-2">
-        <button type="button" className={BUTTON} onClick={onClose}>
+        <button type="button" className={BUTTON} disabled={saving} onClick={onClose}>
           Cancel
         </button>
         <button type="submit" className={PRIMARY} disabled={blocked}>

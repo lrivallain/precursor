@@ -5,9 +5,12 @@ import { useLogTail } from "./useLogTail";
 // Within this many pixels of the bottom, new lines keep the view at the end.
 const STICK_PX = 24;
 
-/** The instance's log, live; stays scrolled to the end unless scrolled up. */
-export function LogTailBox({ bridge, name }: { bridge: ManagerBridge; name: string }) {
-  const { path, lines } = useLogTail(bridge, name);
+/**
+ * The instance's log, live; stays scrolled to the end unless scrolled up.
+ * `paused` while a call runs on the instance (a rename moves its log file).
+ */
+export function LogTailBox({ bridge, name, paused }: { bridge: ManagerBridge; name: string; paused: boolean }) {
+  const { path, lines } = useLogTail(bridge, name, paused);
   const box = useRef<HTMLPreElement>(null);
   const atEnd = useRef(true);
   const text = lines.join("\n");

@@ -72,22 +72,38 @@ function ready(host: BridgeHost): ManagerBridge | null {
   return api && typeof api.snapshot === "function" ? (api as ManagerBridge) : null;
 }
 
+/** Told the bridge, or null when it hasn't come in time (and again if it comes late). */
+export type BridgeListener = (bridge: ManagerBridge | null) => void;
+
 /**
- * The bridge once pywebview has injected it, or null after `timeoutMs`: the
- * page was opened outside the Manager's window.
+ * Calls `onBridge` with the bridge once pywebview has injected it. After
+ * `timeoutMs` without one it calls `onBridge(null)` (the page may have been
+ * opened outside the Manager's window), but keeps listening: a bridge that
+ * comes late (a slow start) still replaces the notice. Returns the unsubscribe.
  */
-export function getBridge(timeoutMs = 3000, host: BridgeHost = window as BridgeHost): Promise<ManagerBridge | null> {
+export function watchBridge(
+  onBridge: BridgeListener,
+  timeoutMs = 3000,
+  host: BridgeHost = window as BridgeHost,
+): () => void {
   const now = ready(host);
-  if (now) return Promise.resolve(now);
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      host.removeEventListener("pywebviewready", done);
-      resolve(ready(host));
-    };
-    const timer = setTimeout(done, timeoutMs);
-    host.addEventListener("pywebviewready", done);
-  });
+  if (now) {
+    onBridge(now);
+    return () => {};
+  }
+  const stop = () => {
+    clearTimeout(timer);
+    host.removeEventListener("pywebviewready", onReady);
+  };
+  const onReady = () => {
+    const bridge = ready(host);
+    if (!bridge) return;
+    stop();
+    onBridge(bridge);
+  };
+  const timer = setTimeout(() => onBridge(null), timeoutMs);
+  host.addEventListener("pywebviewready", onReady);
+  return stop;
 }
 
 /** The readable sentence of a rejected bridge call. */

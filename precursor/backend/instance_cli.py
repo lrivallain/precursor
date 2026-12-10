@@ -7,7 +7,8 @@ import json
 import sys
 from collections.abc import Sequence
 
-from precursor.backend import instances
+from precursor.backend import autostart, instances, supervisor
+from precursor.backend.manager import login_item
 
 
 def _cmd_add(args: argparse.Namespace) -> int:
@@ -29,7 +30,8 @@ def _cmd_set(args: argparse.Namespace) -> int:
 
 
 def _cmd_rename(args: argparse.Namespace) -> int:
-    instance = instances.rename(args.old, args.new)
+    # As the manager does: a login item moves with the name.
+    instance = login_item.rename_with_login_item(args.old, args.new)
     print(f"Instance {args.old!r} is now {instance.name!r}.")
     print(f"  data directory: {instance.data_dir}")
     return 0
@@ -129,6 +131,7 @@ def main(argv: Sequence[str]) -> int:
     try:
         result: int = args.func(args)
         return result
-    except instances.InstanceError as exc:
+    except (instances.InstanceError, autostart.AutostartError, supervisor.SupervisorError) as exc:
+        # The last two: a login item `rename` moves, refused by the service manager.
         print(f"error: {exc}", file=sys.stderr)
         return 1

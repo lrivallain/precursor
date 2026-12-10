@@ -630,6 +630,7 @@ def rename(old: str, new: str) -> Instance:
                     raise InstanceError(
                         f"{target} already exists: move it away or pick another name."
                     )
+                _refuse_paths_into(instance, source)
                 renamed = replace(renamed, data_dir=str(target))
             _save([renamed if i.name == old else i for i in existing])
         finally:
@@ -645,6 +646,23 @@ def rename(old: str, new: str) -> Instance:
                     f"Could not move {source} to {renamed.data_dir}: {exc}"
                 ) from exc
         return renamed
+
+
+def _refuse_paths_into(instance: Instance, directory: Path) -> None:
+    """Refuse to move ``directory`` while ``instance``'s ``.env`` names a path in it.
+
+    A setting such as ``PRECURSOR_DATABASE_URL`` written out in full would go
+    on pointing at the old place, where nothing is left after the move.
+    """
+    try:
+        text = env_file_of(instance).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    if any(str(form) in text for form in {directory, directory.resolve()}):
+        raise InstanceError(
+            f"{env_file_of(instance)} names a path inside {directory}, which would point "
+            "at the old place after the rename: change or remove that setting first."
+        )
 
 
 def owns_data(instance: Instance) -> bool:

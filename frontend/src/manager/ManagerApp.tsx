@@ -1,25 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TooltipProvider } from "../components/Tooltip";
 import { AddInstanceDialog } from "./AddInstanceDialog";
-import { errorMessage, type ManagerBridge } from "./bridge";
+import { errorMessage, type BridgeListener, type ManagerBridge, type Snapshot } from "./bridge";
 import { InstanceDetail } from "./InstanceDetail";
 import { RemoveInstanceDialog } from "./RemoveInstanceDialog";
+import { liveSheet, removeTarget, type SheetState } from "./sheetState";
 import { Sidebar } from "./Sidebar";
 import { useManager } from "./useManager";
 import { ICON } from "./ui";
 
-/** The Manager window: waits for pywebview's bridge, or says where to open it. */
-export function ManagerApp({ bridge }: { bridge: Promise<ManagerBridge | null> }) {
+/**
+ * The Manager window: waits for pywebview's bridge, or says where to open it
+ * (until a late bridge comes after all). `connect` subscribes to the bridge.
+ */
+export function ManagerApp({ connect }: { connect: (onBridge: BridgeListener) => () => void }) {
   const [ready, setReady] = useState<ManagerBridge | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    void bridge.then((b) => {
-      if (live) setReady(b);
-    });
-    return () => {
-      live = false;
-    };
-  }, [bridge]);
+  useEffect(() => connect(setReady), [connect]);
 
   return (
     <>
@@ -44,40 +40,51 @@ function OutsideWindow() {
   );
 }
 
-type Sheet = "add" | "remove" | null;
+type Action = (bridge: ManagerBridge) => Promise<Snapshot | null>;
 
 function Manager({ bridge }: { bridge: ManagerBridge }) {
   const manager = useManager(bridge);
-  const [sheet, setSheet] = useState<Sheet>(null);
   const { snapshot, selected, error, notice } = manager;
+  const [opened, setSheet] = useState<SheetState>(null);
+  // The Remove dialog closes when its instance goes (removed elsewhere).
+  const sheet = liveSheet(opened, snapshot?.instances ?? null);
+  if (sheet !== opened) setSheet(sheet);
+  const removing = removeTarget(sheet, snapshot?.instances ?? []);
+  const current = useRef(sheet);
+  useEffect(() => {
+    current.current = sheet;
+  });
 
-  const add = async (name: string, port: number | null, color: string): Promise<string> => {
+  /**
+   * Runs a dialog's action and closes it on success. Resolves to the error
+   * for the dialog; if it has closed meanwhile, the banner shows it instead.
+   */
+  const fromSheet = async (from: SheetState, name: string, action: Action, done: string, selectAfter?: string) => {
     try {
-      await manager.call(name, (b) => b.add(name, port, color), name);
+      await manager.call(name, action, selectAfter);
     } catch (e) {
-      return errorMessage(e);
+      const message = errorMessage(e);
+      if (current.current !== from) manager.showError(message);
+      return message;
     }
-    manager.notify(`Added “${name}”`);
-    setSheet(null);
+    manager.notify(done);
+    setSheet((s) => (s === from ? null : s));
     return "";
   };
 
-  const remove = async (deleteData: boolean): Promise<string> => {
-    if (!selected) return "";
-    const name = selected.name;
-    try {
-      await manager.call(name, (b) => b.remove(name, deleteData));
-    } catch (e) {
-      return errorMessage(e);
-    }
-    manager.notify(deleteData ? `Removed “${name}” and its data` : `Removed “${name}”`);
-    setSheet(null);
-    return "";
+  const add = (name: string, port: number | null, color: string) =>
+    fromSheet(sheet, name, (b) => b.add(name, port, color), `Added “${name}”`, name);
+
+  const remove = (deleteData: boolean) => {
+    if (!removing) return Promise.resolve("");
+    const name = removing.name;
+    const done = deleteData ? `Removed “${name}” and its data` : `Removed “${name}”`;
+    return fromSheet(sheet, name, (b) => b.remove(name, deleteData), done);
   };
 
   return (
     <div className="grid h-screen grid-cols-[220px_1fr] overflow-hidden">
-      <Sidebar manager={manager} onAdd={() => setSheet("add")} />
+      <Sidebar manager={manager} onAdd={() => setSheet({ kind: "add" })} />
       <div className="flex min-h-0 min-w-0 flex-col">
         {error && (
           <div role="alert" className="flex items-start gap-2 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
@@ -88,16 +95,16 @@ function Manager({ bridge }: { bridge: ManagerBridge }) {
           </div>
         )}
         {selected ? (
-          <InstanceDetail row={selected} manager={manager} onRemove={() => setSheet("remove")} />
+          <InstanceDetail row={selected} manager={manager} onRemove={() => setSheet({ kind: "remove", name: selected.name })} />
         ) : (
           <div className="grid flex-1 place-items-center text-sm text-muted">{snapshot ? "No instance." : "Loading…"}</div>
         )}
       </div>
-      {sheet === "add" && snapshot && (
+      {sheet?.kind === "add" && snapshot && (
         <AddInstanceDialog snapshot={snapshot} onAdd={add} onClose={() => setSheet(null)} />
       )}
-      {sheet === "remove" && selected && (
-        <RemoveInstanceDialog row={selected} onRemove={remove} onClose={() => setSheet(null)} />
+      {removing && (
+        <RemoveInstanceDialog row={removing} onRemove={remove} onClose={() => setSheet(null)} />
       )}
       {notice && (
         <div role="status" className="pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 rounded-lg bg-gray-900 px-3.5 py-2 text-sm text-white shadow-lg">

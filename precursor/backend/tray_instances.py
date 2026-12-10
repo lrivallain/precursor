@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from precursor.backend import autostart, desktop, instances, supervisor, supervisor_fleet
+from precursor.backend import desktop, instances, supervisor, supervisor_fleet
 from precursor.backend.instances import Instance
 from precursor.backend.logging_config import log_path
 
@@ -79,11 +79,6 @@ def summary(rows: list[Row]) -> str:
     return f"Precursor — {running} of {len(rows)} running"
 
 
-def _raise_failures(outcomes: list[supervisor_fleet.Outcome]) -> None:
-    if failed := supervisor_fleet.failures(outcomes):
-        raise supervisor.SupervisorError(failed)
-
-
 class Actions:
     """The menu's actions on one instance, or on all of them.
 
@@ -115,10 +110,14 @@ class Actions:
         )
 
     def start_all(self) -> None:
-        self._background("starting all", lambda: _raise_failures(supervisor_fleet.start()))
+        self._background(
+            "starting all", lambda: supervisor_fleet.raise_failures(supervisor_fleet.start())
+        )
 
     def stop_all(self) -> None:
-        self._background("stopping all", lambda: _raise_failures(supervisor_fleet.stop()))
+        self._background(
+            "stopping all", lambda: supervisor_fleet.raise_failures(supervisor_fleet.stop())
+        )
 
     def open(self, row: Row) -> None:
         open_in_browser(row)
@@ -138,23 +137,10 @@ class Actions:
             self._notify("Could not open the log", str(exc))
 
     def open_manager(self) -> None:
-        """Open Precursor Manager: its own process, as pywebview and pystray
-        both want the main thread on macOS."""
-        from precursor.backend.manager import window
+        """Open Precursor Manager in a process of its own (see ``manager.launch``)."""
+        from precursor.backend.manager import launch
 
-        if not window.available():
-            self._notify("Precursor Manager is not installed", window.missing_deps_message())
-            return
-        try:
-            autostart.launch(_MANAGER)
-        except (OSError, autostart.AutostartError) as exc:
-            logger.error("Could not open Precursor Manager: %s", exc)
-            self._notify("Could not open Precursor Manager", str(exc))
-
-
-# Never registered as a login item: only `autostart.launch`'s detached spawn
-# (the console script, or `pythonw` on Windows) is reused.
-_MANAGER = autostart.Unit(key="manager", title="Precursor Manager", args=("manager",))
+        launch.spawn(self._notify)
 
 
 def open_in_browser(row: Row) -> bool:

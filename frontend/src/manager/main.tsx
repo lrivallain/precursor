@@ -5,20 +5,26 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "../index.css";
 import { applyInitialTheme } from "../lib/theme";
-import { getBridge, type ManagerBridge } from "./bridge";
+import { watchBridge, type BridgeListener } from "./bridge";
 import { ManagerApp } from "./ManagerApp";
 
 applyInitialTheme();
 
-function loadBridge(): Promise<ManagerBridge | null> {
+function connect(onBridge: BridgeListener): () => void {
   if (new URLSearchParams(window.location.search).has("fake")) {
-    return import("./fakeBridge").then((m) => m.fakeBridge());
+    let live = true;
+    void import("./fakeBridge").then((m) => {
+      if (live) onBridge(m.fakeBridge());
+    });
+    return () => {
+      live = false;
+    };
   }
-  return getBridge();
+  return watchBridge(onBridge);
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <ManagerApp bridge={loadBridge()} />
+    <ManagerApp connect={connect} />
   </React.StrictMode>,
 );

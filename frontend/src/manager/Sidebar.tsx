@@ -7,7 +7,7 @@ import { BUTTON } from "./ui";
 
 /** Every instance with its state; Add, Start all and Stop all. */
 export function Sidebar({ manager, onAdd }: { manager: Manager; onAdd: () => void }) {
-  const { snapshot, selected, select, isBusy, run } = manager;
+  const { snapshot, selected, select, isBusy, anyBusy, run } = manager;
   const rows = snapshot?.instances ?? [];
   const anyStopped = rows.some((r) => r.state === "stopped");
   const anyRunning = rows.some((r) => r.state === "running");
@@ -35,11 +35,12 @@ export function Sidebar({ manager, onAdd }: { manager: Manager; onAdd: () => voi
         ＋ Add instance
       </button>
       <div className="flex-1" />
+      {/* Not while any call runs: an instance mid-start or mid-rename would race it. */}
       <div className="flex gap-1.5 px-1">
         <button
           type="button"
           className={BUTTON}
-          disabled={!anyStopped || isBusy(ALL)}
+          disabled={!anyStopped || anyBusy}
           onClick={() => void run(ALL, (b) => b.start_all(), "Started every instance")}
         >
           Start all
@@ -47,7 +48,7 @@ export function Sidebar({ manager, onAdd }: { manager: Manager; onAdd: () => voi
         <button
           type="button"
           className={BUTTON}
-          disabled={!anyRunning || isBusy(ALL)}
+          disabled={!anyRunning || anyBusy}
           onClick={() => void run(ALL, (b) => b.stop_all(), "Stopped every instance")}
         >
           Stop all

@@ -5,6 +5,8 @@ import { isHexColor } from "../lib/instanceIdentity";
 const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // instances._RESERVED: the tray's own login item.
 const RESERVED = new Set(["tray"]);
+// instances._MAX_PORT; `add` accepts any port from 1.
+const MAX_PORT = 65535;
 
 /** Why `name` can't be used (with `old` being renamed), or "" when it can. */
 export function nameProblem(name: string, taken: Iterable<string>, old?: string): string {
@@ -26,7 +28,7 @@ export function parseHex(value: string): string | null {
 export function portProblem(value: string): string {
   if (!value.trim()) return "";
   const port = Number(value);
-  return Number.isInteger(port) && port >= 1024 && port <= 65535 ? "" : "A port from 1024 to 65535.";
+  return Number.isInteger(port) && port >= 1 && port <= MAX_PORT ? "" : `A port from 1 to ${MAX_PORT}.`;
 }
 
 /** A named colour no instance uses yet, for a new one (the first otherwise). */

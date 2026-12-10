@@ -3,7 +3,7 @@ import { errorMessage, type InstanceRow } from "./bridge";
 import { InstanceActions } from "./InstanceActions";
 import { InstanceFacts } from "./InstanceFacts";
 import { InstanceLogo } from "./InstanceLogo";
-import { removeBlocker, renameBlocker, shownState } from "./instanceState";
+import { colourToPin, removeBlocker, renameBlocker, shownState } from "./instanceState";
 import { LogTailBox } from "./LogTailBox";
 import { RenameField } from "./RenameField";
 import { StateBadge } from "./StateBadge";
@@ -28,7 +28,7 @@ export function InstanceDetail({
       <InstanceActions row={row} manager={manager} />
       {row.error && <div className={ERROR}>{row.error}</div>}
       <InstanceFacts row={row} manager={manager} />
-      <LogTailBox bridge={manager.bridge} name={row.name} />
+      <LogTailBox bridge={manager.bridge} name={row.name} paused={busy} />
       <div className="flex items-center gap-2.5 border-t border-border pt-3">
         <span className="flex-1 text-xs text-muted">
           {removeWhy || "Removes it from the registry; its data can go too."}
@@ -50,7 +50,16 @@ function Header({ row, manager }: { row: InstanceRow; manager: Manager }) {
   const save = async (name: string): Promise<string> => {
     try {
       // The header remounts under the new name (its key), which ends the edit.
-      await manager.call(row.name, (b) => b.rename(row.name, name), name);
+      await manager.call(
+        row.name,
+        async (b) => {
+          // Keep the logo it has: an uncoloured one's colour comes from its name.
+          const pin = colourToPin(row);
+          if (pin) await b.set_color(row.name, pin);
+          return b.rename(row.name, name);
+        },
+        name,
+      );
     } catch (e) {
       return errorMessage(e);
     }

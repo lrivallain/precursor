@@ -61,17 +61,25 @@ def open_file(path: Path) -> None:
     _launch(path)
 
 
-def edit_text(path: Path) -> None:
+def edit_text(path: Path, *, create_with: str | None = None) -> None:
     """Open the text file ``path`` in a text editor.
 
     Not :func:`open_file`: a ``.env`` has no registered application on macOS
-    or Windows, so "open with the default app" fails or asks.
+    or Windows, so "open with the default app" fails or asks. A missing file
+    is created holding ``create_with`` (a comment saying what goes there)
+    when given; otherwise it is reported.
     """
     if not path.is_file():
-        raise RevealError(f"There is no file at {path} yet.")
+        if create_with is None:
+            raise RevealError(f"There is no file at {path} yet.")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(create_with, encoding="utf-8")
+        except OSError as exc:
+            raise RevealError(f"Could not create {path}: {exc}") from exc
     if sys.platform == "darwin":
         _launch(path, ["open", "-t"])
-    elif os.name == "nt":  # pragma: no cover - Windows-only path
+    elif os.name == "nt":
         # Not waited on: Notepad, unlike `open` and `xdg-open`, runs until closed.
         try:
             subprocess.Popen(["notepad.exe", str(path)])
