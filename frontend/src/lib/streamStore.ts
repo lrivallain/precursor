@@ -67,8 +67,17 @@ interface Session {
   // What the turn never took because it stopped, failed or parked on approvals,
   // for the composer to give back (takeUnsent).
   unsent: string;
-  // A late message sent as the next turn, until the server echoes it back.
+  unsentAttachments: Attachment[];
+  // A prompt (a late message sent as the next turn too) until the server takes
+  // it: if refused, it goes back to the composer with its attachments.
   fallback: string;
+  fallbackAttachments: Attachment[];
+}
+
+// A new prompt, given back if the server refuses it before storing it.
+interface Fallback {
+  text: string;
+  attachments: Attachment[];
 }
 
 const EMPTY_APPROVALS: ToolApproval[] = [];
@@ -79,8 +88,15 @@ const EMPTY_QUEUE: QueuedSteer[] = [];
 function collectUnsent(session: Session): void {
   const parts = [session.unsent, session.fallback, joinUnsent(session.queued)];
   session.unsent = parts.filter(Boolean).join("\n\n");
-  session.fallback = "";
+  session.unsentAttachments = [...session.unsentAttachments, ...session.fallbackAttachments];
+  dropFallback(session);
   session.queued = [];
+}
+
+// The server stored the prompt: nothing to give back if the turn fails now.
+function dropFallback(session: Session): void {
+  session.fallback = "";
+  session.fallbackAttachments = [];
 }
 
 function newSession(
@@ -88,7 +104,7 @@ function newSession(
   initial: Message[],
   abort: AbortController,
   workspaceContext: WorkspaceTurnContext | undefined,
-  fallback: string | undefined,
+  fallback: Fallback | undefined,
 ): Session {
   const { kind, id } = parseKey(key);
   return {
@@ -108,7 +124,9 @@ function newSession(
     turnFailed: false,
     workspaceContext,
     unsent: "",
-    fallback: fallback ?? "",
+    unsentAttachments: [],
+    fallback: fallback?.text ?? "",
+    fallbackAttachments: fallback?.attachments ?? [],
   };
 }
 
@@ -214,6 +232,15 @@ class StreamStore extends VersionedStore {
     const text = session.unsent;
     session.unsent = "";
     return text;
+  }
+
+  /** The attachments of a prompt the server refused, cleared once read. */
+  takeUnsentAttachments(key: string): Attachment[] {
+    const session = this.sessions.get(key);
+    if (!session?.unsentAttachments.length) return [];
+    const attachments = session.unsentAttachments;
+    session.unsentAttachments = [];
+    return attachments;
   }
 
   /** Streaming conversation ids of a given kind (local + remote). */
@@ -351,7 +378,8 @@ class StreamStore extends VersionedStore {
         workspaceContext: body.workspace_context ?? undefined,
         // A new prompt the server refuses (another turn holds the conversation)
         // goes back to the composer; a retried one is already stored.
-        fallback: body.retry_message_id == null ? content : "",
+        fallback:
+          body.retry_message_id == null ? { text: content, attachments: attachments ?? [] } : undefined,
       },
     );
   }
@@ -375,7 +403,7 @@ class StreamStore extends VersionedStore {
       quietConflict = false,
       workspaceContext,
       fallback,
-    }: { quietConflict?: boolean; workspaceContext?: WorkspaceTurnContext; fallback?: string } = {},
+    }: { quietConflict?: boolean; workspaceContext?: WorkspaceTurnContext; fallback?: Fallback } = {},
   ): Promise<void> {
     if (this.sessions.get(key)?.streaming) return;
     const controller = new AbortController();
@@ -451,8 +479,10 @@ class StreamStore extends VersionedStore {
     const now = new Date().toISOString();
 
     if (ev.event === "turn") {
-      // The turn runs server-side under this id, its steering queue open.
+      // The turn runs server-side under this id, its steering queue open; the
+      // prompt that started it is stored.
       session.sender.start(payload.turn_id as string);
+      dropFallback(session);
       return;
     }
     if (ev.event === "user_message") {
@@ -460,7 +490,7 @@ class StreamStore extends VersionedStore {
       if (typeof payload.steer_id === "string") {
         session.queued = withoutEchoed(session.queued, payload.steer_id, payload.content as string);
       } else {
-        session.fallback = "";
+        dropFallback(session);
       }
       // Reconcile the optimistic user message inserted by start() — keep the
       // displayed content stable, just upgrade the id to the persisted one.

@@ -62,9 +62,20 @@ async def _notices(chat_id: int) -> list[Message]:
         return list(found.scalars())
 
 
-async def _crashed_delivery(monkeypatch: pytest.MonkeyPatch) -> tuple[int, str, str]:
-    """A report delivered, its notice stored, and the app stopped before the turn."""
+async def _crashed_delivery(
+    monkeypatch: pytest.MonkeyPatch, link_to: str | None = None
+) -> tuple[int, str, str]:
+    """A report delivered, its notice stored, and the app stopped before the turn.
+
+    ``link_to`` makes the parent itself a finished child of that conversation.
+    """
     parent, child = await _report_pending_on_busy_parent(monkeypatch)
+    if link_to is not None:
+        from tests.sub_session_helpers import _link
+
+        async with SessionLocal() as session:
+            session.add(_link(parent, link_to, state="done", outcome="idle", notify_parent=True))
+            await session.commit()
     monkeypatch.setattr("precursor.backend.services.events._live_streams", {})
     with monkeypatch.context() as patch:
         patch.setattr(runner, "start_turn", lambda *_a, **_kw: True)
@@ -241,3 +252,28 @@ async def test_a_headless_turn_runs_from_a_stored_user_message(
     refused = await turn.run_container_turn("chat", chat_id, "x", user_message_id=foreign_id)
     assert refused.user_message_id is None
     assert len(histories) == 1
+
+
+async def test_a_recovered_parent_reports_to_its_own_parent_once_after_its_turn(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from precursor.backend.models import SubSession
+
+    _grand_id, grand = await _parent_chat("Grandparent")
+    chat_id, parent, child = await _crashed_delivery(monkeypatch, link_to=grand)
+    async with SessionLocal() as session:
+        link = (
+            await session.execute(select(SubSession).where(SubSession.child_public_id == parent))
+        ).scalar_one()
+        assert link.state == "started"
+        link.updated_at = datetime.now(UTC) - timedelta(minutes=5)
+        await session.commit()
+    await SubSessionTicker().run_once()
+    await _drain()
+    notice = (await _notices(chat_id))[0]
+    assert runs[0] == (chat_id, notice.id)
+    # The grandparent heard of the parent once, after its recovered turn.
+    assert (await _row(parent)).outcome == "idle"
+    assert (await _row(child)).handback_status == "delivered"

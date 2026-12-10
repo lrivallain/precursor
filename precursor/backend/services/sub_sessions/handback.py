@@ -53,15 +53,32 @@ DELIVERABLE = ("pending", "approval")
 
 
 async def child_rested(public_id: str, outcome: str) -> None:
-    """Record how the child's run ended and hand it back if its parent asked."""
+    """Record how the child's run ended and hand it back if its parent asked.
+
+    Then starts the queued sub-sessions a freed run slot lets through: this
+    turn's, even when the conversation is not a sub-session (a report turn, a
+    send outside a tree).
+    """
+    from precursor.backend.services.sub_sessions import queue
+
     if runner.stopping():
         return
+    recorded, parent = await _record_rest(public_id, outcome)
+    if recorded:
+        await publish_sub_session_changed(parent)
+        if parent is not None:
+            await deliver(parent)
+    await queue.start_queued()
+
+
+async def _record_rest(public_id: str, outcome: str) -> tuple[bool, str | None]:
+    """Mark the started child done; whether it was, and its parent."""
     async with SessionLocal() as session:
         row = (
             await session.execute(select(SubSession).where(SubSession.child_public_id == public_id))
         ).scalar_one_or_none()
         if row is None or row.state != "started":
-            return
+            return False, None
         parent = row.parent_public_id
         handback = None if parent is None else ("pending" if row.notify_parent else "skipped")
         # Conditional, so two reporters of one rest (the agent seam and the
@@ -78,14 +95,7 @@ async def child_rested(public_id: str, outcome: str) -> None:
             )
         )
         await session.commit()
-        if rowcount(done) != 1:
-            return
-    await publish_sub_session_changed(parent)
-    if parent is not None:
-        await deliver(parent)
-    from precursor.backend.services.sub_sessions import queue
-
-    await queue.start_queued()
+        return rowcount(done) == 1, parent
 
 
 async def child_parked(public_id: str) -> None:
@@ -121,11 +131,13 @@ async def on_agent_run_rest(run_id: int) -> None:
         agent = await session.get(AgentSession, run.agent_id) if run else None
     if run is None or agent is None:
         return
+    # Its slot frees first, so the queued children child_rested starts can use it.
+    runner.agent_rested(agent.public_id)
+    dispatched = clear_dispatch(agent.public_id)
     outcome = _AGENT_OUTCOME.get(run.status)
     if outcome is not None:
         await child_rested(agent.public_id, outcome)
-    runner.agent_rested(agent.public_id)
-    if clear_dispatch(agent.public_id):
+    if dispatched:
         # As a parent, it may have notices that waited for this run.
         await deliver(agent.public_id)
 
@@ -185,6 +197,9 @@ async def deliver(parent_public_id: str) -> bool:
         # The app stopped during the parent's turn on its last notice: run it again.
         stored = await _recover(session, parent, parent_public_id)
         if stored is not None and parent is not None:
+            # Working again, as on the first delivery: its own parent waits for it.
+            await _restart_parent_link(session, parent_public_id)
+            await session.commit()
             return runner.start_turn(
                 parent, stored[0], message_kind=MESSAGE_KIND_SUB_SESSION, user_message_id=stored[1]
             )

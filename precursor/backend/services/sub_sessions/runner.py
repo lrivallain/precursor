@@ -142,7 +142,7 @@ async def _run_and_report(
         )
         outcome = "parked" if result.awaiting_approval else "idle"
     except asyncio.CancelledError:
-        _reporting()
+        _reporting(kind, row_id)
         if not _stopping:
             with contextlib.suppress(Exception):
                 await _settle(public_id, user_message_id)
@@ -151,7 +151,7 @@ async def _run_and_report(
     except Exception:
         logger.exception("Sub-session turn in %s %s failed", kind, row_id)
         outcome = "failed"
-    _reporting()
+    _reporting(kind, row_id)
     await _settle(public_id, user_message_id)
     if outcome == "parked":
         # Parked on the user's approval: still working. The resumed turn ends
@@ -161,12 +161,14 @@ async def _run_and_report(
         await handback.child_rested(public_id, outcome)
 
 
-def _reporting() -> None:
-    # The turn is over: what is left of the task reports it, without a slot.
+def _reporting(kind: Kind, row_id: int) -> None:
+    # The turn is over: what is left of the task reports it, holding neither a
+    # run slot nor the conversation.
     task = asyncio.current_task()
     if task is not None:
         _REPORTING.add(task)
         task.add_done_callback(_REPORTING.discard)
+        turn_lifecycle.untrack(kind, row_id, task)  # type: ignore[arg-type]
 
 
 async def _settle(public_id: str, user_message_id: int | None) -> None:

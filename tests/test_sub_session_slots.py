@@ -190,3 +190,38 @@ async def test_a_queued_child_holds_no_slot(monkeypatch: pytest.MonkeyPatch) -> 
         assert row is not None and row.state == "queued"
     assert await _running() == 1
     release.set()
+
+
+async def test_a_slot_freed_by_a_send_outside_a_tree_is_reused_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _limit("sub_sessions_max_running", 1)
+    release = _hold_turns(monkeypatch)
+    _root_id, root = await _parent_chat("Root")
+    await _send(root)
+    queued = await _spawn(None, "next")
+    assert (await _row(queued)).state == "queued"
+    release.set()
+    await _drain()
+    # No ticker pass: the send's end started it.
+    assert (await _row(queued)).state == "done"
+
+
+async def test_a_turn_reporting_back_no_longer_holds_its_conversation(
+    monkeypatch: pytest.MonkeyPatch, turns: list[Turn]
+) -> None:
+    seen: list[bool] = []
+    rested = handback.child_rested
+
+    async def spy(public_id: str, outcome: str) -> None:
+        async with SessionLocal() as session:
+            conv = await load(session, public_id)
+        assert conv is not None
+        seen.append(turn_lifecycle.is_busy(conv.kind, conv.id))
+        await rested(public_id, outcome)
+
+    monkeypatch.setattr(handback, "child_rested", spy)
+    await _spawn(None)
+    await _drain()
+    # stream.ended is out: a message the user sends now starts a turn.
+    assert seen == [False]

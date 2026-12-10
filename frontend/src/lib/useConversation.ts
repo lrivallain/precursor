@@ -475,6 +475,9 @@ export function useConversation({
   function restoreUnsent(): void {
     const unsent = streamStore.takeUnsent(streamKey);
     if (unsent) composer.setDraft((d) => (d.trim() ? `${unsent}\n\n${d}` : unsent));
+    for (const attachment of streamStore.takeUnsentAttachments(streamKey)) {
+      composerDraftStore.addAttachment(streamKey, attachment);
+    }
   }
 
   async function send(): Promise<void> {

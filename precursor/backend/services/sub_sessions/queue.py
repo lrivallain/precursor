@@ -15,7 +15,7 @@ from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.events import publish_sub_session_changed
 from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.sub_session_settings import resolve_sub_session_limits
-from precursor.backend.services.sub_sessions import runner
+from precursor.backend.services.sub_sessions import delivery, runner
 from precursor.backend.services.sub_sessions.common import (
     Conversation,
     has_pending_approval,
@@ -127,6 +127,10 @@ async def _orphan_outcome(
     """How a started child's run ended, when nothing reported it; None while it works."""
     if conv.kind != "agent":
         if is_turn_running(conv.kind, conv.id) or await has_pending_approval(session, conv):
+            return None
+        if await delivery.in_flight(session, conv.public_id):
+            # Its turn on its children's reports was cut short: the hand-back
+            # runs it again (``delivery.recover``), and that turn reports.
             return None
         if row.outcome == PARKED:
             # The user answered the approval and the resumed turn has ended

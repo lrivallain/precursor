@@ -52,9 +52,10 @@ class Reservation:
     def __init__(self, key: tuple[str, int]) -> None:
         self.key = key
         self.bound = False
+        self.task: asyncio.Task[Any] | None = None
 
     def bind(self, task: asyncio.Task[Any]) -> None:
-        self.bound = True
+        self.bound, self.task = True, task
         task.add_done_callback(lambda _done: self.release())
 
     def release(self) -> None:
@@ -144,6 +145,20 @@ def track(kind: ContainerKind, container_id: int, task: asyncio.Task[Any]) -> No
             logger.error("Turn in %s %s failed", kind, container_id, exc_info=done.exception())
 
     task.add_done_callback(forget)
+
+
+def untrack(kind: ContainerKind, container_id: int, task: asyncio.Task[Any]) -> None:
+    """``task``'s turn is over though the task goes on (reporting it): the
+    conversation is free again, for a new turn or a Stop that finds nothing."""
+    key = (kind, container_id)
+    tasks = _RUNNING_TURNS.get(key)
+    if tasks is not None:
+        tasks.discard(task)
+        if not tasks:
+            _RUNNING_TURNS.pop(key, None)
+    held = _RESERVED.get(key)
+    if held is not None and held.task is task:
+        held.release()
 
 
 def lifecycle_stream(
