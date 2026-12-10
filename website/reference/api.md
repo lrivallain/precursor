@@ -267,9 +267,9 @@ carries `conversation_id`, `kind`, `title`, `url`, `status` (`queued`,
 
 | Route | Behaviour |
 | --- | --- |
-| `POST /api/sessions` | `{kind, prompt, title?, parent_conversation_id?, model?, role?, notify_parent?}` creates the conversation, links it to its parent and starts (or queues) its first turn. `201` with the status and `cursor`. Local only |
+| `POST /api/sessions` | `{kind, prompt, title?, parent_conversation_id?, model?, role?, notify_parent?}` creates the conversation, links it to its parent and starts (or queues) its first turn. `201` with the status, `cursor` and `tree_turns_left` (the turns its tree may still start, `sub_sessions_max_tree_turns`). Local only |
 | `GET /{id}` | the status |
-| `POST /{id}/send` | `{content, notify?}` starts a turn; returns the status and the `cursor` to read the answer from. Local only |
+| `POST /{id}/send` | `{content, notify?}` starts a turn; returns the status, the `cursor` to read the answer from and `tree_turns_left` (`null` outside a tree). Local only |
 | `POST /{id}/notify` | hand the current run's outcome back to the parent after all (a `wait` timed out). Local only |
 | `POST /{id}/cancel?cascade=true` | stops its turn or run and, with `cascade`, its descendants; returns `{cancelled}` (public ids). Local only |
 | `GET /{id}/messages?since=&limit=` | user and assistant messages after `since` (`limit` 1–100, default 20), and `next_cursor`. Local only |

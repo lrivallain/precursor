@@ -22,6 +22,7 @@ from precursor.backend.schemas.sub_session import (
     SubSessionSpawn,
     SubSessionStatus,
 )
+from precursor.backend.services.sub_sessions import budget
 from precursor.backend.services.sub_sessions import spawn as spawn_service
 from precursor.backend.services.sub_sessions import status as status_service
 from precursor.backend.services.sub_sessions.common import (
@@ -47,7 +48,7 @@ async def spawn_session(
     payload: SubSessionSpawn, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
     try:
-        conv, _row = await spawn_service.spawn(
+        conv, row = await spawn_service.spawn(
             session,
             kind=payload.kind,
             prompt=payload.prompt,
@@ -59,7 +60,11 @@ async def spawn_session(
         )
     except SubSessionError as exc:
         raise _refusal(exc) from exc
-    return {**await status_service.describe(session, conv), "cursor": 0}
+    return {
+        **await status_service.describe(session, conv),
+        "cursor": 0,
+        "tree_turns_left": await budget.left(session, row),
+    }
 
 
 @router.get("/{public_id}", response_model=SubSessionStatus)
@@ -79,12 +84,16 @@ async def send_to_session(
     public_id: str, payload: SubSessionSend, session: AsyncSession = Depends(get_session)
 ) -> dict[str, Any]:
     try:
-        conv, _row, cursor = await spawn_service.send(
+        conv, row, cursor = await spawn_service.send(
             session, public_id, payload.content, notify=payload.notify
         )
     except SubSessionError as exc:
         raise _refusal(exc) from exc
-    return {**await status_service.describe(session, conv), "cursor": cursor}
+    return {
+        **await status_service.describe(session, conv),
+        "cursor": cursor,
+        "tree_turns_left": await budget.left(session, row),
+    }
 
 
 @router.post(

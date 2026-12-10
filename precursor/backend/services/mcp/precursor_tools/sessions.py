@@ -150,6 +150,7 @@ async def _wait(
             return {
                 **status,
                 "cursor": sent.get("cursor", 0),
+                "tree_turns_left": sent.get("tree_turns_left"),
                 "error": f"Still {status.get('status')} after the wait. "
                 + (
                     "You will get an automatic message when it finishes."
@@ -164,7 +165,12 @@ async def _wait(
     if tell and status.get("status") in _UNFINISHED:
         await _arm_notify(conversation_id)
     reply = await _last_reply(conversation_id, sent.get("cursor") or 0)
-    return {**status, "cursor": sent.get("cursor", 0), "reply": reply}
+    return {
+        **status,
+        "cursor": sent.get("cursor", 0),
+        "tree_turns_left": sent.get("tree_turns_left"),
+        "reply": reply,
+    }
 
 
 @mcp.tool()
@@ -192,7 +198,8 @@ async def spawn_session(
     conversation gets an automatic message with its outcome: end your turn
     rather than polling. ``wait=True`` instead waits for the first answer (up to
     ``timeout_seconds``, capped by the scheduled run timeout) and returns it as
-    ``reply``. Refused past the sub-session limits (depth, children, runs).
+    ``reply``. Refused past the sub-session limits (depth, children, runs, turns
+    per tree); ``tree_turns_left`` says how many turns the tree may still start.
 
     Report the child's ``title`` and ``url`` to the user, not its id.
     """
@@ -236,7 +243,8 @@ async def send_to_session(
     Works on any conversation by its ``conversation_id``; a sub-session you spawned
     reports back when it finishes (unless ``notify=False``). Answers ``busy`` while
     a turn is running there. ``wait=True`` waits for the answer and returns it as
-    ``reply``; ``cursor`` marks where the answer starts for ``read_session``.
+    ``reply``; ``cursor`` marks where the answer starts for ``read_session``. A send
+    to a sub-session counts against its tree's turns (``tree_turns_left``).
     """
     if (gated := await _gate()) is not None:
         return gated

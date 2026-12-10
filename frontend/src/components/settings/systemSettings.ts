@@ -10,6 +10,7 @@ export interface SystemSettings {
   sub_sessions_max_depth: number;
   sub_sessions_max_children: number;
   sub_sessions_max_running: number;
+  sub_sessions_max_tree_turns: number;
   tool_result_retention_days: number;
   cmd_runner_jail: boolean;
   cmd_runner_image: string;
@@ -31,6 +32,7 @@ export function pickSystem(s: Settings): SystemSettings {
     sub_sessions_max_depth: s.sub_sessions_max_depth,
     sub_sessions_max_children: s.sub_sessions_max_children,
     sub_sessions_max_running: s.sub_sessions_max_running,
+    sub_sessions_max_tree_turns: s.sub_sessions_max_tree_turns,
     tool_result_retention_days: s.tool_result_retention_days,
     cmd_runner_jail: s.cmd_runner_jail,
     cmd_runner_image: s.cmd_runner_image,

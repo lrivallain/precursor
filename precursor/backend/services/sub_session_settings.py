@@ -1,4 +1,5 @@
-"""Per-user limits of MCP sub-sessions (#575): depth, children per parent, app-wide runs."""
+"""Per-user limits of MCP sub-sessions (#575): depth, children per parent, app-wide runs,
+turns per tree."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ LIMITS: dict[str, tuple[int, int, int]] = {
     "sub_sessions_max_depth": (2, 1, 5),
     "sub_sessions_max_children": (5, 1, 20),
     "sub_sessions_max_running": (3, 1, 20),
+    "sub_sessions_max_tree_turns": (30, 1, 500),
 }
 
 
@@ -23,6 +25,7 @@ class SubSessionLimits:
     max_depth: int
     max_children: int
     max_running: int
+    max_tree_turns: int
 
 
 def _bounded(key: str) -> SettingSpec[int]:
@@ -47,4 +50,5 @@ async def resolve_sub_session_limits(session: AsyncSession) -> SubSessionLimits:
         max_depth=values["sub_sessions_max_depth"],
         max_children=values["sub_sessions_max_children"],
         max_running=values["sub_sessions_max_running"],
+        max_tree_turns=values["sub_sessions_max_tree_turns"],
     )

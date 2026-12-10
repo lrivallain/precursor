@@ -1,0 +1,1 @@
+- **A turn budget per sub-session tree.** A new setting, `sub_sessions_max_tree_turns` (default 30, in Settings → System → Sub-sessions), caps the turns a tree of delegated conversations may start: each spawn and each message sent to a sub-session counts one. Further ones are refused with the setting's name, and `spawn_session` / `send_to_session` return `tree_turns_left`.

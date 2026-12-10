@@ -96,6 +96,11 @@ export function SystemTab({
           max: 20,
           help: "How many sub-session turns run at the same time across the app; further ones wait in a queue.",
         })}
+        {numField("Turns per sub-session tree", "sub_sessions_max_tree_turns", {
+          min: 1,
+          max: 500,
+          help: "How many turns the sub-session tools may start in one tree of delegated conversations (each spawn and each message sent to one); further ones are refused. Report turns aren't counted.",
+        })}
       </section>
 
       <section className="space-y-3">
