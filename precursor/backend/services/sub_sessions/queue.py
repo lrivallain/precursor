@@ -15,7 +15,7 @@ from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.events import publish_sub_session_changed
 from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.sub_session_settings import resolve_sub_session_limits
-from precursor.backend.services.sub_sessions import delivery, runner
+from precursor.backend.services.sub_sessions import budget, delivery, runner
 from precursor.backend.services.sub_sessions.common import (
     Conversation,
     has_pending_approval,
@@ -73,7 +73,7 @@ async def start_queued() -> int:
         for row in rows.scalars():
             conv = await load(session, row.child_public_id)
             if conv is None:
-                await session.delete(row)
+                budget.tombstone(row)
                 continue
             if not await _claim(session, conv, held):
                 # The user opened it and started a turn there: wait for it.
@@ -113,7 +113,7 @@ async def settle_orphans() -> list[tuple[str, str]]:
         for row in rows.scalars():
             conv = await load(session, row.child_public_id)
             if conv is None:
-                await session.delete(row)
+                budget.tombstone(row)
                 continue
             if (outcome := await _orphan_outcome(session, conv, row, cutoff)) is not None:
                 settled.append((conv.public_id, outcome))

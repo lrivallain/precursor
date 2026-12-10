@@ -120,5 +120,40 @@ async def test_spawn_and_send_responses_say_what_is_left(turns: list[Turn]) -> N
     assert sent["tree_turns_left"] == 3
     await _drain()
     async with SessionLocal() as session:
-        outside = await routes.send_to_session(root, SubSessionSend(content="hi"), session)
+        # The root heads the tree: its status reads the same balance.
+        assert (await routes.session_status(root, session))["tree_turns_left"] == 3
+    _lone_id, lone = await _parent_chat("Lone")
+    async with SessionLocal() as session:
+        outside = await routes.send_to_session(lone, SubSessionSend(content="hi"), session)
     assert outside["tree_turns_left"] is None
+
+
+async def test_a_deleted_child_keeps_its_turns_on_the_books() -> None:
+    from sqlalchemy import delete
+
+    from precursor.backend.services.sub_sessions import queue
+    from tests.sub_session_helpers import _link, _row
+
+    await _limit("sub_sessions_max_tree_turns", 3)
+    _root_id, root = await _parent_chat()
+    _started_id, started = await _parent_chat("Started")
+    _queued_id, queued = await _parent_chat("Queued")
+    _sent_id, sent = await _parent_chat("Delivering")
+    async with SessionLocal() as session:
+        session.add(_link(started, root, turns=1))
+        session.add(_link(queued, root, state="queued", prompt="later", turns=1))
+        # Sent again while its parent answers its report: the hand-back is in flight.
+        session.add(_link(sent, root, turns=1, handback_status="delivering"))
+        await session.execute(delete(Chat).where(Chat.public_id.in_((started, queued, sent))))
+        await session.commit()
+    await queue.settle_orphans()
+    await queue.start_queued()
+    # Ended, not dropped: the tree's turns stay spent.
+    for child in (started, queued, sent):
+        row = await _row(child)
+        assert (row.state, row.outcome) == ("done", "cancelled")
+    assert (await _row(started)).handback_status == "skipped"
+    assert (await _row(sent)).handback_status == "delivering"
+    assert await _used(root) == 3
+    with pytest.raises(SubSessionError, match="sub_sessions_max_tree_turns"):
+        await _spawn(root, "more")

@@ -34,14 +34,14 @@ class SubSessionStatus(SubSessionRef):
     parent: SubSessionRef | None = None
     children: int = 0
     created_at: UtcDateTime | None = None
+    # Turns its sub-session tree (or the tree it is the root of) may still start
+    # (sub_sessions_max_tree_turns); null outside a tree.
+    tree_turns_left: int | None = None
 
 
 class SubSessionSent(SubSessionStatus):
     # Read from here (``/messages?since=``) for the answer to what was just sent.
     cursor: int = 0
-    # Turns its sub-session tree may still start (sub_sessions_max_tree_turns);
-    # null outside a tree.
-    tree_turns_left: int | None = None
 
 
 class SubSessionSpawn(BaseModel):

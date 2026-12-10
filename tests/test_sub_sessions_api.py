@@ -125,8 +125,11 @@ async def test_tools_spawn_wait_and_read(exposed: None) -> None:
     assert result["reply"] == "re: Write the plan", result
     child = result["conversation_id"]
 
+    assert result["tree_turns_left"] == 29
     later = await tools.send_to_session(child, "And the tests?", wait=True)
     assert later["reply"] == "re: And the tests?"
+    # Read again when the wait ends: the send spent one more.
+    assert later["tree_turns_left"] == 28
     read = await tools.read_session(child, since_message_id=later["cursor"])
     assert [m["content"] for m in read["messages"]] == ["And the tests?", "re: And the tests?"]
 

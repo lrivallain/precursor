@@ -313,8 +313,10 @@ limit and its setting.
 | `sub_sessions_max_running` | `3` | Turns the sub-session tools run at once across the app (1–20): children, sends outside a tree and report turns, each conversation counted once. Extra spawns are `queued` and start in order as slots free up. A report turn is never refused, so it can go one past the limit per parent. |
 | `sub_sessions_max_tree_turns` | `30` | Turns one tree may start in all (1–500): each spawn and each message sent to a sub-session counts one, whatever its depth. Once they are spent, further spawns and sends in the tree are refused. Report turns aren't counted, nor turns in the tree's root conversation (it is no sub-session): the budget bounds the delegated work, not every turn the tree causes. |
 
-`spawn_session` and `send_to_session` return `tree_turns_left`, the turns the
-tree may still start, so a model can plan with what is left. The budget counts
+Every status the tools return (`spawn_session`, `send_to_session`,
+`get_session_status`) carries `tree_turns_left`, the turns the tree may still
+start, so a model can plan with what is left. A conversation's own turns are
+kept on the books when it is deleted. The budget counts
 turns, not tokens: a turn can't be stopped halfway through.
 
 **One turn at a time.** A conversation never runs two turns at once: a

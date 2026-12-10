@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.models import SubSession
 from precursor.backend.services.sub_session_settings import resolve_sub_session_limits
+from precursor.backend.services.sub_sessions import budget
 from precursor.backend.services.sub_sessions.common import (
     Conversation,
     last_cursor,
@@ -38,6 +39,7 @@ async def describe(session: AsyncSession, conv: Conversation) -> dict[str, Any]:
         "parent": parent.ref() if parent else None,
         "children": int(children.scalar_one()),
         "created_at": row.created_at if row else None,
+        "tree_turns_left": await budget.left(session, conv.public_id, row),
     }
 
 

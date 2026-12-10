@@ -2806,8 +2806,8 @@ export interface SubSessionSent {
   parent: SubSessionRef | null;
   children: number;
   created_at: string | null;
-  cursor: number;
   tree_turns_left: number | null;
+  cursor: number;
 }
 
 export interface SubSessionSpawn {
@@ -2832,6 +2832,7 @@ export interface SubSessionStatus {
   parent: SubSessionRef | null;
   children: number;
   created_at: string | null;
+  tree_turns_left: number | null;
 }
 
 /**

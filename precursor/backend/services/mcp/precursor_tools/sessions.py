@@ -150,7 +150,6 @@ async def _wait(
             return {
                 **status,
                 "cursor": sent.get("cursor", 0),
-                "tree_turns_left": sent.get("tree_turns_left"),
                 "error": f"Still {status.get('status')} after the wait. "
                 + (
                     "You will get an automatic message when it finishes."
@@ -168,7 +167,6 @@ async def _wait(
     return {
         **status,
         "cursor": sent.get("cursor", 0),
-        "tree_turns_left": sent.get("tree_turns_left"),
         "reply": reply,
     }
 
