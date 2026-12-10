@@ -5,6 +5,7 @@ import type { CoreSidebarMode } from "./Sidebar";
 import { Z_INDEX } from "../lib/constants";
 import { beginDrag } from "../lib/dragGuard";
 import { type LabelSwipe, startSwipe, swipeOf, swipeScrollTop } from "../lib/labelSwipe";
+import { AppLogo } from "./AppLogo";
 
 type CreateSection = Exclude<CoreSidebarMode, "iq">;
 type Position = { right: number; bottom: number };
@@ -574,7 +575,7 @@ export function QuickActions({ agentsEnabled, liveEnabled, current = null, onCre
           setOpen((previous) => !previous);
         }}
       >
-        <img src="/logo.svg" alt="" width={42} height={42} draggable={false} />
+        <AppLogo alt="" width={42} height={42} draggable={false} />
         <span className="quick-actions-badge" aria-hidden="true"><Plus size={11} strokeWidth={2.5} /></span>
       </button>
       <span id={helpId} className="sr-only">

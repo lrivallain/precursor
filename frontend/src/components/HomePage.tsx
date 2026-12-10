@@ -17,6 +17,7 @@ import type { Me } from "../lib/types";
 import { sectionColor } from "../lib/sections";
 import type { SectionPlugin } from "../lib/plugins";
 import { PersonaMenu } from "./PersonaMenu";
+import { AppLogo } from "./AppLogo";
 
 type HomeKind = "topics" | "chats" | "live" | "agents";
 
@@ -293,8 +294,7 @@ export function HomePage({
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-8">
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2.5 text-accent">
-              <img
-                src="/logo.svg"
+              <AppLogo
                 alt=""
                 aria-hidden="true"
                 width={32}

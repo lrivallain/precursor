@@ -308,10 +308,26 @@ and can't be an instance name.
 run the same install), and starts exactly those again.
 
 When more than one instance is registered, each window says which one it is:
-the tab title ends with the instance's name (`Chats · Precursor · work`), and
-its colour (`--color`, a hex colour such as `#2f81f7`; otherwise one picked from
-the name) marks the favicon and the avatar in the sidebar footer. A window
-already open picks up a newly added instance when it is reloaded.
+the tab title ends with the instance's name (`Chats · Precursor · work`), the
+logo takes the instance's colour (in the tab's favicon and everywhere it shows
+in the app; the `default` instance keeps the blue one), the browser's or the
+installed app's title bar is tinted with it where the browser supports it, and
+a dot of that colour marks the avatar in the sidebar footer. A window already
+open picks up a newly added instance when it is reloaded.
+
+Choose the colour when adding the instance (`--color`), or change it later:
+
+```bash
+precursor instance set work --color violet
+precursor instance set personal --color "#22c55e"
+precursor instance set personal --clear-color
+```
+
+A colour is a hex value or one of `sky`, `cyan`, `teal`, `emerald`, `green`,
+`orange`, `red`, `rose`, `pink`, `violet`, `indigo`, `slate`. Without
+one, the instance gets a colour picked from its name. A change shows on the
+next reload of a window, with no restart. Prefer a colour well apart from the
+logo's own blue, which marks `default`.
 
 One menu-bar icon drives them all. With a single instance its menu is the one
 described above; once a second one is registered, the menu lists every

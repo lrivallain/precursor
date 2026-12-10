@@ -26,4 +26,10 @@ describe("syncThemeColor", () => {
     syncThemeColor(metas, false);
     expect(metas[0].content).toBe(THEME_COLORS.light);
   });
+
+  it("uses the instance's tint over either theme", () => {
+    const metas = [meta(null)];
+    syncThemeColor(metas, true, "#8b5cf6");
+    expect(metas[0].content).toBe("#8b5cf6");
+  });
 });

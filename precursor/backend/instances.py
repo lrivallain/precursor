@@ -22,7 +22,7 @@ import os
 import re
 import shutil
 from collections.abc import Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import IO, Any
 
@@ -178,6 +178,36 @@ def validate_name(name: str) -> str:
 def valid_color(color: str) -> str:
     """``color`` when it is a ``#rgb`` / ``#rrggbb`` hex colour, else empty."""
     return color if _COLOR_RE.match(color) else ""
+
+
+# Names accepted for --color: the collections' accents, and a few more (no
+# amber: the logo's dot is amber).
+NAMED_COLORS = {
+    "sky": "#0ea5e9",
+    "cyan": "#06b6d4",
+    "teal": "#14b8a6",
+    "emerald": "#10b981",
+    "green": "#22c55e",
+    "orange": "#f97316",
+    "red": "#ef4444",
+    "rose": "#f43f5e",
+    "pink": "#ec4899",
+    "violet": "#8b5cf6",
+    "indigo": "#6366f1",
+    "slate": "#64748b",
+}
+
+
+def parse_color(value: str) -> str:
+    """A hex colour from ``#rgb`` / ``#rrggbb`` or a name in :data:`NAMED_COLORS`."""
+    value = value.strip()
+    named_hex = NAMED_COLORS.get(value.lower())
+    if named_hex:
+        return named_hex
+    if valid_color(value):
+        return value.lower()
+    names = ", ".join(NAMED_COLORS)
+    raise InstanceError(f"Invalid colour {value!r}: use a hex colour such as #2f81f7, or {names}.")
 
 
 def named() -> list[Instance]:
@@ -442,10 +472,28 @@ def _pick_port(taken: set[int], requested: int | None) -> int:
 def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instance, int]:
     """Register ``name`` with its own data directory and a port no other instance uses."""
     validate_name(name)
-    if color and not valid_color(color):
-        raise InstanceError(f"Invalid colour {color!r}: use a hex colour such as #2f81f7.")
+    color = parse_color(color) if color else ""
     with _registry_lock():
         return _add(name, port, color)
+
+
+def set_color(name: str, color: str) -> Instance:
+    """Give ``name`` another colour (empty: back to the one derived from its name).
+
+    Read live by the app (``/api/version``), so an open window shows it on its
+    next load, without a restart.
+    """
+    if name == DEFAULT:
+        raise InstanceError(f"'{DEFAULT}' keeps the Precursor logo; colour a named instance.")
+    color = parse_color(color) if color else ""
+    with _registry_lock():
+        existing = named()
+        instance = next((i for i in existing if i.name == name), None)
+        if instance is None:
+            raise InstanceError(f"Unknown instance {name!r}.")
+        updated = replace(instance, color=color)
+        _save([updated if i.name == name else i for i in existing])
+        return updated
 
 
 def _add(name: str, port: int | None, color: str) -> tuple[Instance, int]:
