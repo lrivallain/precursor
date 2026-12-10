@@ -1,4 +1,4 @@
-"""``precursor instance …``: add, list, set and remove named instances."""
+"""``precursor instance …``: add, list, set, rename and remove named instances."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ import json
 import sys
 from collections.abc import Sequence
 
-from precursor.backend import instances
+from precursor.backend import autostart, instances, supervisor
+from precursor.backend.manager import login_item
 
 
 def _cmd_add(args: argparse.Namespace) -> int:
@@ -25,6 +26,14 @@ def _cmd_set(args: argparse.Namespace) -> int:
     shown = instance.color or "one derived from its name"
     print(f"Instance {instance.name!r} now uses the colour {shown}.")
     print("  open windows show it on their next reload.")
+    return 0
+
+
+def _cmd_rename(args: argparse.Namespace) -> int:
+    # As the manager does: a login item moves with the name.
+    instance = login_item.rename_with_login_item(args.old, args.new)
+    print(f"Instance {args.old!r} is now {instance.name!r}.")
+    print(f"  data directory: {instance.data_dir}")
     return 0
 
 
@@ -99,6 +108,13 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
     ls.set_defaults(func=_cmd_list)
 
+    mv = sub.add_parser(
+        "rename", help="Rename a stopped instance (its data directory moves with it)."
+    )
+    mv.add_argument("old")
+    mv.add_argument("new", help="Lowercase letters, digits and dashes.")
+    mv.set_defaults(func=_cmd_rename)
+
     rm = sub.add_parser("remove", help="Remove an instance from the registry.")
     rm.add_argument("name")
     rm.add_argument(
@@ -115,6 +131,7 @@ def main(argv: Sequence[str]) -> int:
     try:
         result: int = args.func(args)
         return result
-    except instances.InstanceError as exc:
+    except (instances.InstanceError, autostart.AutostartError, supervisor.SupervisorError) as exc:
+        # The last two: a login item `rename` moves, refused by the service manager.
         print(f"error: {exc}", file=sys.stderr)
         return 1

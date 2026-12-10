@@ -340,6 +340,40 @@ instance added or removed from the command line appears in the menu within a
 few seconds. `precursor tray --start` still starts only the `default`
 instance; give a named instance its own login item to start it at login.
 
+### Precursor Manager
+
+**Manage instances…** in the menu-bar icon's menu (or `precursor manager` in a
+terminal) opens a window listing every instance: its colour, state, port,
+version and data folder. From there you can:
+
+- open, start, stop or restart an instance, or start and stop them all;
+- open its data folder, its log (also tailed live in the window) or its `.env`
+  (the place to look when its settings can't be read);
+- turn its login item on or off;
+- add an instance (name, port, colour), recolour one with a named or a custom
+  colour, rename it, or remove it, optionally with its data folder.
+
+A running instance can't be renamed or removed: stop it first. `default` can't
+be renamed or removed, and keeps the Precursor logo. Renaming moves the data
+folder Precursor created for it (`instances/<name>`) and keeps its colour and
+its login item; a folder you pointed the registry at keeps its path. A rename is
+refused while the instance's `.env` names its folder by its full path, since
+that setting would still point at the old place: edit it first. The same rename works from
+a terminal:
+
+```bash
+precursor instance rename personal home
+```
+
+The window uses the system's own web view (WebKit on macOS, WebView2 on
+Windows, GTK or Qt on Linux) through [pywebview](https://pywebview.flowrl.com/),
+installed with the `tray` extra. It runs inside the installed Precursor, so
+there is no separate app to install or sign. Windows needs the Microsoft Edge
+WebView2 Runtime (included in Windows 11 and current Windows 10); on Linux
+pywebview needs a GUI backend (GTK with WebKit2, or Qt). Without them,
+`precursor manager` says what is missing. Everything it does is also available
+from `precursor instance …` and `precursor --instance <name> service …`.
+
 ### What instances still share
 
 Some things live outside the data directory, so every instance uses the same

@@ -50,17 +50,16 @@ class Row:
 
 
 def poll() -> list[Row]:
-    rows: list[Row] = []
-    for instance in instances.all_instances():
-        try:
-            rows.append(Row(instance, supervisor_fleet.status_of(instance)))
-        except Exception as exc:
-            # Whatever one instance's files hold (a `.env` that isn't UTF-8, say),
-            # it fails alone: the icon goes on showing the others.
-            rows.append(
-                Row(instance, supervisor.Status(False, None), str(exc) or type(exc).__name__)
-            )
-    return rows
+    return [row_of(instance) for instance in instances.all_instances()]
+
+
+def row_of(instance: Instance) -> Row:
+    try:
+        return Row(instance, supervisor_fleet.status_of(instance))
+    except Exception as exc:
+        # Whatever one instance's files hold (a `.env` that isn't UTF-8, say),
+        # it fails alone: the icon goes on showing the others.
+        return Row(instance, supervisor.Status(False, None), str(exc) or type(exc).__name__)
 
 
 def first_running(rows: list[Row]) -> Row | None:
@@ -78,11 +77,6 @@ def summary(rows: list[Row]) -> str:
     if running == 0:
         return "Precursor — stopped"
     return f"Precursor — {running} of {len(rows)} running"
-
-
-def _raise_failures(outcomes: list[supervisor_fleet.Outcome]) -> None:
-    if failed := supervisor_fleet.failures(outcomes):
-        raise supervisor.SupervisorError(failed)
 
 
 class Actions:
@@ -116,36 +110,61 @@ class Actions:
         )
 
     def start_all(self) -> None:
-        self._background("starting all", lambda: _raise_failures(supervisor_fleet.start()))
+        self._background(
+            "starting all", lambda: supervisor_fleet.raise_failures(supervisor_fleet.start())
+        )
 
     def stop_all(self) -> None:
-        self._background("stopping all", lambda: _raise_failures(supervisor_fleet.stop()))
+        self._background(
+            "stopping all", lambda: supervisor_fleet.raise_failures(supervisor_fleet.stop())
+        )
 
     def open(self, row: Row) -> None:
-        if row.status.state is not None:
-            webbrowser.open(row.status.state.url)
+        open_in_browser(row)
 
     def reveal(self, instance: Instance) -> None:
         try:
-            desktop.reveal(Path(instance.data_dir).resolve())
+            reveal_data_dir(instance)
         except desktop.RevealError as exc:
             logger.error("Could not open %s's data folder: %s", instance.name, exc)
             self._notify("Could not open the data folder", str(exc))
 
     def open_log(self, row: Row) -> None:
-        log_file = _log_file(row)
         try:
-            desktop.open_file(log_file)
-        except desktop.RevealError:
-            # No log yet: its folder still says where to look.
-            try:
-                desktop.reveal(log_file.parent)
-            except desktop.RevealError as exc:
-                logger.error("Could not open %s's log: %s", row.instance.name, exc)
-                self._notify("Could not open the log", str(exc))
+            open_log_file(row)
+        except desktop.RevealError as exc:
+            logger.error("Could not open %s's log: %s", row.instance.name, exc)
+            self._notify("Could not open the log", str(exc))
+
+    def open_manager(self) -> None:
+        """Open Precursor Manager in a process of its own (see ``manager.launch``)."""
+        from precursor.backend.manager import launch
+
+        launch.spawn(self._notify)
 
 
-def _log_file(row: Row) -> Path:
+def open_in_browser(row: Row) -> bool:
+    """Open the running instance; ``False`` when it isn't running."""
+    if row.status.state is None:
+        return False
+    webbrowser.open(row.status.state.url)
+    return True
+
+
+def reveal_data_dir(instance: Instance) -> None:
+    desktop.reveal(Path(instance.data_dir).resolve())
+
+
+def open_log_file(row: Row) -> None:
+    """Open its log; with no log yet, its folder still says where to look."""
+    path = log_file(row)
+    try:
+        desktop.open_file(path)
+    except desktop.RevealError:
+        desktop.reveal(path.parent)
+
+
+def log_file(row: Row) -> Path:
     state = row.status.state
     if state is not None and state.log_file:
         return Path(state.log_file)

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Bot, Plus, ShieldCheck, Sparkles, UserCheck, X } from "lucide-react";
 import type {
   AgentModelInfo,
@@ -12,6 +12,7 @@ import type {
   WorkflowStepRejectPolicy,
 } from "../lib/types";
 import { McpScopePicker } from "./McpScopePicker";
+import { useEscapeKey } from "../lib/useEscapeKey";
 
 /**
  * The draft model behind step authoring, plus the editor for a *single* step.
@@ -321,13 +322,7 @@ export function WorkflowStepEditModal({
   onChange,
   onClose,
 }: Props) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeKey(onClose);
 
   const patch = (next: Partial<DraftStep>) => onChange(next);
   const isInline = step.kind === "inline";

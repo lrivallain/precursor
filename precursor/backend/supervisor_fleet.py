@@ -108,6 +108,12 @@ def failures(outcomes: list[Outcome]) -> str:
     return "; ".join(f"{o.instance.name}: {o.error}" for o in outcomes if o.error)
 
 
+def raise_failures(outcomes: list[Outcome]) -> None:
+    """Raise :func:`failures` as one :class:`~supervisor.SupervisorError`, if any."""
+    if failed := failures(outcomes):
+        raise supervisor.SupervisorError(failed)
+
+
 def while_stopped[T](apply: Callable[[], T]) -> tuple[T, list[Outcome]]:
     """Stop the running instances, call ``apply``, then start exactly those again.
 

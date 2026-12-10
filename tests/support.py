@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -113,3 +114,56 @@ def runtime_state(port: int, *, pid: int = 1, log_file: str = "") -> Any:
         started_at="2026-01-01T00:00:00+00:00",
         log_file=log_file,
     )
+
+
+def fake_running(monkeypatch: Any, *names: str) -> None:
+    """The named instances read as running (on their own port), the rest stopped."""
+    from precursor.backend import instances, supervisor, supervisor_fleet
+
+    def status_of(instance: instances.Instance) -> supervisor.Status:
+        if instance.name in names:
+            return supervisor.Status(True, runtime_state(instances.port_of(instance)))
+        return supervisor.Status(False, None)
+
+    monkeypatch.setattr(supervisor_fleet, "status_of", status_of)
+
+
+def record_supervisor(monkeypatch: Any, *kinds: str) -> list[tuple[str, str]]:
+    """Stub the supervisor's ``kinds``; record (kind, instance) per call."""
+    from precursor.backend import config, supervisor
+
+    seen: list[tuple[str, str]] = []
+
+    def stub(kind: str) -> Callable[..., Any]:
+        def call(*, cfg: config.Settings, **_: object) -> Any:
+            seen.append((kind, cfg.instance))
+            return False if kind == "stop" else supervisor.Status(False, None)
+
+        return call
+
+    for kind in kinds:
+        monkeypatch.setattr(supervisor, kind, stub(kind))
+    return seen
+
+
+def fake_login_items(monkeypatch: Any) -> list[tuple[str, str]]:
+    """install/uninstall write and delete the (throwaway) unit file, nothing else."""
+    from precursor.backend import autostart
+
+    seen: list[tuple[str, str]] = []
+
+    def install(unit: autostart.Unit) -> None:
+        seen.append(("install", unit.instance))
+        path = autostart._target_path(unit)
+        assert path is not None
+        path.write_text("", encoding="utf-8")
+
+    def uninstall(unit: autostart.Unit) -> None:
+        seen.append(("uninstall", unit.instance))
+        path = autostart._target_path(unit)
+        assert path is not None
+        path.unlink(missing_ok=True)
+
+    monkeypatch.setattr(autostart, "install", install)
+    monkeypatch.setattr(autostart, "uninstall", uninstall)
+    return seen

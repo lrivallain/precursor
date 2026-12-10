@@ -96,8 +96,7 @@ class Instance:
         except ValidationError as exc:
             raise InstanceError(f"{self.name}: invalid settings ({_first_error(exc)})") from exc
         except UnicodeDecodeError as exc:
-            env_file = self.env_file if self.name != DEFAULT else _runtime_env_file(self)
-            raise InstanceError(f"{self.name}: {env_file} is not UTF-8 text") from exc
+            raise InstanceError(f"{self.name}: {env_file_of(self)} is not UTF-8 text") from exc
 
     def _settings(self) -> Settings:
         if self.name != DEFAULT:
@@ -346,6 +345,11 @@ def _runtime_env_file(instance: Instance) -> Path:
     return Path(instance.data_dir) / ".env"
 
 
+def env_file_of(instance: Instance) -> Path:
+    """The ``.env`` ``instance`` actually reads (``default``'s may be elsewhere)."""
+    return instance.env_file if instance.name != DEFAULT else _runtime_env_file(instance)
+
+
 def default_instance() -> Instance:
     configured = _default_setting(_DATA_DIR_ENV_VAR)
     if not configured:
@@ -452,6 +456,14 @@ def state_of(instance: Instance) -> tuple[str, str | None]:
     return "stopped", None
 
 
+def suggest_port() -> int:
+    """The port ``add`` would pick now, or 0 when none is free in its range."""
+    try:
+        return _pick_port({port_of(i) for i in all_instances()}, None)
+    except InstanceError:
+        return 0
+
+
 def _pick_port(taken: set[int], requested: int | None) -> int:
     if requested is not None:
         if not 1 <= requested <= _MAX_PORT:
@@ -545,18 +557,7 @@ def remove(name: str, *, delete_data: bool = False) -> tuple[Instance, bool]:
         data_dir = Path(instance.data_dir)
         claim = _try_claim(data_dir / _IN_USE_FILENAME)
         try:
-            if claim is None or running_url(instance) or port_in_use(port_of(instance)):
-                raise InstanceError(
-                    f"Instance {name!r} is running: stop it first "
-                    f"(`precursor --instance {name} service stop`)."
-                )
-            if _has_login_item(name):
-                # Removed first, it would start an unknown instance at every login,
-                # and `--instance <name> service uninstall` could no longer reach it.
-                raise InstanceError(
-                    f"Instance {name!r} has a login item: remove it first "
-                    f"(`precursor --instance {name} service uninstall`)."
-                )
+            _refuse_busy(instance, claim)
             _save([i for i in existing if i.name != name])
             if not delete_data or not _owned_by_registry(name, data_dir):
                 return instance, False
@@ -576,6 +577,97 @@ def remove(name: str, *, delete_data: bool = False) -> tuple[Instance, bool]:
             (data_dir / _IN_USE_FILENAME).unlink()
             data_dir.rmdir()
         return instance, True
+
+
+def _refuse_busy(instance: Instance, claim: IO[bytes] | None) -> None:
+    """Refuse to remove or rename an instance that runs or has a login item.
+
+    ``claim`` is the data directory's claim, ``None`` when somebody else holds it.
+    """
+    name = instance.name
+    if claim is None or running_url(instance) or port_in_use(port_of(instance)):
+        raise InstanceError(
+            f"Instance {name!r} is running: stop it first "
+            f"(`precursor --instance {name} service stop`)."
+        )
+    if _has_login_item(name):
+        # Left behind, it would start an unknown instance at every login, and
+        # `--instance <name> service uninstall` could no longer reach it.
+        raise InstanceError(
+            f"Instance {name!r} has a login item: remove it first "
+            f"(`precursor --instance {name} service uninstall`)."
+        )
+
+
+def rename(old: str, new: str) -> Instance:
+    """Give the stopped named instance ``old`` the name ``new``; its colour stays.
+
+    The directory ``add`` made for it moves to ``instances/<new>``; one somebody
+    pointed the registry at keeps its path. The registry names the new path
+    before the claim is released (a server starting for ``old`` meanwhile finds
+    it unregistered, see :func:`claim_data_dir`), and the move happens after
+    (Windows can't move a directory holding an open file). A failed move puts
+    the registry back.
+    """
+    if old == DEFAULT:
+        raise InstanceError(f"'{DEFAULT}' is the built-in instance and can't be renamed.")
+    validate_name(new)
+    with _registry_lock():
+        existing = named()
+        instance = next((i for i in existing if i.name == old), None)
+        if instance is None:
+            raise InstanceError(f"Unknown instance {old!r}.")
+        if any(i.name == new for i in existing):
+            raise InstanceError(f"Instance {new!r} already exists.")
+        source = Path(instance.data_dir)
+        renamed = replace(instance, name=new)
+        claim = _try_claim(source / _IN_USE_FILENAME)
+        try:
+            _refuse_busy(instance, claim)
+            if _owned_by_registry(old, source):
+                target = root() / "instances" / new
+                if target.exists() or target.is_symlink():
+                    raise InstanceError(
+                        f"{target} already exists: move it away or pick another name."
+                    )
+                _refuse_paths_into(instance, source)
+                renamed = replace(renamed, data_dir=str(target))
+            _save([renamed if i.name == old else i for i in existing])
+        finally:
+            if claim is not None:
+                file_lock.unlock(claim)
+                claim.close()
+        if renamed.data_dir != instance.data_dir:
+            try:
+                source.rename(renamed.data_dir)
+            except OSError as exc:
+                _save(existing)
+                raise InstanceError(
+                    f"Could not move {source} to {renamed.data_dir}: {exc}"
+                ) from exc
+        return renamed
+
+
+def _refuse_paths_into(instance: Instance, directory: Path) -> None:
+    """Refuse to move ``directory`` while ``instance``'s ``.env`` names a path in it.
+
+    A setting such as ``PRECURSOR_DATABASE_URL`` written out in full would go
+    on pointing at the old place, where nothing is left after the move.
+    """
+    try:
+        text = env_file_of(instance).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    if any(str(form) in text for form in {directory, directory.resolve()}):
+        raise InstanceError(
+            f"{env_file_of(instance)} names a path inside {directory}, which would point "
+            "at the old place after the rename: change or remove that setting first."
+        )
+
+
+def owns_data(instance: Instance) -> bool:
+    """Whether ``remove(..., delete_data=True)`` would really delete its directory."""
+    return instance.name != DEFAULT and _owned_by_registry(instance.name, Path(instance.data_dir))
 
 
 def _owned_by_registry(name: str, data_dir: Path) -> bool:

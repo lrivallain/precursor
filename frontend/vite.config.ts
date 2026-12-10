@@ -113,6 +113,8 @@ export default defineConfig(({ mode }) => {
         // Relative to Vite's `root`, so the config needs no Node typings.
         input: {
           index: "index.html",
+          // The Precursor Manager window (`precursor manager`, pywebview).
+          manager: "manager.html",
           // Second entry so the runtime is emitted as its own chunk. React ends
           // up in a chunk both entries import, which is the point: the app and
           // any plugin resolve to the same instance.

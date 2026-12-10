@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from precursor.backend.tray import TrayApp
 
 LOG_LABEL = "Open log file"
+MANAGER_LABEL = "Manage instances…"
 
 
 def _idle(app: TrayApp) -> Any:
@@ -34,6 +35,9 @@ def items(app: TrayApp) -> list[Any]:
     head = [
         pystray.MenuItem(lambda _: app._title(), lambda *_: None, enabled=False),
         pystray.MenuItem(lambda _: app._update_status(), lambda *_: None, enabled=False),
+        pystray.Menu.SEPARATOR,
+        # Above both menus: adding an instance is how one becomes several.
+        pystray.MenuItem(MANAGER_LABEL, lambda *_: app.actions.open_manager()),
         pystray.Menu.SEPARATOR,
     ]
     body = _several(app, pystray) if len(app._rows) > 1 else _single(app, pystray)

@@ -11,8 +11,6 @@ import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from importlib.resources import as_file, files
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 from fastapi import APIRouter, FastAPI, Request, status
@@ -33,6 +31,8 @@ from precursor import __version__
 from precursor.backend import instances
 from precursor.backend.config import get_settings
 from precursor.backend.db import SessionLocal, init_db
+from precursor.backend.frontend_assets import frontend_dist_dir as _frontend_dist_dir
+from precursor.backend.frontend_assets import website_dist_dir as _website_dist_dir
 from precursor.backend.plugins import discover
 from precursor.backend.routers import (
     agent_runtime,
@@ -324,48 +324,6 @@ class _McpHttpGate:
 
         async with SessionLocal() as session:
             return await resolve_mcp_http_enabled(session)
-
-
-def _frontend_dist_dir() -> Path | None:
-    """Locate the built SPA assets.
-
-    Looks first inside the installed wheel (``precursor/frontend_dist``), then
-    falls back to the source tree (``frontend/dist``) so ``uvicorn`` works
-    from a checkout without ``pip install``.
-    """
-    try:
-        resource = files("precursor").joinpath("frontend_dist")
-        with as_file(resource) as path:
-            if path.is_dir():
-                return path
-    except (ModuleNotFoundError, FileNotFoundError):
-        pass
-
-    repo_root = Path(__file__).resolve().parents[2]
-    candidate = repo_root / "frontend" / "dist"
-    return candidate if candidate.is_dir() else None
-
-
-def _website_dist_dir() -> Path | None:
-    """Locate the built VitePress docs, expected to be built with base ``/docs/``.
-
-    Mirrors :func:`_frontend_dist_dir`: an installed wheel bundles the site as
-    ``precursor/website_dist``; a source checkout falls back to VitePress's
-    default output at ``website/.vitepress/dist``. Returns ``None`` when the docs
-    have not been built (``precursor --dev`` serves them via a live VitePress
-    server instead, so this static path is unused there).
-    """
-    try:
-        resource = files("precursor").joinpath("website_dist")
-        with as_file(resource) as path:
-            if path.is_dir():
-                return path
-    except (ModuleNotFoundError, FileNotFoundError):
-        pass
-
-    repo_root = Path(__file__).resolve().parents[2]
-    candidate = repo_root / "website" / ".vitepress" / "dist"
-    return candidate if candidate.is_dir() else None
 
 
 def _install_event_relay(host: str, port: int) -> None:

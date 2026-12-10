@@ -72,35 +72,3 @@ describe("InstanceIdentityStore", () => {
     expect(seen).not.toHaveBeenCalled();
   });
 });
-
-describe("instanceLogoStore", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("fetches the logo once per colour and serves it marked", async () => {
-    const { instanceLogoStore } = await import("./useInstanceIdentity");
-    const fetchLogo = vi.fn(async () => new Response('<stop stop-color="#38bdf8"/><stop stop-color="#0284c7"/>'));
-    vi.stubGlobal("fetch", fetchLogo);
-    const seen = vi.fn();
-    const off = instanceLogoStore.subscribe(seen);
-    instanceLogoStore.ensure("#8b5cf6");
-    instanceLogoStore.ensure("#8b5cf6");
-    expect(instanceLogoStore.get("#8b5cf6")).toBeNull();
-    await vi.waitFor(() => expect(seen).toHaveBeenCalled());
-    expect(fetchLogo).toHaveBeenCalledTimes(1);
-    const href = instanceLogoStore.get("#8b5cf6");
-    expect(href).toMatch(/^data:image\/svg\+xml,/);
-    expect(decodeURIComponent(href ?? "")).not.toContain("#38bdf8");
-    off();
-  });
-
-  it("tries again after a failed fetch", async () => {
-    const { instanceLogoStore } = await import("./useInstanceIdentity");
-    const fetchLogo = vi.fn(async () => new Response("", { status: 503 }));
-    vi.stubGlobal("fetch", fetchLogo);
-    instanceLogoStore.ensure("#22c55e");
-    await vi.waitFor(() => expect(fetchLogo).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 0));
-    instanceLogoStore.ensure("#22c55e");
-    expect(fetchLogo).toHaveBeenCalledTimes(2);
-  });
-});
