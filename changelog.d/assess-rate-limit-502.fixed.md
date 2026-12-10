@@ -1,0 +1,1 @@
+- **A rate limit during an assessment shows the provider's message.** When the model provider turns down a request (a rate limit, for example) while assessing a step or a plan, the error now shows the provider's message instead of "500 Internal Server Error".
