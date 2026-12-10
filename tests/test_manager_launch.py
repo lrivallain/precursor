@@ -9,7 +9,7 @@ from typing import IO, Any
 
 import pytest
 
-from precursor.backend import config, instances
+from precursor.backend import config, instances, winproc
 from precursor.backend import tray_instances as ti
 from precursor.backend.manager import launch, window
 from tests.support import isolate_instances
@@ -70,7 +70,8 @@ def test_the_manager_runs_on_this_interpreter(monkeypatch: pytest.MonkeyPatch) -
 
     [(argv, kwargs)] = spawns
     assert argv == [sys.executable, "-m", "precursor.backend", "manager"]
-    assert kwargs["start_new_session"] is True
+    # Detached the way the supervisor detaches (follows the real OS, not the faked platform).
+    assert all(kwargs[key] == value for key, value in winproc.detached().items())
     assert kwargs["stderr"].name == str(launch.error_log())
     # Away from the tray's working directory (`-m` would import a checkout there).
     assert kwargs["cwd"] == str(launch.error_log().parent)
