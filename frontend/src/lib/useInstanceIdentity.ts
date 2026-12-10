@@ -54,6 +54,48 @@ export function useInstanceIdentity(): InstanceIdentity | null {
   return instanceIdentityStore.get();
 }
 
+// The logo in the instance's colour, as a data URL: fetched once, shared by
+// the favicon and every in-app logo.
+class InstanceLogoStore extends VersionedStore {
+  private href: string | null = null;
+  private color: string | null = null;
+
+  get(color: string): string | null {
+    if (color !== this.color) this.load(color);
+    return this.href;
+  }
+
+  private load(color: string): void {
+    this.color = color;
+    this.href = null;
+    fetch(LOGO)
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((svg) => {
+        if (this.color !== color) return;
+        this.href = `data:image/svg+xml,${encodeURIComponent(markedLogo(svg, color))}`;
+        this.notify();
+      })
+      .catch(() => {
+        // Keep the plain logo: the title still names the instance.
+      });
+  }
+}
+
+const LOGO = "/logo.svg";
+export const instanceLogoStore = new InstanceLogoStore();
+
+/** The marked logo's data URL, or null with one instance (or until it is ready). */
+function useMarkedLogo(): string | null {
+  const color = useInstanceIdentity()?.color;
+  useStoreVersion(instanceLogoStore);
+  return color ? instanceLogoStore.get(color) : null;
+}
+
+/** The logo to show in the app: in the instance's colour when there are several. */
+export function useInstanceLogo(): string {
+  return useMarkedLogo() ?? LOGO;
+}
+
 /** The SVG at `href` drawn as a PNG of `sizes` ("32x32"), or `href` if it can't be. */
 function pngOf(href: string, sizes: string): Promise<string> {
   const side = Number.parseInt(sizes, 10) || 32;
@@ -72,34 +114,35 @@ function pngOf(href: string, sizes: string): Promise<string> {
   });
 }
 
-/** Recolours the favicon's dot with the instance's colour. Once per window (AppShell). */
+/**
+ * Marks the window as the instance's: the favicon in its colour, and the
+ * browser chrome tinted with it (`theme-color`). Once per window (AppShell).
+ */
 export function useInstanceFavicon(): void {
+  const href = useMarkedLogo();
   const color = useInstanceIdentity()?.color;
   useEffect(() => {
-    if (!color) return;
+    if (!href) return;
     let cancelled = false;
-    fetch("/logo.svg")
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((svg) => {
-        if (cancelled) return;
-        const href = `data:image/svg+xml,${encodeURIComponent(markedLogo(svg, color))}`;
-        for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')) {
-          if (link.type === "image/svg+xml") {
-            link.href = href;
-            continue;
-          }
-          // The PNG fallbacks stay PNG, for browsers without SVG favicons; a
-          // browser preferring one of them would otherwise show the plain logo.
-          void pngOf(href, link.sizes.toString()).then((png) => {
-            if (!cancelled) link.href = png;
-          });
-        }
-      })
-      .catch(() => {
-        // Keep the plain logo: the title still names the instance.
+    for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')) {
+      if (link.type === "image/svg+xml") {
+        link.href = href;
+        continue;
+      }
+      // The PNG fallbacks stay PNG, for browsers without SVG favicons; a
+      // browser preferring one of them would otherwise show the plain logo.
+      void pngOf(href, link.sizes.toString()).then((png) => {
+        if (!cancelled) link.href = png;
       });
+    }
     return () => {
       cancelled = true;
     };
+  }, [href]);
+  useEffect(() => {
+    if (!color) return;
+    for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+      meta.content = color;
+    }
   }, [color]);
 }

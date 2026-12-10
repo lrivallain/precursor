@@ -18,6 +18,14 @@ def _cmd_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_set(args: argparse.Namespace) -> int:
+    instance = instances.set_color(args.name, "" if args.clear_color else args.color or "")
+    shown = instance.color or "one derived from its name"
+    print(f"Instance {instance.name!r} now uses the colour {shown}.")
+    print("  open windows show it on their next reload.")
+    return 0
+
+
 def _row(instance: instances.Instance) -> dict[str, object]:
     state, url = instances.state_of(instance)
     return {
@@ -69,8 +77,21 @@ def build_parser() -> argparse.ArgumentParser:
     add = sub.add_parser("add", help="Add an instance.")
     add.add_argument("name", help="Lowercase letters, digits and dashes (e.g. work).")
     add.add_argument("--port", type=int, default=None, help="Port (default: the next free one).")
-    add.add_argument("--color", default=None, help="Colour shown for it, e.g. #2f81f7.")
+    add.add_argument(
+        "--color", default=None, help="Colour shown for it: hex (#2f81f7) or a name (violet)."
+    )
     add.set_defaults(func=_cmd_add)
+
+    st = sub.add_parser("set", help="Change an instance's settings in the registry.")
+    st.add_argument("name")
+    colour = st.add_mutually_exclusive_group(required=True)
+    colour.add_argument(
+        "--color", help="Hex (#2f81f7) or a name: " + ", ".join(instances.NAMED_COLORS)
+    )
+    colour.add_argument(
+        "--clear-color", action="store_true", help="Back to the colour derived from its name."
+    )
+    st.set_defaults(func=_cmd_set)
 
     ls = sub.add_parser("list", help="List the instances and whether they run.")
     ls.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")

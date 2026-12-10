@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import logo from "../../public/logo.svg?raw";
-import { instanceIdentity, markedLogo, withInstance } from "./instanceIdentity";
+import { instanceIdentity, markedLogo, shade, withInstance } from "./instanceIdentity";
 
 describe("instanceIdentity", () => {
   it("stays hidden with a single instance", () => {
@@ -34,14 +34,25 @@ describe("withInstance", () => {
 });
 
 describe("markedLogo", () => {
-  it("recolours the real logo's dot", () => {
-    const out = markedLogo(logo, "#2f81f7");
-    expect(out).toContain('fill="#2f81f7"');
-    expect(out).not.toContain("#fbbf24");
+  it("recolours the real logo's bubble and keeps its amber dot", () => {
+    const out = markedLogo(logo, "#8b5cf6");
+    expect(out).not.toContain("#38bdf8");
+    expect(out).not.toContain("#0284c7");
+    expect(out).toContain(`stop-color="${shade("#8b5cf6", 0.25)}"`);
+    expect(out).toContain(`stop-color="${shade("#8b5cf6", -0.25)}"`);
+    expect(out).toContain("#fbbf24");
   });
 
-  it("adds a dot to a logo without one, and ignores an unsafe colour", () => {
+  it("adds a dot to a logo without the gradient, and ignores an unsafe colour", () => {
     expect(markedLogo("<svg></svg>", "#123")).toContain('<circle cx="50" cy="50" r="12" fill="#123"/>');
     expect(markedLogo(logo, 'x"/><script>')).toBe(logo);
+  });
+});
+
+describe("shade", () => {
+  it("mixes towards white or black, short hex included", () => {
+    expect(shade("#000000", 0.5)).toBe("#808080");
+    expect(shade("#ffffff", -0.5)).toBe("#808080");
+    expect(shade("#fff", 0)).toBe("#ffffff");
   });
 });

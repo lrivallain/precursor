@@ -496,3 +496,29 @@ def test_only_a_hex_colour_reaches_the_ui(_isolated: Path) -> None:
     )
     assert instances.valid_color(instances.find("work").color) == ""  # type: ignore[union-attr]
     assert instances.valid_color("#abc") == "#abc"
+
+
+def test_set_changes_the_colour_the_app_shows(capsys: pytest.CaptureFixture) -> None:
+    from precursor.backend.routers.version import version_info
+
+    instances.add("work")
+    instances.select(["--instance", "work"])
+    assert version_info().instance_color == ""
+
+    # Live from the registry: no restart needed.
+    assert instance_cli.main(["set", "work", "--color", "Violet"]) == 0
+    assert version_info().instance_color == instances.NAMED_COLORS["violet"]
+    assert instance_cli.main(["set", "work", "--color", "#ABC"]) == 0
+    assert instances.find("work").color == "#abc"  # type: ignore[union-attr]
+    assert instance_cli.main(["set", "work", "--clear-color"]) == 0
+    assert version_info().instance_color == ""
+
+    assert instance_cli.main(["set", "work", "--color", "nope"]) == 1
+    assert instance_cli.main(["set", "default", "--color", "red"]) == 1
+    assert instance_cli.main(["set", "ghost", "--color", "red"]) == 1
+    assert "Unknown instance 'ghost'" in capsys.readouterr().err
+
+
+def test_add_takes_a_colour_name() -> None:
+    work, _ = instances.add("work", color="emerald")
+    assert work.color == instances.NAMED_COLORS["emerald"]

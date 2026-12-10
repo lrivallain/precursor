@@ -1,6 +1,7 @@
 // Which named instance (#569) serves this window, and how the UI marks it: a
-// title suffix and a coloured dot. Shown only when the registry has more than
-// one instance; a lone install looks as it always has.
+// title suffix, and the logo in its colour (favicon, in-app logos, a dot on
+// the avatar). Shown only when the registry has more than one instance; a lone
+// install looks as it always has.
 import type * as Api from "./generated/apiTypes";
 
 export interface InstanceIdentity {
@@ -13,8 +14,8 @@ type IdentityFields = Pick<Api.VersionInfo, "instance_name" | "instance_color" |
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 // For an instance added without --color: stable per name, so it never changes.
 const PALETTE = ["#f97316", "#22c55e", "#a855f7", "#ec4899", "#14b8a6", "#ef4444"];
-// The logo's own accent dot (public/logo.svg), recoloured to mark the instance.
-const LOGO_DOT = /(<circle cx="46" cy="18" r="6" fill=")#[0-9a-f]+(")/i;
+// The two stops of the logo's bubble gradient (public/logo.svg).
+const LOGO_STOPS = [/(stop-color=")#38bdf8(")/i, /(stop-color=")#0284c7(")/i];
 
 function paletteColor(name: string): string {
   let hash = 0;
@@ -34,9 +35,27 @@ export function withInstance(title: string, identity: InstanceIdentity | null): 
   return identity ? `${title} · ${identity.name}` : title;
 }
 
-/** The logo with its dot in the instance's colour (one is added if the logo has none). */
+/** `hex` mixed towards white (`amount` > 0) or black (`amount` < 0). */
+export function shade(hex: string, amount: number): string {
+  const full = hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join("")}` : hex;
+  const n = Number.parseInt(full.slice(1), 16);
+  const mix = (c: number) =>
+    Math.round(amount > 0 ? c + (255 - c) * amount : c * (1 + amount));
+  return `#${[n >> 16, (n >> 8) & 255, n & 255]
+    .map((c) => mix(c).toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+/**
+ * The logo with its bubble in the instance's colour (the amber dot stays).
+ * A logo without the expected gradient gets a dot in that colour instead.
+ */
 export function markedLogo(svg: string, color: string): string {
   if (!HEX.test(color)) return svg;
-  if (LOGO_DOT.test(svg)) return svg.replace(LOGO_DOT, `$1${color}$2`);
+  if (LOGO_STOPS.every((stop) => stop.test(svg))) {
+    return svg
+      .replace(LOGO_STOPS[0], `$1${shade(color, 0.25)}$2`)
+      .replace(LOGO_STOPS[1], `$1${shade(color, -0.25)}$2`);
+  }
   return svg.replace(/<\/svg>\s*$/, `<circle cx="50" cy="50" r="12" fill="${color}"/></svg>`);
 }

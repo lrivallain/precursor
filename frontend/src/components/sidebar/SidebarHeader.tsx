@@ -3,6 +3,7 @@ import type { SectionPlugin } from "../../lib/plugins";
 import { sectionColor } from "../../lib/sections";
 import type { SidebarMode } from "../Sidebar";
 import { newActionLabel, supportsNew } from "./sectionModes";
+import { AppLogo } from "../AppLogo";
 
 interface Props {
   mode: SidebarMode;
@@ -30,8 +31,7 @@ export function SidebarHeader({ mode, atHome, activeSection, navStyle, onNavStyl
       data-tooltip="Home"
       onClick={onGoHome}
     >
-      <img
-        src="/logo.svg"
+      <AppLogo
         alt=""
         aria-hidden="true"
         width={22}

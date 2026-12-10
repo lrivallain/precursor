@@ -3,6 +3,7 @@ import { ArrowUpRight, BookOpen, Bug, Check, Copy } from "lucide-react";
 import { Modal } from "./Modal";
 import { api } from "../lib/api";
 import type { AppVersion } from "../lib/types";
+import { AppLogo } from "./AppLogo";
 
 const REPO_URL = "https://github.com/lrivallain/precursor";
 // Documentation link target: the local in-app docs (VitePress dev server with
@@ -72,8 +73,7 @@ export function AboutModal({ onClose }: Props) {
     >
       {/* Branded hero */}
       <div className="relative flex flex-col items-center gap-3 bg-gradient-to-b from-accent/15 to-transparent px-6 pt-8 pb-6 text-center">
-        <img
-          src="/logo.svg"
+        <AppLogo
           alt="Precursor"
           className="h-16 w-16 rounded-2xl shadow-lg ring-1 ring-black/5"
         />
