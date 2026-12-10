@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.clock import utcnow
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import SubSession
+from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.events import publish_sub_session_changed
 from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.sub_session_settings import resolve_sub_session_limits
@@ -57,7 +59,7 @@ async def start_queued() -> int:
     from precursor.backend.services.sub_sessions.spawn import running_count
 
     started: list[tuple[Conversation, str, str | None]] = []
-    async with slot_lock, SessionLocal() as session:
+    async with slot_lock, SessionLocal() as session, contextlib.AsyncExitStack() as held:
         limits = await resolve_sub_session_limits(session)
         free = limits.max_running - await running_count(session)
         if free <= 0:
@@ -73,7 +75,7 @@ async def start_queued() -> int:
             if conv is None:
                 await session.delete(row)
                 continue
-            if await is_working(session, conv) or await has_pending_approval(session, conv):
+            if not await _claim(session, conv, held):
                 # The user opened it and started a turn there: wait for it.
                 continue
             started.append((conv, row.prompt or "", row.parent_public_id))
@@ -85,6 +87,21 @@ async def start_queued() -> int:
     for parent in {p for _c, _p, p in started}:
         await publish_sub_session_changed(parent)
     return len(started)
+
+
+async def _claim(
+    session: AsyncSession, conv: Conversation, held: contextlib.AsyncExitStack
+) -> bool:
+    """Hold a queued child for its first turn; False while a turn of its own runs."""
+    if conv.kind == "agent":
+        return not await is_working(session, conv)
+    if await has_pending_approval(session, conv):
+        return False
+    try:
+        held.enter_context(turn_lifecycle.reserved(conv.kind, conv.id))
+    except turn_lifecycle.TurnBusy:
+        return False
+    return True
 
 
 async def settle_orphans() -> list[tuple[str, str]]:

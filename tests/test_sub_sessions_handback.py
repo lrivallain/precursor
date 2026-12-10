@@ -1,0 +1,243 @@
+"""A chat or topic parent's hand-back survives a restart (#579).
+
+The notice is stored in the parent's transcript in the commit that marks the
+reports ``delivering``; the parent's turn runs from it and settles them. Reports
+left ``delivering`` by a stop are recovered once: the turn runs again from the
+stored notice if nothing answered it, otherwise they are settled.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from sqlalchemy import delete, select
+
+from precursor.backend.db import SessionLocal
+from precursor.backend.models import Message, MessageRole
+from precursor.backend.services.sub_session_ticker import SubSessionTicker
+from precursor.backend.services.sub_sessions import handback, runner
+from precursor.backend.services.sub_sessions.common import MESSAGE_KIND_SUB_SESSION
+from precursor.backend.services.turn import TurnResult
+from tests.sub_session_helpers import (  # noqa: F401 (fixtures)
+    _clean,
+    _drain,
+    _parent_chat,
+    _parents_are_mid_turn,
+    _report_pending_on_busy_parent,
+    _row,
+)
+
+Run = tuple[int, int | None]
+
+
+@pytest.fixture(name="runs")
+def runs_fixture(monkeypatch: pytest.MonkeyPatch) -> list[Run]:
+    """Fake headless turns; the hand-back ones are recorded with their stored notice."""
+    seen: list[Run] = []
+
+    async def fake_turn(_kind: str, chat_id: int, prompt: str, **kw: Any) -> TurnResult:
+        message_id = kw.get("user_message_id")
+        if kw.get("message_kind") == MESSAGE_KIND_SUB_SESSION:
+            seen.append((chat_id, message_id))
+        async with SessionLocal() as session:
+            if message_id is None:
+                session.add(Message(chat_id=chat_id, role=MessageRole.USER, content=prompt))
+            session.add(Message(chat_id=chat_id, role=MessageRole.ASSISTANT, content="noted"))
+            await session.commit()
+        return TurnResult()
+
+    monkeypatch.setattr("precursor.backend.services.turn.run_container_turn", fake_turn)
+    return seen
+
+
+async def _notices(chat_id: int) -> list[Message]:
+    async with SessionLocal() as session:
+        found = await session.execute(
+            select(Message)
+            .where(Message.chat_id == chat_id, Message.kind == MESSAGE_KIND_SUB_SESSION)
+            .order_by(Message.id)
+        )
+        return list(found.scalars())
+
+
+async def _crashed_delivery(monkeypatch: pytest.MonkeyPatch) -> tuple[int, str, str]:
+    """A report delivered, its notice stored, and the app stopped before the turn."""
+    parent, child = await _report_pending_on_busy_parent(monkeypatch)
+    monkeypatch.setattr("precursor.backend.services.events._live_streams", {})
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "start_turn", lambda *_a, **_kw: True)
+        assert await handback.deliver(parent)
+    return await _chat_id(parent), parent, child
+
+
+async def _chat_id(public_id: str) -> int:
+    from precursor.backend.models import Chat
+
+    async with SessionLocal() as session:
+        found = await session.execute(select(Chat.id).where(Chat.public_id == public_id))
+        return int(found.scalar_one())
+
+
+async def test_the_notice_is_stored_with_the_acknowledgement(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat_id, _parent, child = await _crashed_delivery(monkeypatch)
+    notices = await _notices(chat_id)
+    assert len(notices) == 1 and notices[0].role == MessageRole.USER
+    assert "Sub-session report" in notices[0].content
+    assert (await _row(child)).handback_status == "delivering"
+    assert runs == []
+
+
+async def test_a_delivery_cut_short_runs_again_from_its_stored_notice(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat_id, _parent, child = await _crashed_delivery(monkeypatch)
+    await SubSessionTicker().run_once()
+    await _drain()
+    (notice,) = await _notices(chat_id)
+    assert runs == [(chat_id, notice.id)]
+    assert (await _row(child)).handback_status == "delivered"
+    # Recovered once: a further tick starts nothing.
+    await SubSessionTicker().run_once()
+    await _drain()
+    assert len(runs) == 1
+
+
+async def test_a_notice_already_answered_is_only_settled(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat_id, parent, child = await _crashed_delivery(monkeypatch)
+    async with SessionLocal() as session:
+        session.add(Message(chat_id=chat_id, role=MessageRole.ASSISTANT, content="seen"))
+        await session.commit()
+    assert not await handback.deliver(parent)
+    assert runs == []
+    assert (await _row(child)).handback_status == "delivered"
+
+
+async def test_a_cleared_history_settles_the_delivery(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat_id, parent, child = await _crashed_delivery(monkeypatch)
+    async with SessionLocal() as session:
+        await session.execute(delete(Message).where(Message.chat_id == chat_id))
+        await session.commit()
+    assert not await handback.deliver(parent)
+    assert runs == []
+    assert (await _row(child)).handback_status == "delivered"
+
+
+async def test_new_reports_wait_for_the_notice_in_flight(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat_id, parent, first = await _crashed_delivery(monkeypatch)
+    later = await _report_on(parent, monkeypatch)
+    assert await handback.deliver(parent)
+    await _drain()
+    notice = (await _notices(chat_id))[0]
+    assert runs == [(chat_id, notice.id)]
+    assert (await _row(first)).handback_status == "delivered"
+    assert (await _row(later)).handback_status == "pending"
+    # Its own notice comes next, as a turn of its own.
+    assert await handback.deliver(parent)
+    await _drain()
+    assert len(await _notices(chat_id)) == 2
+    assert (await _row(later)).handback_status == "delivered"
+
+
+async def _report_on(parent: str, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Another child of ``parent`` that finished and waits to report."""
+    from tests.sub_session_helpers import _spawn
+
+    chat_id = await _chat_id(parent)
+    monkeypatch.setattr("precursor.backend.services.events._live_streams", {("chat", chat_id): 1})
+    child = await _spawn(parent, "later")
+    await _drain()
+    monkeypatch.setattr("precursor.backend.services.events._live_streams", {})
+    assert (await _row(child)).handback_status == "pending"
+    return child
+
+
+async def _in_its_report_turn(
+    monkeypatch: pytest.MonkeyPatch, patch: pytest.MonkeyPatch
+) -> tuple[str, str]:
+    """A parent running its (endless) turn on a child's report: ``(parent, child)``."""
+    parent, child = await _report_pending_on_busy_parent(monkeypatch)
+    monkeypatch.setattr("precursor.backend.services.events._live_streams", {})
+    started = asyncio.Event()
+
+    async def endless(*_a: Any, **_kw: Any) -> TurnResult:
+        started.set()
+        await asyncio.sleep(60)
+        return TurnResult()
+
+    patch.setattr("precursor.backend.services.turn.run_container_turn", endless)
+    assert await handback.deliver(parent)
+    await asyncio.wait_for(started.wait(), 5)
+    return parent, child
+
+
+async def test_stopping_the_parents_turn_settles_its_reports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _parent, child = await _in_its_report_turn(monkeypatch, monkeypatch)
+    for task in list(runner._TASKS):
+        task.cancel()
+    await _drain()
+    assert (await _row(child)).handback_status == "delivered"
+
+
+async def test_a_shutdown_leaves_the_delivery_to_recover(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as patch:
+        parent, child = await _in_its_report_turn(monkeypatch, patch)
+        await runner.shutdown()
+    assert (await _row(child)).handback_status == "delivering"
+    runner.resume()
+    await SubSessionTicker().run_once()
+    await _drain()
+    chat_id = await _chat_id(parent)
+    (notice,) = await _notices(chat_id)
+    assert runs == [(chat_id, notice.id)]
+    assert (await _row(child)).handback_status == "delivered"
+
+
+async def test_a_headless_turn_runs_from_a_stored_user_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from precursor.backend.services import turn
+    from tests.test_turn_engine_branches import _Manager
+
+    chat_id, _parent = await _parent_chat()
+    _other_id, _other = await _parent_chat("Other")
+    async with SessionLocal() as session:
+        stored = Message(chat_id=chat_id, role=MessageRole.USER, content="stored notice")
+        foreign = Message(chat_id=_other_id, role=MessageRole.USER, content="elsewhere")
+        session.add_all([stored, foreign])
+        await session.commit()
+        stored_id, foreign_id = stored.id, foreign.id
+    histories: list[list[Any]] = []
+
+    async def loop(**kwargs: Any) -> Any:
+        histories.append(kwargs["history"])
+        return
+        yield
+
+    monkeypatch.setattr(turn, "get_mcp_client_manager", _Manager)
+    monkeypatch.setattr(turn, "run_tool_loop", loop)
+    result = await turn.run_container_turn("chat", chat_id, "ignored", user_message_id=stored_id)
+    assert result.user_message_id == stored_id
+    assert "stored notice" in str(histories[-1][-1])
+    async with SessionLocal() as session:
+        found = await session.execute(
+            select(Message.id).where(Message.chat_id == chat_id, Message.role == MessageRole.USER)
+        )
+        assert list(found.scalars()) == [stored_id]
+    # Another conversation's message is never answered here.
+    refused = await turn.run_container_turn("chat", chat_id, "x", user_message_id=foreign_id)
+    assert refused.user_message_id is None
+    assert len(histories) == 1

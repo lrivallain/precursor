@@ -297,7 +297,9 @@ stops), its parent gets an automatic turn marked
 `↩ Sub-session report`, with the outcome, an excerpt of the reply and the
 child's id. Children that finish together report in one turn. A parent that is
 busy gets it once it rests, never as a second turn alongside; each report is
-delivered once, even across a restart. A child waiting for a tool approval
+delivered once, even across a restart: the report is saved in the parent's
+conversation before its turn starts, and a turn the restart cut short runs
+again from it if nothing answered it yet. A child waiting for a tool approval
 tells its parent once, with a link: **you** approve in the child, the parent
 can't. Once you answer and the child's turn ends, the parent gets its result. `notify_parent=false` (or `notify=false`) turns the report off.
 
@@ -308,7 +310,12 @@ limit and its setting.
 | --- | --- | --- |
 | `sub_sessions_max_depth` | `2` | How deep the tree goes (1–5). With `2`, a child may spawn its own children, and those may not spawn further. |
 | `sub_sessions_max_children` | `5` | Children one conversation may have working at once (1–20). |
-| `sub_sessions_max_running` | `3` | Sub-sessions running across the app (1–20). Extra spawns are `queued` and start in order as slots free up. |
+| `sub_sessions_max_running` | `3` | Turns the sub-session tools run at once across the app (1–20): children, sends outside a tree and report turns, each conversation counted once. Extra spawns are `queued` and start in order as slots free up. A report turn is never refused, so it can go one past the limit per parent. |
+
+**One turn at a time.** A conversation never runs two turns at once: a
+message you send while a sub-session turn (or a wakeup) is starting there is
+refused with "A turn is already running", and your text goes back to the
+composer. A queued child the user is talking to waits until that turn ends.
 
 **In the app.** A conversation with children shows a **Sub-sessions** strip
 above its composer, one chip per child with its status; ⌘/Ctrl-click opens it

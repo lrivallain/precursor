@@ -12,30 +12,57 @@ import asyncio
 import contextlib
 import logging
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from precursor.backend.models import AgentSession
 from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.events import broadcast_events
-from precursor.backend.services.sub_sessions.common import Conversation, Kind, mark_dispatched
+from precursor.backend.services.sub_sessions.common import (
+    Conversation,
+    Kind,
+    dispatch_pending,
+    mark_dispatched,
+)
 
 logger = logging.getLogger(__name__)
 
-# Held so the turns started here are not garbage-collected mid-run.
-_TASKS: set[asyncio.Task[None]] = set()
+# Held so the turns started here are not garbage-collected mid-run; each maps
+# to its conversation's public id, for the run-slot count.
+_TASKS: dict[asyncio.Task[None], str] = {}
+# Tasks whose turn ended and that only report it now: they hold no run slot.
+_REPORTING: set[asyncio.Task[object]] = set()
+# Agents sent a turn here, until their run rests (``agent_rested``).
+_AGENTS: set[str] = set()
 # Set while the app stops: a cancelled turn then reports nothing and starts
 # nothing; its row stays started and the next start settles it.
 _stopping = False
+_AGENT_BUSY = ("pending", "running", "needs_approval")
 
 
-def start_turn(conv: Conversation, prompt: str, *, message_kind: str | None = None) -> None:
-    """Send ``prompt`` into the conversation as a new turn, without waiting for it."""
+def start_turn(
+    conv: Conversation,
+    prompt: str,
+    *,
+    message_kind: str | None = None,
+    user_message_id: int | None = None,
+) -> bool:
+    """Send ``prompt`` into the conversation as a new turn, without waiting for it.
+
+    False when nothing started: the app is stopping, or another turn holds the
+    chat or topic (unless the caller reserved it, ``turn_lifecycle.reserved``).
+    ``user_message_id`` runs the turn from that stored user message instead.
+    """
     from precursor.backend.services.agents.manager import get_agent_manager
 
     if _stopping:
-        return
+        return False
     # Untagged from the requesting window, or it would drop the turn's events.
     with broadcast_events():
         if conv.kind == "agent":
             manager = get_agent_manager()
             mark_dispatched(conv.public_id)
+            _AGENTS.add(conv.public_id)
             status = getattr(conv.row, "status", "")
             if status == "waiting":
                 # An armed agent starts its task; a message other than that task
@@ -45,18 +72,61 @@ def start_turn(conv: Conversation, prompt: str, *, message_kind: str | None = No
                 manager.enqueue(manager.start_task(conv.id, extra))
             else:
                 manager.enqueue(manager.send_message(conv.id, prompt))
-            return
-        task = asyncio.create_task(
-            _run_and_report(conv.kind, conv.id, conv.public_id, prompt, message_kind),
-            name=f"sub-session-{conv.kind}-{conv.id}",
+            return True
+        if turn_lifecycle.holds(conv.kind, conv.id):
+            _start_task(conv, prompt, message_kind, user_message_id)
+            return True
+        try:
+            with turn_lifecycle.reserved(conv.kind, conv.id):
+                _start_task(conv, prompt, message_kind, user_message_id)
+        except turn_lifecycle.TurnBusy:
+            return False
+    return True
+
+
+def _start_task(
+    conv: Conversation, prompt: str, message_kind: str | None, user_message_id: int | None
+) -> None:
+    task = asyncio.create_task(
+        _run_and_report(conv.kind, conv.id, conv.public_id, prompt, message_kind, user_message_id),
+        name=f"sub-session-{conv.kind}-{conv.id}",
+    )
+    turn_lifecycle.track(conv.kind, conv.id, task)  # type: ignore[arg-type]
+    _TASKS[task] = conv.public_id
+    task.add_done_callback(lambda done: _TASKS.pop(done, None))
+
+
+def live_ids() -> set[str]:
+    """Chats and topics running a turn started here."""
+    return {p for task, p in _TASKS.items() if not task.done() and task not in _REPORTING}
+
+
+def agent_rested(public_id: str) -> None:
+    _AGENTS.discard(public_id)
+
+
+async def live_agents(session: AsyncSession) -> set[str]:
+    """Agents sent a turn here and still working on it; the rest are forgotten,
+    so a completion seam that never fired can't hold a slot forever."""
+    if not _AGENTS:
+        return set()
+    found = await session.execute(
+        select(AgentSession.public_id).where(
+            AgentSession.public_id.in_(_AGENTS), AgentSession.status.in_(_AGENT_BUSY)
         )
-    turn_lifecycle.track(conv.kind, conv.id, task)
-    _TASKS.add(task)
-    task.add_done_callback(_TASKS.discard)
+    )
+    busy = set(found.scalars()) | {p for p in _AGENTS if dispatch_pending(p)}
+    _AGENTS.intersection_update(busy)
+    return busy
 
 
 async def _run_and_report(
-    kind: Kind, row_id: int, public_id: str, prompt: str, message_kind: str | None
+    kind: Kind,
+    row_id: int,
+    public_id: str,
+    prompt: str,
+    message_kind: str | None,
+    user_message_id: int | None,
 ) -> None:
     from precursor.backend.services.sub_sessions import handback
     from precursor.backend.services.turn import run_container_turn
@@ -68,22 +138,45 @@ async def _run_and_report(
             prompt,
             message_kind=message_kind,
             sub_session=True,
+            user_message_id=user_message_id,
         )
+        outcome = "parked" if result.awaiting_approval else "idle"
     except asyncio.CancelledError:
+        _reporting()
         if not _stopping:
             with contextlib.suppress(Exception):
+                await _settle(public_id, user_message_id)
                 await handback.child_rested(public_id, "cancelled")
         raise
     except Exception:
         logger.exception("Sub-session turn in %s %s failed", kind, row_id)
-        await handback.child_rested(public_id, "failed")
-        return
-    if result.awaiting_approval:
+        outcome = "failed"
+    _reporting()
+    await _settle(public_id, user_message_id)
+    if outcome == "parked":
         # Parked on the user's approval: still working. The resumed turn ends
         # outside this task; the ticker settles it then (queue.settle_orphans).
         await handback.child_parked(public_id)
-        return
-    await handback.child_rested(public_id, "idle")
+    else:
+        await handback.child_rested(public_id, outcome)
+
+
+def _reporting() -> None:
+    # The turn is over: what is left of the task reports it, without a slot.
+    task = asyncio.current_task()
+    if task is not None:
+        _REPORTING.add(task)
+        task.add_done_callback(_REPORTING.discard)
+
+
+async def _settle(public_id: str, user_message_id: int | None) -> None:
+    """The parent's turn on its children's reports ended (stopped or parked too):
+    they are delivered. Not on shutdown, so the next start runs the turn again
+    from the stored notice (``delivery.recover``)."""
+    from precursor.backend.services.sub_sessions import delivery
+
+    if user_message_id is not None and not _stopping:
+        await delivery.settle(public_id)
 
 
 async def stop(conv: Conversation) -> None:
@@ -92,6 +185,7 @@ async def stop(conv: Conversation) -> None:
         from precursor.backend.services.agents.manager import get_agent_manager
 
         await get_agent_manager().cancel(conv.id)
+        agent_rested(conv.public_id)
         return
     await turn_lifecycle.cancel_running_turns(conv.kind, conv.id)
     # A turn parked on an approval has no task: settle its cards, or answering
@@ -115,7 +209,7 @@ async def shutdown() -> None:
     # Left set until the next start (``resume``): the agent manager and the MCP
     # clients stop after this, and a turn ending meanwhile must not report.
     _stopping = True
-    turns = [t for t in _TASKS if not t.done()]
+    turns = [t for t in list(_TASKS) if not t.done()]
     for task in turns:
         task.cancel()
     if turns:

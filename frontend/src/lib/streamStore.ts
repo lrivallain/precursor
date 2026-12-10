@@ -83,6 +83,35 @@ function collectUnsent(session: Session): void {
   session.queued = [];
 }
 
+function newSession(
+  key: string,
+  initial: Message[],
+  abort: AbortController,
+  workspaceContext: WorkspaceTurnContext | undefined,
+  fallback: string | undefined,
+): Session {
+  const { kind, id } = parseKey(key);
+  return {
+    key,
+    kind,
+    id,
+    streaming: true,
+    pendingContent: "",
+    pendingReasoning: "",
+    messages: initial,
+    abort,
+    pendingUsage: null,
+    lastUsage: null,
+    requestError: null,
+    queued: [],
+    sender: steerSender(kind, id),
+    turnFailed: false,
+    workspaceContext,
+    unsent: "",
+    fallback: fallback ?? "",
+  };
+}
+
 function steerSender(kind: ConvKind, id: number): SteerSender {
   return new SteerSender((turnId, content) => postSteer(kind, id, turnId, content));
 }
@@ -318,7 +347,12 @@ class StreamStore extends VersionedStore {
       key,
       [optimistic],
       (opts) => (kind === "topic" ? streamChat(id, body, opts) : streamChatSession(id, body, opts)),
-      { workspaceContext: body.workspace_context ?? undefined },
+      {
+        workspaceContext: body.workspace_context ?? undefined,
+        // A new prompt the server refuses (another turn holds the conversation)
+        // goes back to the composer; a retried one is already stored.
+        fallback: body.retry_message_id == null ? content : "",
+      },
     );
   }
 
@@ -340,30 +374,12 @@ class StreamStore extends VersionedStore {
     {
       quietConflict = false,
       workspaceContext,
-    }: { quietConflict?: boolean; workspaceContext?: WorkspaceTurnContext } = {},
+      fallback,
+    }: { quietConflict?: boolean; workspaceContext?: WorkspaceTurnContext; fallback?: string } = {},
   ): Promise<void> {
     if (this.sessions.get(key)?.streaming) return;
-    const { kind, id } = parseKey(key);
     const controller = new AbortController();
-    const session: Session = {
-      key,
-      kind,
-      id,
-      streaming: true,
-      pendingContent: "",
-      pendingReasoning: "",
-      messages: initial,
-      abort: controller,
-      pendingUsage: null,
-      lastUsage: null,
-      requestError: null,
-      queued: [],
-      sender: steerSender(kind, id),
-      turnFailed: false,
-      workspaceContext,
-      unsent: "",
-      fallback: "",
-    };
+    const session = newSession(key, initial, controller, workspaceContext, fallback);
     this.sessions.set(key, session);
     this.notify();
 

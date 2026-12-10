@@ -108,7 +108,7 @@ Under `/api/topics/{id}/messages` and `/api/chats/{id}/messages`.
 
 | Route | Behaviour |
 | --- | --- |
-| `POST …/stream` | streams a turn ([SSE events](#streamed-turn-events)). Optional `model` override within the conversation's provider; `workspace_context: {workspace_id, path?}` tells the model which file is open (not stored); `retry_message_id` replays a user turn, deleting everything after it (`400` wrong container, `404` unknown). |
+| `POST …/stream` | streams a turn ([SSE events](#streamed-turn-events)). Optional `model` override within the conversation's provider; `workspace_context: {workspace_id, path?}` tells the model which file is open (not stored); `retry_message_id` replays a user turn, deleting everything after it (`400` wrong container, `404` unknown). `409` while another turn runs or is starting there (nothing is stored). |
 | `POST …/steer` | `{content, turn_id}` hands a message to the running turn the stream's `turn` event named; the model reads it at its next round (after the round's tool results, or after its answer, which then carries on). Returns `{queued, steer_id}`; `queued: false` when that turn is not running, has ended or has no round left: send it with `…/stream` instead. Messages the turn never takes (stopped, failed, parked on approvals, round cap) are dropped. |
 | `POST …/stopped` | records a stopped turn: `content` (text so far), `tool_call_ids` (unreturned calls of the last round), optional `reasoning`; at least one of the first two (`422`). Returns created rows, oldest first; tool rows carry `"stopped": true`. |
 | `POST …/compact` | `{instructions?}` → a [compaction](/features/context-compression) `system` message (`kind: "compaction"`), `201`; deleting it undoes it; `409` while generating or nothing to compact |
@@ -125,7 +125,7 @@ Messages carry `kind` (`null` for ordinary rows; `step_user_request` /
 
 **Approvals** ([feature](/features/approvals)): `/api/{topics|chats}/{id}/approvals`
 (`GET` open rows, `POST /{approval_id}` to answer, `POST /resume` to stream the
-rest of a parked turn) and `/api/approval-rules` (standing `allow` / `ask`).
+rest of a parked turn; `409` while another turn holds the conversation) and `/api/approval-rules` (standing `allow` / `ask`).
 Conversations carry `approval_policy` (`manual` \| `balanced` \| `plan` \|
 `autonomous` \| `null` = inherit) and `pending_approvals`. Chats also return
 `inherited_approval_policy` / `inherited_approval_plan_id` for model-delegated

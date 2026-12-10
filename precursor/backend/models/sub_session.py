@@ -41,7 +41,8 @@ class SubSession(Base, TimestampMixin):
     prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     # How the child's last run ended: "idle" | "failed" | "cancelled".
     outcome: Mapped[str | None] = mapped_column(String(12), nullable=True)
-    # null (nothing to hand back yet) | "pending" | "delivered" | "skipped"
+    # null (nothing to hand back yet) | "pending" | "approval" | "delivering" (the
+    # notice is in the parent's transcript, its turn not yet over) | "delivered" | "skipped"
     handback_status: Mapped[str | None] = mapped_column(String(10), nullable=True, index=True)
     # The parent was told once that the child waits for an approval.
     approval_notified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

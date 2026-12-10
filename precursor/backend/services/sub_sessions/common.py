@@ -22,7 +22,6 @@ from precursor.backend.models import (
     Topic,
 )
 from precursor.backend.services import turn_lifecycle, wakeups
-from precursor.backend.services.events import is_streaming
 from precursor.backend.services.links import app_base_url
 from precursor.backend.services.message_links import discussion_path
 
@@ -135,8 +134,8 @@ async def lineage(session: AsyncSession, public_id: str) -> SubSession | None:
 
 
 def is_turn_running(kind: Kind, row_id: int) -> bool:
-    """A chat or topic turn is generating (or was just started and not yet streaming)."""
-    return is_streaming(kind, row_id) or (kind, row_id) in turn_lifecycle.running_turns()
+    """A chat or topic turn is generating, was just started, or a starter reserved it."""
+    return turn_lifecycle.is_busy(kind, row_id)
 
 
 async def is_working(session: AsyncSession, conv: Conversation) -> bool:

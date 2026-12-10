@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 from uuid import uuid4
 
@@ -13,7 +14,7 @@ from precursor.backend.clock import utcnow
 from precursor.backend.models import Chat, SubSession
 from precursor.backend.schemas import TopicCreate
 from precursor.backend.services import roles as roles_service
-from precursor.backend.services import topic_create
+from precursor.backend.services import topic_create, turn_lifecycle
 from precursor.backend.services.events import publish_chat_changed, publish_sub_session_changed
 from precursor.backend.services.slugs import allocate_unique_slug
 from precursor.backend.services.sub_session_settings import (
@@ -41,11 +42,13 @@ _AGENT_MAX_STEPS = 12
 
 
 async def running_count(session: AsyncSession) -> int:
-    """Sub-sessions holding a run slot (started and not yet at rest)."""
+    """Conversations holding a run slot: started children (parked ones included)
+    and every turn the sub-session tools started (hand-backs, sends outside a
+    tree), each counted once."""
     found = await session.execute(
-        select(func.count(SubSession.id)).where(SubSession.state == "started")
+        select(SubSession.child_public_id).where(SubSession.state == "started")
     )
-    return int(found.scalar_one())
+    return len(set(found.scalars()) | runner.live_ids() | await runner.live_agents(session))
 
 
 async def _active_children(session: AsyncSession, parent_public_id: str) -> int:
@@ -236,8 +239,10 @@ async def send(
     to read the answer from."""
     if not content.strip():
         raise SubSessionError("content must not be empty")
-    async with slot_lock:
-        conv, row, cursor, start = await _send_locked(session, public_id, content, notify=notify)
+    async with slot_lock, contextlib.AsyncExitStack() as held:
+        conv, row, cursor, start = await _send_locked(
+            session, public_id, content, notify=notify, held=held
+        )
         if start:
             runner.start_turn(conv, content)
     if row is not None:
@@ -246,12 +251,25 @@ async def send(
 
 
 async def _send_locked(
-    session: AsyncSession, public_id: str, content: str, *, notify: bool
+    session: AsyncSession,
+    public_id: str,
+    content: str,
+    *,
+    notify: bool,
+    held: contextlib.AsyncExitStack,
 ) -> tuple[Conversation, SubSession | None, int, bool]:
     conv = await require(session, public_id)
     row = await lineage(session, public_id)
     status = await status_of(session, conv, row)
-    if status in BUSY or status == "needs_approval":
+    busy = status in BUSY or status == "needs_approval"
+    if not busy and conv.kind != "agent":
+        # Held from here to the turn's start, so a message the user sends
+        # meanwhile can't start a second turn alongside it.
+        try:
+            held.enter_context(turn_lifecycle.reserved(conv.kind, conv.id))
+        except turn_lifecycle.TurnBusy:
+            busy, status = True, "running"
+    if busy:
         raise SubSessionError(
             f"busy: {conv.kind} {conv.public_id!r} is {status}. Wait for it to rest "
             "(get_session_status) before sending again."

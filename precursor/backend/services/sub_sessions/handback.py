@@ -10,6 +10,7 @@ and is delivered once.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 
 from sqlalchemy import select, update
@@ -18,16 +19,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.clock import utcnow
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import AgentRun, AgentSession, SubSession
+from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.events import publish_sub_session_changed
 from precursor.backend.services.retention_sweep import rowcount
-from precursor.backend.services.sub_sessions import runner
+from precursor.backend.services.sub_sessions import delivery, runner
 from precursor.backend.services.sub_sessions.common import (
     MESSAGE_KIND_SUB_SESSION,
     Conversation,
     clear_dispatch,
     dispatch_pending,
     has_pending_approval,
-    is_turn_running,
     last_reply,
     load,
 )
@@ -123,22 +124,32 @@ async def on_agent_run_rest(run_id: int) -> None:
     outcome = _AGENT_OUTCOME.get(run.status)
     if outcome is not None:
         await child_rested(agent.public_id, outcome)
+    runner.agent_rested(agent.public_id)
     if clear_dispatch(agent.public_id):
         # As a parent, it may have notices that waited for this run.
         await deliver(agent.public_id)
 
 
-async def _parent_busy(session: AsyncSession, parent: Conversation) -> bool:
+async def _hold_parent(
+    session: AsyncSession, parent: Conversation, held: contextlib.AsyncExitStack
+) -> bool:
+    """Reserve the parent for its hand-back turn; False while it is busy."""
     if isinstance(parent.row, AgentSession):
         from precursor.backend.services.agents.manager import get_agent_manager
 
         if dispatch_pending(parent.public_id):
-            return True
+            return False
         await session.refresh(parent.row)
-        return not get_agent_manager().ready or parent.row.status in _AGENT_BUSY
+        return get_agent_manager().ready and parent.row.status not in _AGENT_BUSY
     # A turn parked on an approval resumes when the user answers: a hand-back
     # turn now would run alongside it.
-    return is_turn_running(parent.kind, parent.id) or await has_pending_approval(session, parent)
+    if await has_pending_approval(session, parent):
+        return False
+    try:
+        held.enter_context(turn_lifecycle.reserved(parent.kind, parent.id))  # type: ignore[arg-type]
+    except turn_lifecycle.TurnBusy:
+        return False
+    return True
 
 
 async def _line(session: AsyncSession, row: SubSession) -> str:
@@ -167,45 +178,81 @@ async def deliver(parent_public_id: str) -> bool:
         return False
     # Under the slot lock, like every other turn start: a send to the parent
     # can't start it between the busy check and this turn's start.
-    async with slot_lock, SessionLocal() as session:
-        rows = list(
-            (
-                await session.execute(
-                    select(SubSession)
-                    .where(
-                        SubSession.parent_public_id == parent_public_id,
-                        SubSession.handback_status.in_(DELIVERABLE),
-                    )
-                    .order_by(SubSession.finished_at, SubSession.id)
-                )
-            ).scalars()
-        )
-        if not rows:
-            return False
+    async with slot_lock, SessionLocal() as session, contextlib.AsyncExitStack() as held:
         parent = await load(session, parent_public_id)
-        if parent is not None and await _parent_busy(session, parent):
+        if parent is not None and not await _hold_parent(session, parent, held):
             return False
-        lines = []
-        for row in rows:
-            line = await _line(session, row) if parent else ""
-            # Acknowledge the notice read, not a newer one a child wrote since
-            # (an approval notice turning into its result stays pending).
-            acked = await session.execute(
-                update(SubSession)
-                .where(SubSession.id == row.id, SubSession.handback_status == row.handback_status)
-                .values(handback_status="delivered" if parent else "skipped")
-                .execution_options(synchronize_session=False)
+        # The app stopped during the parent's turn on its last notice: run it again.
+        stored = await _recover(session, parent, parent_public_id)
+        if stored is not None and parent is not None:
+            return runner.start_turn(
+                parent, stored[0], message_kind=MESSAGE_KIND_SUB_SESSION, user_message_id=stored[1]
             )
-            if rowcount(acked) == 1 and line:
-                lines.append(line)
+        lines = await _ack_rows(session, parent, parent_public_id)
+        message_id: int | None = None
         if parent is not None and lines:
             await _restart_parent_link(session, parent_public_id)
+            if delivery.durable(parent):
+                message_id = await delivery.stage_notice(session, parent, _notice(lines))
         await session.commit()
         if parent is None or not lines:
             return False
-        runner.start_turn(parent, _notice(lines), message_kind=MESSAGE_KIND_SUB_SESSION)
+        runner.start_turn(
+            parent,
+            _notice(lines),
+            message_kind=MESSAGE_KIND_SUB_SESSION,
+            user_message_id=message_id,
+        )
+    if message_id is not None:
+        from precursor.backend.services.turn_engine import publish_container_changed
+
+        await publish_container_changed(parent.kind, parent.id)  # type: ignore[arg-type]
     await publish_sub_session_changed(parent_public_id)
     return True
+
+
+async def _recover(
+    session: AsyncSession, parent: Conversation | None, parent_public_id: str
+) -> tuple[str, int] | None:
+    if parent is None or not await delivery.in_flight(session, parent_public_id):
+        return None
+    return await delivery.recover(session, parent)
+
+
+async def _ack_rows(
+    session: AsyncSession, parent: Conversation | None, parent_public_id: str
+) -> list[str]:
+    """Acknowledge the parent's pending notices; the lines to tell it."""
+    # A deleted parent's reports are dropped, an interrupted delivery's too.
+    wanted = DELIVERABLE if parent else (*DELIVERABLE, delivery.DELIVERING)
+    rows = (
+        await session.execute(
+            select(SubSession)
+            .where(
+                SubSession.parent_public_id == parent_public_id,
+                SubSession.handback_status.in_(wanted),
+            )
+            .order_by(SubSession.finished_at, SubSession.id)
+        )
+    ).scalars()
+    if parent is None:
+        status = "skipped"
+    else:
+        status = delivery.DELIVERING if delivery.durable(parent) else "delivered"
+    lines = []
+    for row in list(rows):
+        line = await _line(session, row) if parent else ""
+        # Acknowledge the notice read, not a newer one a child wrote since
+        # (an approval notice turning into its result stays pending).
+        acked = await session.execute(
+            update(SubSession)
+            .where(SubSession.id == row.id, SubSession.handback_status == row.handback_status)
+            .values(handback_status=status)
+            .execution_options(synchronize_session=False)
+        )
+        if rowcount(acked) == 1 and line:
+            lines.append(line)
+    return lines
 
 
 async def _restart_parent_link(session: AsyncSession, parent_public_id: str) -> None:

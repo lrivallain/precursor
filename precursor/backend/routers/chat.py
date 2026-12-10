@@ -11,7 +11,7 @@ from sse_starlette.sse import EventSourceResponse
 from precursor.backend.db import get_session
 from precursor.backend.lookups import get_or_404
 from precursor.backend.models import Message, Topic
-from precursor.backend.routers.deps import get_topic_or_404
+from precursor.backend.routers.deps import get_topic_or_404, turn_slot
 from precursor.backend.schemas import (
     ChatRequest,
     CompactRequest,
@@ -204,22 +204,27 @@ async def stream_chat(
 ) -> EventSourceResponse:
     topic = await get_or_404(session, Topic, topic_id, "Topic not found")
 
-    user_msg, attachments = await persist_user_turn(session, "topic", topic_id, payload)
-    # Snapshot history + system context now, before the session closes.
-    system_prompt = await build_system_context(session, topic)
-    if payload.workspace_context is not None:
-        system_prompt += "\n\n" + await workspace_turn_context(session, payload.workspace_context)
-    history = await snapshot_history(
-        session, "topic", topic_id, prompt_override=payload.prompt_override
-    )
-    settings = await resolve_turn_settings(session, topic_id=topic_id, model_override=payload.model)
-    return EventSourceResponse(
-        stream_turn(
-            "topic",
-            topic_id,
-            system_prompt=system_prompt,
-            history=history,
-            echo=user_echo("topic", user_msg, attachments),
-            settings=settings,
+    with turn_slot("topic", topic_id):
+        user_msg, attachments = await persist_user_turn(session, "topic", topic_id, payload)
+        # Snapshot history + system context now, before the session closes.
+        system_prompt = await build_system_context(session, topic)
+        if payload.workspace_context is not None:
+            system_prompt += "\n\n" + await workspace_turn_context(
+                session, payload.workspace_context
+            )
+        history = await snapshot_history(
+            session, "topic", topic_id, prompt_override=payload.prompt_override
         )
-    )
+        settings = await resolve_turn_settings(
+            session, topic_id=topic_id, model_override=payload.model
+        )
+        return EventSourceResponse(
+            stream_turn(
+                "topic",
+                topic_id,
+                system_prompt=system_prompt,
+                history=history,
+                echo=user_echo("topic", user_msg, attachments),
+                settings=settings,
+            )
+        )

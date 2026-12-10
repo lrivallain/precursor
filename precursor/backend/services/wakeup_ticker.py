@@ -10,6 +10,7 @@ running turn.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +22,6 @@ from precursor.backend.services import turn_lifecycle, wakeups
 from precursor.backend.services.background_poll import BackgroundPoll
 from precursor.backend.services.events import (
     broadcast_events,
-    is_streaming,
     publish_wakeup_changed,
 )
 
@@ -48,15 +48,17 @@ class WakeupTicker(BackgroundPoll):
         return self._settings.wakeup_poll_seconds
 
     async def run_once(self) -> None:
+        # Each conversation woken is held from its check to its turn's start.
         async with self._scan:
-            await self._scan_due()
+            with contextlib.ExitStack() as held:
+                await self._scan_due(held)
 
-    async def _scan_due(self) -> None:
+    async def _scan_due(self, held: contextlib.ExitStack) -> None:
         async with SessionLocal() as session:
             due = await wakeups.due(session)
             woken, consumed = [], False
             for wakeup in due:
-                verdict = await _verdict(session, wakeup)
+                verdict = await _verdict(session, wakeup, held)
                 if verdict == "wait":
                     continue
                 if verdict == "wake":
@@ -108,11 +110,17 @@ class WakeupTicker(BackgroundPoll):
             await asyncio.wait(turns, timeout=10)
 
 
-async def _verdict(session: AsyncSession, wakeup: Wakeup) -> Literal["wake", "wait", "drop"]:
+async def _verdict(
+    session: AsyncSession, wakeup: Wakeup, held: contextlib.ExitStack
+) -> Literal["wake", "wait", "drop"]:
     """Wake the conversation now, wait for it to be free, or drop a stale wakeup."""
     kind, target_id = wakeups.target_of(wakeup)
     if kind != "agent":
-        return "wait" if is_streaming(kind, target_id) else "wake"
+        try:
+            held.enter_context(turn_lifecycle.reserved(kind, target_id))
+        except turn_lifecycle.TurnBusy:
+            return "wait"
+        return "wake"
     from precursor.backend.services.agents.manager import get_agent_manager
 
     if not get_agent_manager().ready:

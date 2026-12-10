@@ -126,9 +126,11 @@ async def run_container_turn(
     llm_prompt: str | None = None,
     message_kind: str | None = None,
     sub_session: bool = False,
+    user_message_id: int | None = None,
 ) -> TurnResult:
     """One headless turn. ``sub_session`` marks a turn the sub-session runner
-    started (a child's, or a parent's hand-back): only those may delegate."""
+    started (a child's, or a parent's hand-back): only those may delegate.
+    ``user_message_id`` runs it from that stored user message (``prompt`` unused)."""
     if kind == "topic":
         await publish_stream_started(container_id)
     else:
@@ -142,6 +144,7 @@ async def run_container_turn(
             llm_prompt=llm_prompt,
             message_kind=message_kind,
             sub_session=sub_session,
+            user_message_id=user_message_id,
         )
     finally:
         if kind == "topic":
@@ -172,6 +175,44 @@ async def _headless_precursor_tools(
     return allowed
 
 
+async def _user_turn(
+    session: AsyncSession,
+    kind: ContainerKind,
+    container_id: int,
+    prompt: str,
+    message_kind: str | None,
+    user_message_id: int | None,
+) -> Message | None:
+    """The user message this turn answers: the stored one, or ``prompt`` saved now."""
+    if user_message_id is not None:
+        stored = await session.get(Message, user_message_id)
+        column = "topic_id" if kind == "topic" else "chat_id"
+        if (
+            stored is None
+            or stored.role != MessageRole.USER
+            or getattr(stored, column) != container_id
+        ):
+            logger.warning(
+                "Headless run: message %s is not a user turn of %s %s",
+                user_message_id,
+                kind,
+                container_id,
+            )
+            return None
+        return stored
+
+    # A chat left parked on an approval is moved on from: settle its open
+    # approvals so their "not run" rows land before the new prompt.
+    if kind == "chat" and await approval_service.abandon_open(session, kind, container_id):
+        await publish_approval_changed(chat_id=container_id)
+
+    # Persist the prompt as the user turn so the transcript and the unread
+    # badge behave like a normal conversation.
+    return await persist_user_message(
+        session, kind, container_id, prompt, message_kind=message_kind
+    )
+
+
 async def _run(
     kind: ContainerKind,
     container_id: int,
@@ -181,6 +222,7 @@ async def _run(
     llm_prompt: str | None = None,
     message_kind: str | None = None,
     sub_session: bool = False,
+    user_message_id: int | None = None,
 ) -> TurnResult:
     manager = get_mcp_client_manager()
     result = TurnResult()
@@ -200,16 +242,11 @@ async def _run(
         if clear_context:
             await clear_container_messages(session, kind, container_id)
 
-        # A chat left parked on an approval is moved on from: settle its open
-        # approvals so their "not run" rows land before the new prompt.
-        if kind == "chat" and await approval_service.abandon_open(session, kind, container_id):
-            await publish_approval_changed(chat_id=container_id)
-
-        # Persist the prompt as the user turn so the transcript and the unread
-        # badge behave like a normal conversation.
-        user_msg = await persist_user_message(
-            session, kind, container_id, prompt, message_kind=message_kind
+        user_msg = await _user_turn(
+            session, kind, container_id, prompt, message_kind, user_message_id
         )
+        if user_msg is None:
+            return result
         result.user_message_id = user_msg.id
 
         if isinstance(container, Chat):
