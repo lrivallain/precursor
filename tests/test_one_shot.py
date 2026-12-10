@@ -23,6 +23,7 @@ from precursor.backend.main import create_app
 from precursor.backend.models import Chat, Topic, UsageRecord
 from precursor.backend.services.llm import one_shot
 from precursor.backend.services.llm.base import (
+    LLMError,
     TextDeltaEvent,
     ToolCallRequest,
     ToolCallsEvent,
@@ -233,6 +234,23 @@ async def test_an_unhandled_failure_is_a_502_from_the_api(
         )
     assert resp.status_code == 502
     assert resp.json() == {"detail": "LLM call failed: upstream is down"}
+
+
+async def test_a_provider_rejection_is_a_502_with_its_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rate limit from the chat engine (e.g. a plan assessment) is no bare 500."""
+    from precursor.backend.services import step_plan_llm
+
+    async def rejected(*_args: Any) -> None:
+        raise LLMError("The model provider rejected the request: 429 rate limit")
+
+    monkeypatch.setattr(step_plan_llm, "assess_plan", rejected)
+    transport = httpx.ASGITransport(app=create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post("/api/step-plans/1/assess")
+    assert resp.status_code == 502
+    assert resp.json() == {"detail": "The model provider rejected the request: 429 rate limit"}
 
 
 class _Scripted:

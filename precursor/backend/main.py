@@ -91,6 +91,7 @@ from precursor.backend.services.definitions.migration import (
     backfill_role_files,
 )
 from precursor.backend.services.llm import ProviderConfigurationError
+from precursor.backend.services.llm.base import LLMError
 from precursor.backend.services.llm.one_shot import LLMCallFailed
 from precursor.backend.services.remote_access import is_remote
 from precursor.backend.services.remote_access.gate import RemoteAccessGate
@@ -433,6 +434,17 @@ def create_app() -> FastAPI:
         return JSONResponse(
             status_code=status.HTTP_502_BAD_GATEWAY,
             content={"detail": exc.detail},
+        )
+
+    @app.exception_handler(LLMError)
+    async def _llm_error(_request: Request, exc: LLMError) -> JSONResponse:
+        # A provider rejection (rate limit, bad request) reaching a route that
+        # runs the chat engine (step and plan assessments...): show its message
+        # as an upstream error instead of a bare 500.
+        logger.warning("LLM provider error: %s", exc)
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content={"detail": str(exc) or "The model provider rejected the request."},
         )
 
     @app.exception_handler(ProviderConfigurationError)
