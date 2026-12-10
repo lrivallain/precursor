@@ -14,7 +14,7 @@ from sqlalchemy import select
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import SubSession
 from precursor.backend.services.background_poll import BackgroundPoll
-from precursor.backend.services.sub_sessions import handback, queue, runner
+from precursor.backend.services.sub_sessions import delivery, handback, queue, runner
 
 
 class SubSessionTicker(BackgroundPoll):
@@ -33,7 +33,8 @@ class SubSessionTicker(BackgroundPoll):
             parents = await handback.flag_approvals(session)
             pending = await session.execute(
                 select(SubSession.parent_public_id)
-                .where(SubSession.handback_status.in_(handback.DELIVERABLE))
+                # A delivery the app stopped in is recovered (``delivery.recover``).
+                .where(SubSession.handback_status.in_((*handback.DELIVERABLE, delivery.DELIVERING)))
                 .distinct()
             )
             parents.update(p for p in pending.scalars() if p)

@@ -81,7 +81,6 @@
     "precursor/backend/services/step_plans.py::PLR0912": 2,
     "precursor/backend/services/turn.py::C901": 1,
     "precursor/backend/services/turn.py::PLR0912": 1,
-    "precursor/backend/services/turn.py::PLR0915": 1,
     "scripts/seed_demo.py::PLR0915": 1,
     "tests/test_step_plans.py::C901": 1,
     "tests/test_step_plans.py::PLR0915": 2

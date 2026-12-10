@@ -15,7 +15,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from precursor.backend.db import get_session
 from precursor.backend.models import Chat, Topic
-from precursor.backend.routers.deps import get_chat_or_404, get_topic_or_404
+from precursor.backend.routers.deps import get_chat_or_404, get_topic_or_404, turn_slot
 from precursor.backend.schemas import (
     ApprovalDecisionResult,
     ToolApprovalDecision,
@@ -82,25 +82,26 @@ async def _resume(
     system_prompt: str,
     finish_history: Callable[[list[ChatMessage]], list[ChatMessage]] | None = None,
 ) -> EventSourceResponse:
-    try:
-        decided = await check_resumable(session, kind, container_id)
-    except ResumeConflict as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-    settings = await resolve_turn_settings(
-        session,
-        topic_id=container_id if kind == "topic" else None,
-        chat_id=container_id if kind == "chat" else None,
-    )
-    return EventSourceResponse(
-        resume_turn(
-            kind,
-            container_id,
-            system_prompt=system_prompt,
-            decided=decided,
-            settings=settings,
-            finish_history=finish_history,
+    with turn_slot(kind, container_id):
+        try:
+            decided = await check_resumable(session, kind, container_id)
+        except ResumeConflict as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        settings = await resolve_turn_settings(
+            session,
+            topic_id=container_id if kind == "topic" else None,
+            chat_id=container_id if kind == "chat" else None,
         )
-    )
+        return EventSourceResponse(
+            resume_turn(
+                kind,
+                container_id,
+                system_prompt=system_prompt,
+                decided=decided,
+                settings=settings,
+                finish_history=finish_history,
+            )
+        )
 
 
 @topic_router.get("", response_model=list[ToolApprovalRead])

@@ -8,12 +8,16 @@ request-body ``422`` ahead of the ``404`` the inline guard used to raise.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.db import get_session
 from precursor.backend.lookups import get_or_404
 from precursor.backend.models import Chat, Topic
+from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.remote_access.classify import is_local_caller
 
 
@@ -43,3 +47,19 @@ async def require_local(request: Request) -> None:
     """
     if not is_local_caller(request.scope):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+
+
+@contextmanager
+def turn_slot(kind: turn_lifecycle.ContainerKind, container_id: int) -> Iterator[None]:
+    """Reserve the conversation for the turn this route starts, or answer 409.
+
+    Entered before anything is persisted, so a refused send leaves nothing behind.
+    """
+    try:
+        with turn_lifecycle.reserved(kind, container_id):
+            yield
+    except turn_lifecycle.TurnBusy as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "A turn is already running in this conversation; wait for it to finish.",
+        ) from exc

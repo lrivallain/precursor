@@ -20,7 +20,7 @@ from precursor.backend.models import (
     Message,
     NoteDraftAttachment,
 )
-from precursor.backend.routers.deps import get_chat_or_404
+from precursor.backend.routers.deps import get_chat_or_404, turn_slot
 from precursor.backend.schemas import (
     ChatRequest,
     CompactRequest,
@@ -221,46 +221,51 @@ async def stream_chat(
 ) -> EventSourceResponse:
     chat = await get_or_404(session, Chat, chat_id, "Chat not found")
 
-    user_msg, attachments = await persist_user_turn(session, "chat", chat_id, payload)
+    with turn_slot("chat", chat_id):
+        user_msg, attachments = await persist_user_turn(session, "chat", chat_id, payload)
 
-    # A chat created with a placeholder title gets a real one derived from this
-    # prompt. Fired as a detached task rather than awaited: naming is a side
-    # errand, and the answer must not wait on it. It typically lands while the
-    # reply is still streaming. Retries are included — the flag stays set until a
-    # name actually sticks, and a retried turn is often the one that succeeds.
-    # `prompt_override` is preferred so a skill invocation names the chat after
-    # what it actually asked rather than after `/to-en …`.
-    if chat.autoname_pending:
-        schedule_autoname(chat_id, prompt=payload.prompt_override or user_msg.content)
+        # A chat created with a placeholder title gets a real one derived from this
+        # prompt. Fired as a detached task rather than awaited: naming is a side
+        # errand, and the answer must not wait on it. It typically lands while the
+        # reply is still streaming. Retries are included — the flag stays set until a
+        # name actually sticks, and a retried turn is often the one that succeeds.
+        # `prompt_override` is preferred so a skill invocation names the chat after
+        # what it actually asked rather than after `/to-en …`.
+        if chat.autoname_pending:
+            schedule_autoname(chat_id, prompt=payload.prompt_override or user_msg.content)
 
-    # Snapshot history + system context now, before the session closes.
-    system_prompt = await build_chat_system_context(session, chat)
-    if payload.workspace_context is not None:
-        system_prompt += "\n\n" + await workspace_turn_context(session, payload.workspace_context)
-    history = await snapshot_history(
-        session, "chat", chat_id, prompt_override=payload.prompt_override
-    )
-
-    # When the chat opts into system-prompt mode, reassert the description as a
-    # mandatory instruction on every user turn (no-op otherwise). The description
-    # may reference skills (``/rewrite``), expanded here while the session is open.
-    history = apply_chat_system_prompt(
-        chat,
-        history,
-        description=await skills_service.expand_references(session, chat.description or ""),
-    )
-
-    settings = await resolve_turn_settings(session, chat_id=chat_id, model_override=payload.model)
-    return EventSourceResponse(
-        stream_turn(
-            "chat",
-            chat_id,
-            system_prompt=system_prompt,
-            history=history,
-            echo=user_echo("chat", user_msg, attachments),
-            settings=settings,
+        # Snapshot history + system context now, before the session closes.
+        system_prompt = await build_chat_system_context(session, chat)
+        if payload.workspace_context is not None:
+            system_prompt += "\n\n" + await workspace_turn_context(
+                session, payload.workspace_context
+            )
+        history = await snapshot_history(
+            session, "chat", chat_id, prompt_override=payload.prompt_override
         )
-    )
+
+        # When the chat opts into system-prompt mode, reassert the description as a
+        # mandatory instruction on every user turn (no-op otherwise). The description
+        # may reference skills (``/rewrite``), expanded here while the session is open.
+        history = apply_chat_system_prompt(
+            chat,
+            history,
+            description=await skills_service.expand_references(session, chat.description or ""),
+        )
+
+        settings = await resolve_turn_settings(
+            session, chat_id=chat_id, model_override=payload.model
+        )
+        return EventSourceResponse(
+            stream_turn(
+                "chat",
+                chat_id,
+                system_prompt=system_prompt,
+                history=history,
+                echo=user_echo("chat", user_msg, attachments),
+                settings=settings,
+            )
+        )
 
 
 @router.post("/suggest-name", response_model=SuggestNameResponse)
