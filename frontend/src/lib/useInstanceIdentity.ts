@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { api } from "./api";
 import { VersionedStore, useStoreVersion } from "./externalStore";
-import { instanceIdentity, logoTint, markedLogo, type InstanceIdentity } from "./instanceIdentity";
+import { instanceIdentity, logoTint, type InstanceIdentity } from "./instanceIdentity";
+import { LOGO, useTintedLogo } from "./instanceLogoStore";
 import { setInstanceTint } from "./theme";
 
 const RETRY_MS = 5_000;
@@ -55,50 +56,9 @@ export function useInstanceIdentity(): InstanceIdentity | null {
   return instanceIdentityStore.get();
 }
 
-// The logo in the instance's colour, as a data URL: fetched once, shared by
-// the favicon and every in-app logo.
-class InstanceLogoStore extends VersionedStore {
-  private href: string | null = null;
-  private color: string | null = null;
-
-  get(color: string): string | null {
-    return color === this.color ? this.href : null;
-  }
-
-  /** Start loading the logo in `color`, unless it is already there or on its way. */
-  ensure(color: string): void {
-    if (color !== this.color) this.load(color);
-  }
-
-  private load(color: string): void {
-    this.color = color;
-    this.href = null;
-    fetch(LOGO)
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((svg) => {
-        if (this.color !== color) return;
-        this.href = `data:image/svg+xml,${encodeURIComponent(markedLogo(svg, color))}`;
-        this.notify();
-      })
-      .catch(() => {
-        // Keep the plain logo (the title still names the instance); the next
-        // view asking for it tries again.
-        if (this.color === color) this.color = null;
-      });
-  }
-}
-
-const LOGO = "/logo.svg";
-export const instanceLogoStore = new InstanceLogoStore();
-
 /** The marked logo's data URL, or null with one instance (or until it is ready). */
 function useMarkedLogo(): string | null {
-  const color = logoTint(useInstanceIdentity());
-  useStoreVersion(instanceLogoStore);
-  useEffect(() => {
-    if (color) instanceLogoStore.ensure(color);
-  }, [color]);
-  return color ? instanceLogoStore.get(color) : null;
+  return useTintedLogo(logoTint(useInstanceIdentity()));
 }
 
 /** The logo to show in the app: in the instance's colour when there are several. */

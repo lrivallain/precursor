@@ -113,3 +113,15 @@ def runtime_state(port: int, *, pid: int = 1, log_file: str = "") -> Any:
         started_at="2026-01-01T00:00:00+00:00",
         log_file=log_file,
     )
+
+
+def fake_running(monkeypatch: Any, *names: str) -> None:
+    """The named instances read as running (on their own port), the rest stopped."""
+    from precursor.backend import instances, supervisor, supervisor_fleet
+
+    def status_of(instance: instances.Instance) -> supervisor.Status:
+        if instance.name in names:
+            return supervisor.Status(True, runtime_state(instances.port_of(instance)))
+        return supervisor.Status(False, None)
+
+    monkeypatch.setattr(supervisor_fleet, "status_of", status_of)

@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from precursor.backend import desktop, instances, supervisor, supervisor_fleet
+from precursor.backend import autostart, desktop, instances, supervisor, supervisor_fleet
 from precursor.backend.instances import Instance
 from precursor.backend.logging_config import log_path
 
@@ -50,17 +50,16 @@ class Row:
 
 
 def poll() -> list[Row]:
-    rows: list[Row] = []
-    for instance in instances.all_instances():
-        try:
-            rows.append(Row(instance, supervisor_fleet.status_of(instance)))
-        except Exception as exc:
-            # Whatever one instance's files hold (a `.env` that isn't UTF-8, say),
-            # it fails alone: the icon goes on showing the others.
-            rows.append(
-                Row(instance, supervisor.Status(False, None), str(exc) or type(exc).__name__)
-            )
-    return rows
+    return [row_of(instance) for instance in instances.all_instances()]
+
+
+def row_of(instance: Instance) -> Row:
+    try:
+        return Row(instance, supervisor_fleet.status_of(instance))
+    except Exception as exc:
+        # Whatever one instance's files hold (a `.env` that isn't UTF-8, say),
+        # it fails alone: the icon goes on showing the others.
+        return Row(instance, supervisor.Status(False, None), str(exc) or type(exc).__name__)
 
 
 def first_running(rows: list[Row]) -> Row | None:
@@ -122,30 +121,64 @@ class Actions:
         self._background("stopping all", lambda: _raise_failures(supervisor_fleet.stop()))
 
     def open(self, row: Row) -> None:
-        if row.status.state is not None:
-            webbrowser.open(row.status.state.url)
+        open_in_browser(row)
 
     def reveal(self, instance: Instance) -> None:
         try:
-            desktop.reveal(Path(instance.data_dir).resolve())
+            reveal_data_dir(instance)
         except desktop.RevealError as exc:
             logger.error("Could not open %s's data folder: %s", instance.name, exc)
             self._notify("Could not open the data folder", str(exc))
 
     def open_log(self, row: Row) -> None:
-        log_file = _log_file(row)
         try:
-            desktop.open_file(log_file)
-        except desktop.RevealError:
-            # No log yet: its folder still says where to look.
-            try:
-                desktop.reveal(log_file.parent)
-            except desktop.RevealError as exc:
-                logger.error("Could not open %s's log: %s", row.instance.name, exc)
-                self._notify("Could not open the log", str(exc))
+            open_log_file(row)
+        except desktop.RevealError as exc:
+            logger.error("Could not open %s's log: %s", row.instance.name, exc)
+            self._notify("Could not open the log", str(exc))
+
+    def open_manager(self) -> None:
+        """Open Precursor Manager: its own process, as pywebview and pystray
+        both want the main thread on macOS."""
+        from precursor.backend.manager import window
+
+        if not window.available():
+            self._notify("Precursor Manager is not installed", window.missing_deps_message())
+            return
+        try:
+            autostart.launch(_MANAGER)
+        except (OSError, autostart.AutostartError) as exc:
+            logger.error("Could not open Precursor Manager: %s", exc)
+            self._notify("Could not open Precursor Manager", str(exc))
 
 
-def _log_file(row: Row) -> Path:
+# Never registered as a login item: only `autostart.launch`'s detached spawn
+# (the console script, or `pythonw` on Windows) is reused.
+_MANAGER = autostart.Unit(key="manager", title="Precursor Manager", args=("manager",))
+
+
+def open_in_browser(row: Row) -> bool:
+    """Open the running instance; ``False`` when it isn't running."""
+    if row.status.state is None:
+        return False
+    webbrowser.open(row.status.state.url)
+    return True
+
+
+def reveal_data_dir(instance: Instance) -> None:
+    desktop.reveal(Path(instance.data_dir).resolve())
+
+
+def open_log_file(row: Row) -> None:
+    """Open its log; with no log yet, its folder still says where to look."""
+    path = log_file(row)
+    try:
+        desktop.open_file(path)
+    except desktop.RevealError:
+        desktop.reveal(path.parent)
+
+
+def log_file(row: Row) -> Path:
     state = row.status.state
     if state is not None and state.log_file:
         return Path(state.log_file)

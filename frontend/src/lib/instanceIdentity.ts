@@ -23,11 +23,20 @@ function paletteColor(name: string): string {
   return PALETTE[hash % PALETTE.length];
 }
 
+/** Whether `color` is a `#rgb` / `#rrggbb` hex colour (instances.valid_color). */
+export function isHexColor(color: string): boolean {
+  return HEX.test(color);
+}
+
+/** The colour the app shows for an instance: its registry colour, else one derived from its name. */
+export function instanceColor(name: string, color: string | null | undefined): string {
+  return color && HEX.test(color) ? color : paletteColor(name);
+}
+
 export function instanceIdentity(info: Partial<IdentityFields> | null): InstanceIdentity | null {
   const name = info?.instance_name ?? "";
   if (!name || (info?.instance_count ?? 1) <= 1) return null;
-  const color = info?.instance_color ?? "";
-  return { name, color: HEX.test(color) ? color : paletteColor(name) };
+  return { name, color: instanceColor(name, info?.instance_color) };
 }
 
 /**

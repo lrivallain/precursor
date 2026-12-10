@@ -6,7 +6,7 @@
     "frontend/src/components/LiveView.tsx": 1626,
     "frontend/src/components/PluginsSettings.tsx": 1083,
     "frontend/src/components/TopicSettingsPanel.tsx": 870,
-    "frontend/src/components/WorkflowStepEditor.tsx": 817,
+    "frontend/src/components/WorkflowStepEditor.tsx": 812,
     "frontend/src/components/WorkflowView.tsx": 1658,
     "frontend/src/components/WorkspaceView.tsx": 1600,
     "frontend/src/lib/api.ts": 1706,

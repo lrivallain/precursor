@@ -10,7 +10,7 @@ import pytest
 
 from precursor.backend import config, instances, supervisor, supervisor_fleet, tray
 from precursor.backend import tray_instances as ti
-from tests.support import isolate_instances, runtime_state
+from tests.support import fake_running, isolate_instances, runtime_state
 
 requires_gui = pytest.mark.skipif(
     not tray.gui_available(), reason="needs the `tray` extra (pystray + Pillow)"
@@ -24,15 +24,6 @@ def _registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     isolate_instances(monkeypatch, tmp_path)
     yield
     config.get_settings.cache_clear()
-
-
-def _running(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
-    def status_of(instance: instances.Instance) -> supervisor.Status:
-        if instance.name in names:
-            return supervisor.Status(True, runtime_state(instances.port_of(instance)))
-        return supervisor.Status(False, None)
-
-    monkeypatch.setattr(supervisor_fleet, "status_of", status_of)
 
 
 def _inline() -> tuple[ti.Actions, list[str]]:
@@ -49,7 +40,7 @@ def _inline() -> tuple[ti.Actions, list[str]]:
 
 
 def test_rows_follow_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    _running(monkeypatch, "work")
+    fake_running(monkeypatch, "work")
     assert [r.instance.name for r in ti.poll()] == ["default"]
 
     instances.add("work", port=9100)
@@ -131,7 +122,7 @@ def test_the_log_of_a_stopped_instance_is_its_own(monkeypatch: pytest.MonkeyPatc
 
 def test_the_icon_runs_when_any_instance_does(monkeypatch: pytest.MonkeyPatch) -> None:
     instances.add("work")
-    _running(monkeypatch, "work")
+    fake_running(monkeypatch, "work")
     monkeypatch.setattr(tray.supervisor, "status", lambda: supervisor.Status(False, None))
     app = tray.TrayApp(check_updates=False)
     assert app._icon_state() == "running"
@@ -151,7 +142,7 @@ def test_one_instance_keeps_the_flat_menu() -> None:
 
 @requires_gui
 def test_several_instances_get_a_submenu_each(monkeypatch: pytest.MonkeyPatch) -> None:
-    _running(monkeypatch, "work")
+    fake_running(monkeypatch, "work")
     app = tray.TrayApp(check_updates=False)
     menu = app._build_menu()
     assert "Start all" not in _labels(menu)
@@ -195,7 +186,7 @@ def test_a_named_instance_on_a_newer_build_marks_the_icon_stale(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     instances.add("work")
-    _running(monkeypatch, "work")
+    fake_running(monkeypatch, "work")
     monkeypatch.setattr(tray.supervisor, "status", lambda: supervisor.Status(False, None))
     monkeypatch.setattr(tray, "_OWN_VERSION", "2025.1.0")
     assert tray.TrayApp(check_updates=False)._stale_build() == "2026.1.0"

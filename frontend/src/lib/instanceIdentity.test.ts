@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import logo from "../../public/logo.svg?raw";
-import { instanceIdentity, logoTint, markedLogo, shade, withInstance } from "./instanceIdentity";
+import {
+  instanceColor,
+  instanceIdentity,
+  isHexColor,
+  logoTint,
+  markedLogo,
+  shade,
+  withInstance,
+} from "./instanceIdentity";
 
 describe("instanceIdentity", () => {
   it("stays hidden with a single instance", () => {
@@ -21,6 +29,24 @@ describe("instanceIdentity", () => {
     const b = instanceIdentity({ instance_name: "work", instance_color: "red;}", instance_count: 3 });
     expect(a?.color).toMatch(/^#[0-9a-f]{6}$/);
     expect(b?.color).toBe(a?.color);
+  });
+});
+
+describe("instanceColor", () => {
+  it("keeps a valid registry colour, else derives a stable one from the name", () => {
+    expect(instanceColor("work", "#2f81f7")).toBe("#2f81f7");
+    expect(instanceColor("work", "")).toMatch(/^#[0-9a-f]{6}$/);
+    expect(instanceColor("work", "red;}")).toBe(instanceColor("work", null));
+    expect(instanceIdentity({ instance_name: "work", instance_color: "", instance_count: 2 })?.color).toBe(
+      instanceColor("work", ""),
+    );
+  });
+
+  it("recognises hex colours only", () => {
+    expect(isHexColor("#abc")).toBe(true);
+    expect(isHexColor("#AABBCC")).toBe(true);
+    expect(isHexColor("abc")).toBe(false);
+    expect(isHexColor("#abcd")).toBe(false);
   });
 });
 

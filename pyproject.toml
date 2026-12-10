@@ -110,8 +110,9 @@ kanban = ["precursor-kanban>=2026.9.1"]
 # Menu-bar / system-tray control for a background instance (`precursor tray`).
 # An extra because pystray + Pillow pull GUI bindings that a headless or
 # server-side install has no use for; the `precursor service …` commands cover
-# the same ground without them.
-tray = ["pystray>=0.19", "pillow>=11.0"]
+# the same ground without them. pywebview opens Precursor Manager
+# (`precursor manager`, "Manage instances…" in the tray) in the OS web view.
+tray = ["pystray>=0.19", "pillow>=11.0", "pywebview>=5.0"]
 
 # Dev tooling lives in a PEP 735 dependency group rather than an extra, so uv
 # includes it by DEFAULT on every `uv run` / `uv sync` (no `--extra dev` to

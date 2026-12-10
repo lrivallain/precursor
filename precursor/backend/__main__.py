@@ -18,8 +18,7 @@ Two sub-commands sit alongside them, for running Precursor as a managed
 background app rather than in a terminal:
 
 * ``precursor service …`` — start/stop/restart a detached instance, register it
-  as a login item, and update it in place (see
-  :mod:`precursor.backend.service_cli`).
+  as a login item, and update it in place (:mod:`precursor.backend.service_cli`).
 * ``precursor tray`` — a menu-bar/tray icon driving that instance (see
   :mod:`precursor.backend.tray`).
 """
@@ -727,7 +726,7 @@ def _ensure_stdio() -> None:
     """
     if sys.stdout is not None and sys.stderr is not None:
         return
-    kind = "tray" if sys.argv[1:2] == ["tray"] else "app"
+    kind = sys.argv[1] if sys.argv[1:2] in (["tray"], ["manager"]) else "app"
     try:
         logs = Path(get_settings().logs_dir)
         logs.mkdir(parents=True, exist_ok=True)
@@ -750,6 +749,7 @@ _SUBCOMMANDS = {
     "tray": "precursor.backend.tray",
     "validate": "precursor.backend.services.definitions.cli",
     "instance": "precursor.backend.instance_cli",
+    "manager": "precursor.backend.manager.window",
 }
 
 

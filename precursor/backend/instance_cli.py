@@ -1,4 +1,4 @@
-"""``precursor instance …``: add, list, set and remove named instances."""
+"""``precursor instance …``: add, list, set, rename and remove named instances."""
 
 from __future__ import annotations
 
@@ -25,6 +25,13 @@ def _cmd_set(args: argparse.Namespace) -> int:
     shown = instance.color or "one derived from its name"
     print(f"Instance {instance.name!r} now uses the colour {shown}.")
     print("  open windows show it on their next reload.")
+    return 0
+
+
+def _cmd_rename(args: argparse.Namespace) -> int:
+    instance = instances.rename(args.old, args.new)
+    print(f"Instance {args.old!r} is now {instance.name!r}.")
+    print(f"  data directory: {instance.data_dir}")
     return 0
 
 
@@ -98,6 +105,13 @@ def build_parser() -> argparse.ArgumentParser:
     ls = sub.add_parser("list", help="List the instances and whether they run.")
     ls.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
     ls.set_defaults(func=_cmd_list)
+
+    mv = sub.add_parser(
+        "rename", help="Rename a stopped instance (its data directory moves with it)."
+    )
+    mv.add_argument("old")
+    mv.add_argument("new", help="Lowercase letters, digits and dashes.")
+    mv.set_defaults(func=_cmd_rename)
 
     rm = sub.add_parser("remove", help="Remove an instance from the registry.")
     rm.add_argument("name")

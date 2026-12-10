@@ -61,8 +61,28 @@ def open_file(path: Path) -> None:
     _launch(path)
 
 
-def _launch(path: Path) -> None:
-    opener = _opener()
+def edit_text(path: Path) -> None:
+    """Open the text file ``path`` in a text editor.
+
+    Not :func:`open_file`: a ``.env`` has no registered application on macOS
+    or Windows, so "open with the default app" fails or asks.
+    """
+    if not path.is_file():
+        raise RevealError(f"There is no file at {path} yet.")
+    if sys.platform == "darwin":
+        _launch(path, ["open", "-t"])
+    elif os.name == "nt":  # pragma: no cover - Windows-only path
+        # Not waited on: Notepad, unlike `open` and `xdg-open`, runs until closed.
+        try:
+            subprocess.Popen(["notepad.exe", str(path)])
+        except OSError as exc:
+            raise RevealError(f"Could not open {path}: {exc}") from exc
+    else:
+        _launch(path)
+
+
+def _launch(path: Path, opener: list[str] | None = None) -> None:
+    opener = opener or _opener()
     if opener is None:
         raise RevealError(
             f"No file manager integration is available on {sys.platform}. The path is: {path}"
