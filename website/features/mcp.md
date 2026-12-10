@@ -284,9 +284,11 @@ the way sub-agents work in Claude Code or the Copilot app.
 | `cancel_session` | Stop a conversation's turn or agent run and, with `cascade` (default), its sub-sessions. Queued children are dropped. |
 
 The child sees nothing of its parent's conversation, so the prompt must be a
-complete brief. A turn is told its own `conversation_id` to pass as
-`parent_conversation_id`; an agent may omit it, and always spawns as itself.
-Only a conversation in the middle of a turn can be named as a parent. A topic
+complete brief. In a Precursor chat, topic or agent, a sub-session is always
+the child of the conversation that spawned it: the app sets
+`parent_conversation_id` itself, whatever the model wrote, so a child can't
+start a tree of its own or reset its depth. An external MCP host passes the
+parent (only a conversation in the middle of a turn) or spawns a root session. A topic
 spawned by a topic sits under it in the topic tree. A `wait` is capped by the
 scheduled run timeout; when it runs out, the parent is notified instead.
 

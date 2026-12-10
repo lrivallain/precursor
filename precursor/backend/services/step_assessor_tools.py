@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.config import get_settings
 from precursor.backend.services import approvals as approval_service
 from precursor.backend.services import step_evidence
+from precursor.backend.services.approvals import ContainerKind
 from precursor.backend.services.context_budget import estimate_total_tokens, trim_messages
 from precursor.backend.services.conversation_turn import resolve_turn_settings, snapshot_history
 from precursor.backend.services.llm.base import ChatMessage, ToolCallRequest, ToolDef
@@ -384,6 +385,13 @@ def _review_history(history: list[ChatMessage]) -> list[ChatMessage]:
     return background
 
 
+def _caller(chat_id: int | None, topic_id: int | None) -> tuple[ContainerKind, int] | None:
+    """The review's conversation: a sub-session it spawned would be that one's child."""
+    if chat_id is not None:
+        return ("chat", chat_id)
+    return ("topic", topic_id) if topic_id is not None else None
+
+
 async def review_with_chat_tools(
     session: AsyncSession,
     *,
@@ -443,6 +451,7 @@ async def review_with_chat_tools(
             max_input_tokens=settings.max_input_tokens,
             max_tool_result_tokens=settings.max_tool_result_tokens,
             auth_wait_timeout=0.0,
+            caller=_caller(chat_id, topic_id),
             gate=assessor_gate(settings.gate),
             extra_tools=inspector_tools,
             run_extra=inspector.run,

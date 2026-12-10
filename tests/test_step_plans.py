@@ -3167,7 +3167,7 @@ def test_model_plan_calls_are_pinned_to_the_running_conversation(
     kind: Literal["topic", "chat"],
 ) -> None:
     from precursor.backend.services.llm.base import ToolCallRequest
-    from precursor.backend.services.turn_engine import _ground_plan_calls
+    from precursor.backend.services.tool_grounding import ground_plan_calls
 
     scope = f"{kind}_id"
     other_scope = "chat_id" if kind == "topic" else "topic_id"
@@ -3187,7 +3187,7 @@ def test_model_plan_calls_are_pinned_to_the_running_conversation(
         "precursor__pause_step_plan": ("precursor", "pause_step_plan"),
         "other__create_step_plan": ("other", "create_step_plan"),
     }
-    _ground_plan_calls(calls, tools, (kind, 7, 42))
+    ground_plan_calls(calls, tools, (kind, 7, 42))
     for call in calls[:2]:
         args = json.loads(call.arguments)
         assert args[scope] == 7 and other_scope not in args
