@@ -2286,6 +2286,7 @@ export interface SettingsPayload {
   sub_sessions_max_depth?: number | null;
   sub_sessions_max_children?: number | null;
   sub_sessions_max_running?: number | null;
+  sub_sessions_max_tree_turns?: number | null;
   notifications_enabled?: boolean | null;
   completion_sound_enabled?: boolean | null;
   max_tool_rounds?: number | null;
@@ -2375,6 +2376,7 @@ export interface SettingsRead {
   sub_sessions_max_depth: number;
   sub_sessions_max_children: number;
   sub_sessions_max_running: number;
+  sub_sessions_max_tree_turns: number;
   notifications_enabled: boolean;
   completion_sound_enabled: boolean;
   max_tool_rounds: number;
@@ -2804,6 +2806,7 @@ export interface SubSessionSent {
   parent: SubSessionRef | null;
   children: number;
   created_at: string | null;
+  tree_turns_left: number | null;
   cursor: number;
 }
 
@@ -2829,6 +2832,7 @@ export interface SubSessionStatus {
   parent: SubSessionRef | null;
   children: number;
   created_at: string | null;
+  tree_turns_left: number | null;
 }
 
 /**

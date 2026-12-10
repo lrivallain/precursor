@@ -14,6 +14,7 @@ function child(status: SubSession["status"], kind: SubSession["kind"] = "chat"):
     parent: null,
     children: 0,
     created_at: null,
+    tree_turns_left: null,
   };
 }
 

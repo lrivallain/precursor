@@ -21,7 +21,7 @@ from precursor.backend.services.sub_session_settings import (
     SubSessionLimits,
     resolve_sub_session_limits,
 )
-from precursor.backend.services.sub_sessions import runner
+from precursor.backend.services.sub_sessions import budget, runner
 from precursor.backend.services.sub_sessions.common import (
     BUSY,
     Conversation,
@@ -194,6 +194,8 @@ async def _spawn_locked(
     limits = await resolve_sub_session_limits(session)
     parent = await require(session, parent_public_id) if parent_public_id else None
     depth, root = await _check_parent(session, parent, limits) if parent else (1, "")
+    if root:
+        await budget.check(session, root, limits)
     slot = await running_count(session) < limits.max_running
     try:
         conv = await _create(
@@ -218,6 +220,7 @@ async def _spawn_locked(
         notify_parent=notify_parent and parent is not None,
         state="started" if slot else "queued",
         prompt=None if slot else prompt,
+        turns=1,
     )
     session.add(row)
     await session.commit()
@@ -295,6 +298,8 @@ async def _send_locked(
                 f"Its parent already has {limits.max_children} sub-sessions working "
                 "(setting sub_sessions_max_children). Wait for one to finish or cancel one."
             )
+    await budget.check(session, row.root_public_id, limits)
+    row.turns += 1
     _rearm(row, notify=notify)
     if full:
         row.state, row.prompt = "queued", content

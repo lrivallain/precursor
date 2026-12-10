@@ -263,7 +263,9 @@ live in the app process. Conversations are named by their public id
 (`conversation_id`), whatever their kind (`topic`, `chat`, `agent`). A status
 carries `conversation_id`, `kind`, `title`, `url`, `status` (`queued`,
 `running`, `needs_approval`, `blocked`, `failed`, `cancelled`, `idle`),
-`outcome`, `last_message_id`, `depth`, `parent` and `children` (a count).
+`outcome`, `last_message_id`, `depth`, `parent`, `children` (a count) and
+`tree_turns_left`: the turns its tree (or the tree it is the root of) may still
+start under `sub_sessions_max_tree_turns`, `null` outside a tree.
 
 | Route | Behaviour |
 | --- | --- |

@@ -46,4 +46,7 @@ class SubSession(Base, TimestampMixin):
     handback_status: Mapped[str | None] = mapped_column(String(10), nullable=True, index=True)
     # The parent was told once that the child waits for an approval.
     approval_notified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Turns the sub-session tools started in this child (its spawn, each send),
+    # summed over the tree against sub_sessions_max_tree_turns. Report turns aren't counted.
+    turns: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
