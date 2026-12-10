@@ -514,6 +514,7 @@ def test_set_changes_the_colour_the_app_shows(capsys: pytest.CaptureFixture) -> 
     assert version_info().instance_color == ""
 
     assert instance_cli.main(["set", "work", "--color", "nope"]) == 1
+    assert instance_cli.main(["set", "work", "--color", " "]) == 1
     assert instance_cli.main(["set", "default", "--color", "red"]) == 1
     assert instance_cli.main(["set", "ghost", "--color", "red"]) == 1
     assert "Unknown instance 'ghost'" in capsys.readouterr().err

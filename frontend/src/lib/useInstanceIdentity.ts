@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { api } from "./api";
 import { VersionedStore, useStoreVersion } from "./externalStore";
-import { instanceIdentity, markedLogo, type InstanceIdentity } from "./instanceIdentity";
+import { instanceIdentity, logoTint, markedLogo, type InstanceIdentity } from "./instanceIdentity";
+import { setInstanceTint } from "./theme";
 
 const RETRY_MS = 5_000;
 const MAX_RETRY_MS = 60_000;
@@ -61,8 +62,12 @@ class InstanceLogoStore extends VersionedStore {
   private color: string | null = null;
 
   get(color: string): string | null {
+    return color === this.color ? this.href : null;
+  }
+
+  /** Start loading the logo in `color`, unless it is already there or on its way. */
+  ensure(color: string): void {
     if (color !== this.color) this.load(color);
-    return this.href;
   }
 
   private load(color: string): void {
@@ -76,7 +81,9 @@ class InstanceLogoStore extends VersionedStore {
         this.notify();
       })
       .catch(() => {
-        // Keep the plain logo: the title still names the instance.
+        // Keep the plain logo (the title still names the instance); the next
+        // view asking for it tries again.
+        if (this.color === color) this.color = null;
       });
   }
 }
@@ -86,8 +93,11 @@ export const instanceLogoStore = new InstanceLogoStore();
 
 /** The marked logo's data URL, or null with one instance (or until it is ready). */
 function useMarkedLogo(): string | null {
-  const color = useInstanceIdentity()?.color;
+  const color = logoTint(useInstanceIdentity());
   useStoreVersion(instanceLogoStore);
+  useEffect(() => {
+    if (color) instanceLogoStore.ensure(color);
+  }, [color]);
   return color ? instanceLogoStore.get(color) : null;
 }
 
@@ -120,7 +130,7 @@ function pngOf(href: string, sizes: string): Promise<string> {
  */
 export function useInstanceFavicon(): void {
   const href = useMarkedLogo();
-  const color = useInstanceIdentity()?.color;
+  const color = logoTint(useInstanceIdentity());
   useEffect(() => {
     if (!href) return;
     let cancelled = false;
@@ -140,9 +150,8 @@ export function useInstanceFavicon(): void {
     };
   }, [href]);
   useEffect(() => {
-    if (!color) return;
-    for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
-      meta.content = color;
-    }
+    // Kept by theme.ts, so a theme change (Settings) keeps the tint.
+    setInstanceTint(color);
+    return () => setInstanceTint(null);
   }, [color]);
 }

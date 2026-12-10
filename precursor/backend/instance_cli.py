@@ -1,4 +1,4 @@
-"""``precursor instance …``: add, list and remove named instances."""
+"""``precursor instance …``: add, list, set and remove named instances."""
 
 from __future__ import annotations
 
@@ -19,7 +19,9 @@ def _cmd_add(args: argparse.Namespace) -> int:
 
 
 def _cmd_set(args: argparse.Namespace) -> int:
-    instance = instances.set_color(args.name, "" if args.clear_color else args.color or "")
+    if not args.clear_color and not (args.color or "").strip():
+        raise instances.InstanceError("--color needs a value; use --clear-color to drop it.")
+    instance = instances.set_color(args.name, "" if args.clear_color else args.color)
     shown = instance.color or "one derived from its name"
     print(f"Instance {instance.name!r} now uses the colour {shown}.")
     print("  open windows show it on their next reload.")

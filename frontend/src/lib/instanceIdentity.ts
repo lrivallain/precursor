@@ -30,6 +30,14 @@ export function instanceIdentity(info: Partial<IdentityFields> | null): Instance
   return { name, color: HEX.test(color) ? color : paletteColor(name) };
 }
 
+/**
+ * The colour to tint the logo and the browser chrome with: none for the
+ * `default` instance, which keeps the Precursor logo.
+ */
+export function logoTint(identity: InstanceIdentity | null): string | null {
+  return identity && identity.name !== "default" ? identity.color : null;
+}
+
 /** `title` with the instance's name last, e.g. `Chats · Precursor · work`. */
 export function withInstance(title: string, identity: InstanceIdentity | null): string {
   return identity ? `${title} · ${identity.name}` : title;

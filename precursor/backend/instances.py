@@ -180,14 +180,14 @@ def valid_color(color: str) -> str:
     return color if _COLOR_RE.match(color) else ""
 
 
-# Names accepted for --color: the collections' accents, and a few more.
+# Names accepted for --color: the collections' accents, and a few more (no
+# amber: the logo's dot is amber).
 NAMED_COLORS = {
     "sky": "#0ea5e9",
     "cyan": "#06b6d4",
     "teal": "#14b8a6",
     "emerald": "#10b981",
     "green": "#22c55e",
-    "amber": "#f59e0b",
     "orange": "#f97316",
     "red": "#ef4444",
     "rose": "#f43f5e",

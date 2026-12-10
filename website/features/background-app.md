@@ -324,7 +324,7 @@ precursor instance set personal --clear-color
 ```
 
 A colour is a hex value or one of `sky`, `cyan`, `teal`, `emerald`, `green`,
-`amber`, `orange`, `red`, `rose`, `pink`, `violet`, `indigo`, `slate`. Without
+`orange`, `red`, `rose`, `pink`, `violet`, `indigo`, `slate`. Without
 one, the instance gets a colour picked from its name. A change shows on the
 next reload of a window, with no restart. Prefer a colour well apart from the
 logo's own blue, which marks `default`.

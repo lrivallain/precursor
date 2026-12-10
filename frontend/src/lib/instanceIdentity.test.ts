@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import logo from "../../public/logo.svg?raw";
-import { instanceIdentity, markedLogo, shade, withInstance } from "./instanceIdentity";
+import { instanceIdentity, logoTint, markedLogo, shade, withInstance } from "./instanceIdentity";
 
 describe("instanceIdentity", () => {
   it("stays hidden with a single instance", () => {
@@ -54,5 +54,13 @@ describe("shade", () => {
     expect(shade("#000000", 0.5)).toBe("#808080");
     expect(shade("#ffffff", -0.5)).toBe("#808080");
     expect(shade("#fff", 0)).toBe("#ffffff");
+  });
+});
+
+describe("logoTint", () => {
+  it("tints a named instance and leaves default its logo", () => {
+    expect(logoTint({ name: "work", color: "#8b5cf6" })).toBe("#8b5cf6");
+    expect(logoTint({ name: "default", color: "#ec4899" })).toBeNull();
+    expect(logoTint(null)).toBeNull();
   });
 });
