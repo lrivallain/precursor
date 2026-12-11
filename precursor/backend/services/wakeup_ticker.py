@@ -7,8 +7,9 @@ approval) keeps its wakeup until the next tick, so a wakeup never cuts into a
 running turn.
 
 A topic's or chat's wake message is stored, with a pending turn
-(``durable_turns``), in the commit that consumes the wakeup: a stop before or
-during its turn runs it again after the restart, unless something answered it.
+(``durable_turns``), in the commit that consumes the wakeup: a stop before its
+turn stores any reply runs it again after the restart; one cut mid-reply, or
+already answered, is dropped.
 """
 
 from __future__ import annotations
@@ -62,7 +63,7 @@ class WakeupTicker(BackgroundPoll):
                 await self._scan_due(held)
 
     async def _recover(self, held: contextlib.ExitStack) -> None:
-        """Run again the wake turns a stop cut short, unless something answered them."""
+        """Run again the wake turns a stop left before any reply; drop the others."""
         woken: list[tuple[str, int, str, int]] = []
         async with SessionLocal() as session:
             for row in await durable_turns.owed(session, SOURCE):
@@ -102,6 +103,9 @@ class WakeupTicker(BackgroundPoll):
         # window, or that window would drop their events as its own echoes.
         with broadcast_events():
             for kind, target_id, message, message_id in woken:
+                if message_id is not None:
+                    # Stored with the wakeup's consumption: show it now.
+                    await durable_turns.announce(kind, target_id)  # type: ignore[arg-type]
                 self._wake(kind, target_id, message, message_id)
 
     def _wake(self, kind: str, target_id: int, message: str, message_id: int | None) -> None:

@@ -119,7 +119,8 @@ marked **⏰ Self wake-up**, and the model carries on with the whole history.
   or waiting on an approval) when the time comes, the wakeup waits for it to
   finish.
 - **Survives a restart:** in a topic or a chat, the wake-up message is saved
-  when the wakeup fires; if the app stops before its turn is answered, the
-  turn runs again after the restart (once).
+  when the wakeup fires; if the app stops before its turn starts replying, the
+  turn runs again after the restart (once). A turn cut short mid-reply is not
+  run again.
 - A woken-up turn runs unattended, like a scheduled one: tool calls your
   [approval policy](/features/approvals) holds back are parked for you.

@@ -1,1 +1,1 @@
-- **A self wakeup survives a restart.** In a topic or a chat, the wake-up message is saved when the wakeup fires, so a stop before its turn is answered runs the turn again after the restart instead of losing it.
+- **A self wakeup survives a restart.** In a topic or a chat, the wake-up message is saved when the wakeup fires, so a stop before its turn starts replying runs the turn again after the restart instead of losing it.

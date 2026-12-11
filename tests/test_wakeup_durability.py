@@ -170,3 +170,56 @@ async def test_stopping_a_wake_turn_owes_it_no_more(monkeypatch: pytest.MonkeyPa
     await turn_lifecycle.cancel_running_turns("topic", topic_id)
     await _settle(ticker)
     assert await _owed(topic_id) == []
+
+
+async def test_a_wake_turn_cut_mid_reply_is_dropped(runs: list[Run]) -> None:
+    topic_id = await _topic()
+    async with SessionLocal() as session:
+        await durable_turns.stage(
+            session, "topic", topic_id, "wake", message_kind="wakeup", source=SOURCE
+        )
+        # A tool round stored before the stop: the reply had started.
+        session.add(
+            Message(topic_id=topic_id, role=MessageRole.ASSISTANT, content="", tool_calls="[]")
+        )
+        await session.commit()
+    ticker = WakeupTicker()
+    await ticker.run_once()
+    await _settle(ticker)
+    assert runs == []
+    assert await _owed(topic_id) == []
+
+
+async def test_a_chat_parked_on_an_approval_is_moved_on_from_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from precursor.backend.models import Chat, ToolApproval
+    from precursor.backend.services import events
+
+    published: list[str] = []
+
+    async def spy(**kw: Any) -> None:
+        published.append(f"approval:{kw.get('chat_id')}")
+
+    monkeypatch.setattr(events, "publish_approval_changed", spy)
+    async with SessionLocal() as session:
+        chat = Chat(title="Parked", slug=f"parked-{asyncio.get_running_loop().time()}")
+        session.add(chat)
+        await session.flush()
+        session.add(ToolApproval(chat_id=chat.id, tool_call_id="c1", tool_name="x__y"))
+        await session.commit()
+        row = await durable_turns.stage(
+            session, "chat", chat.id, "wake", message_kind="wakeup", source=SOURCE
+        )
+        await session.commit()
+        chat_id = chat.id
+    await durable_turns.announce("chat", chat_id)
+    async with SessionLocal() as session:
+        found = await session.execute(
+            select(Message.id, Message.role).where(Message.chat_id == chat_id).order_by(Message.id)
+        )
+        rows = list(found.all())
+    # The "not run" tool row lands before the wake message.
+    assert [r.role for r in rows] == [MessageRole.TOOL, MessageRole.USER]
+    assert rows[-1].id == row.user_message_id
+    assert published == [f"approval:{chat_id}"]

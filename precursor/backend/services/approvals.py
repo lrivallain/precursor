@@ -500,13 +500,15 @@ async def pending_counts(
     }
 
 
-async def abandon_open(session: AsyncSession, kind: ContainerKind, container_id: int) -> int:
+async def abandon_open(
+    session: AsyncSession, kind: ContainerKind, container_id: int, *, commit: bool = True
+) -> int:
     """Settle every unexecuted approval so the transcript stays well-formed.
 
     Called when the user moves on (sends a new message, rewinds): each open call
     gets a "not run" tool row right after its assistant turn, which hydration
     needs to keep that turn instead of dropping it as an orphan. Returns how
-    many were settled.
+    many were settled. ``commit=False`` leaves it to the caller's transaction.
     """
     rows = await list_approvals(session, kind, container_id)
     if not rows:
@@ -534,7 +536,10 @@ async def abandon_open(session: AsyncSession, kind: ContainerKind, container_id:
             )
         )
         row.executed = True
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return len(rows)
 
 
