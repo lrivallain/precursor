@@ -22,6 +22,7 @@ from precursor.backend.models import (
     MessageRole,
     PendingTurn,
     SubSession,
+    SubSessionTree,
 )
 from precursor.backend.services import events
 from precursor.backend.services.setting_rows import delete_setting, store_setting
@@ -51,6 +52,7 @@ async def _clean() -> AsyncIterator[None]:
     async with SessionLocal() as session:
         await session.execute(delete(SubSession))
         await session.execute(delete(PendingTurn))
+        await session.execute(delete(SubSessionTree))
         for key in LIMITS:
             await delete_setting(session, key)
         await session.commit()

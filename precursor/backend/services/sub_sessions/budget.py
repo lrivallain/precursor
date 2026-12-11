@@ -1,10 +1,10 @@
 """The turn budget of a sub-session tree (#579).
 
-Every turn the sub-session tools start in a tree (a spawn, a send to one of its
-children) is counted on the child's row; once the tree's sum reaches
-``sub_sessions_max_tree_turns`` further ones are refused. Report turns aren't
-counted, nor sends to the tree's root (it has no row of its own). Checked and
-charged under ``slot_lock`` with the other limits.
+Every turn the sub-session tools start in a tree is counted: a spawn or a send
+to one of its children on the child's row, a send to the tree's root (which has
+no row of its own) on the tree's ``SubSessionTree`` row. Once the tree's sum
+reaches ``sub_sessions_max_tree_turns`` further ones are refused. Report turns
+aren't counted. Checked and charged under ``slot_lock`` with the other limits.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
-from precursor.backend.models import SubSession
+from precursor.backend.models import SubSession, SubSessionTree
 from precursor.backend.services.sub_session_settings import (
     SubSessionLimits,
     resolve_sub_session_limits,
@@ -26,14 +26,29 @@ async def used(session: AsyncSession, root_public_id: str) -> int:
 
 
 async def _tree(session: AsyncSession, root_public_id: str) -> tuple[int, int]:
-    """The tree's rows and the turns they spent."""
+    """The tree's rows and the turns spent in it, its root's included."""
     found = await session.execute(
         select(func.count(SubSession.id), func.coalesce(func.sum(SubSession.turns), 0)).where(
             SubSession.root_public_id == root_public_id
         )
     )
     rows, turns = found.one()
-    return int(rows), int(turns)
+    tree = await session.get(SubSessionTree, root_public_id)
+    return int(rows), int(turns) + (tree.root_turns if tree else 0)
+
+
+async def charge_root(session: AsyncSession, public_id: str, limits: SubSessionLimits) -> None:
+    """Count a turn sent to ``public_id`` against the tree it heads, if any (refused
+    once the budget is spent); the caller commits."""
+    rows, _spent = await _tree(session, public_id)
+    if not rows:
+        return  # not the root of a tree: nothing to count against
+    await check(session, public_id, limits)
+    tree = await session.get(SubSessionTree, public_id)
+    if tree is None:
+        tree = SubSessionTree(root_public_id=public_id, root_turns=0)
+        session.add(tree)
+    tree.root_turns += 1
 
 
 async def check(session: AsyncSession, root_public_id: str, limits: SubSessionLimits) -> None:

@@ -1,8 +1,8 @@
 """The turn budget of a sub-session tree (#579): ``sub_sessions_max_tree_turns``.
 
-Every spawn and every send to a child counts one turn on the tree; once the
-tree's turns are spent, further ones are refused with the setting's name.
-Report turns aren't counted.
+Every spawn, every send to a child and every send to the tree's root (#587)
+counts one turn on the tree; once the tree's turns are spent, further ones are
+refused with the setting's name. Report turns aren't counted.
 """
 
 from __future__ import annotations
@@ -97,11 +97,34 @@ async def test_report_turns_and_sends_outside_a_tree_are_free(turns: list[Turn])
     # The child's report ran a turn in the parent: not counted.
     assert any(t[3] == MESSAGE_KIND_SUB_SESSION for t in turns)
     assert await _used(root) == 1
-    # The root is in no tree of its own: a send to it isn't counted.
-    await _send(root)
+    # A conversation that heads no tree has no budget to spend.
+    _lone_id, lone = await _parent_chat("Lone")
+    await _send(lone)
+    await _drain()
+    await _send(lone)
+    await _drain()
+    assert await _used(lone) == 0
+
+
+async def test_sends_to_the_root_spend_its_trees_turns(turns: list[Turn]) -> None:
+    await _limit("sub_sessions_max_tree_turns", 3)
+    _root_id, root = await _parent_chat()
+    await _spawn(root)
     await _drain()
     await _send(root)
     await _drain()
+    assert await _used(root) == 2
+    async with SessionLocal() as session:
+        sent = await routes.send_to_session(root, SubSessionSend(content="more"), session)
+    assert sent["tree_turns_left"] == 0
+    await _drain()
+    ran = len(turns)
+    with pytest.raises(SubSessionError, match="sub_sessions_max_tree_turns"):
+        await _send(root)
+    assert len(turns) == ran  # refused before its turn started
+    # The root's own spend can't be used to dodge its children's limit either.
+    with pytest.raises(SubSessionError, match="sub_sessions_max_tree_turns"):
+        await _spawn(root, "another")
 
 
 async def test_spawn_and_send_responses_say_what_is_left(turns: list[Turn]) -> None:

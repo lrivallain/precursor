@@ -250,7 +250,7 @@ Set in **Settings → System → Sub-sessions**; they apply to the `sessions` ca
 | `sub_sessions_max_depth` | `2` | How deep a tree of [sub-sessions](/features/mcp#sub-sessions) may go (1–5). |
 | `sub_sessions_max_children` | `5` | Sub-sessions one conversation may have working at once (1–20). |
 | `sub_sessions_max_running` | `3` | Sub-sessions running app-wide (1–20); extra spawns queue. |
-| `sub_sessions_max_tree_turns` | `30` | Turns one tree of sub-sessions may start in all (1–500): each spawn and each send to a child; further ones are refused. |
+| `sub_sessions_max_tree_turns` | `30` | Turns one tree of sub-sessions may start in all (1–500): each spawn and each send to a child or to the tree's root; further ones are refused. |
 
 ### WorkIQ / Agent 365 sign-in
 

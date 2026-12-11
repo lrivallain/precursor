@@ -287,6 +287,8 @@ async def _send_locked(
                 f"{limits.max_running} sub-session runs are already going (setting "
                 "sub_sessions_max_running). Try again once one finishes."
             )
+        await budget.charge_root(session, conv.public_id, limits)
+        await session.commit()
         return conv, None, cursor, True
     if row.state == "done" and row.parent_public_id is not None:
         # Restarting a finished child makes it one of its parent's working ones.
