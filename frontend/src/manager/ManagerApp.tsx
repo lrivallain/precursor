@@ -3,10 +3,12 @@ import { TooltipProvider } from "../components/Tooltip";
 import { AddInstanceDialog } from "./AddInstanceDialog";
 import { errorMessage, type BridgeListener, type ManagerBridge, type Snapshot } from "./bridge";
 import { InstanceDetail } from "./InstanceDetail";
+import { QuickPromptDialog } from "./QuickPromptDialog";
 import { RemoveInstanceDialog } from "./RemoveInstanceDialog";
-import { liveSheet, removeTarget, type SheetState } from "./sheetState";
+import { liveSheet, quickPromptOpen, removeTarget, type SheetState } from "./sheetState";
 import { Sidebar } from "./Sidebar";
 import { useManager } from "./useManager";
+import { useQuickPromptInfo } from "./useQuickPromptInfo";
 import { ICON } from "./ui";
 
 /**
@@ -44,6 +46,7 @@ type Action = (bridge: ManagerBridge) => Promise<Snapshot | null>;
 
 function Manager({ bridge }: { bridge: ManagerBridge }) {
   const manager = useManager(bridge);
+  const quick = useQuickPromptInfo(bridge);
   const { snapshot, selected, error, notice } = manager;
   const [opened, setSheet] = useState<SheetState>(null);
   // The Remove dialog closes when its instance goes (removed elsewhere).
@@ -84,7 +87,12 @@ function Manager({ bridge }: { bridge: ManagerBridge }) {
 
   return (
     <div className="grid h-screen grid-cols-[220px_1fr] overflow-hidden">
-      <Sidebar manager={manager} onAdd={() => setSheet({ kind: "add" })} />
+      <Sidebar
+        manager={manager}
+        quickPrompt={quick.info}
+        onAdd={() => setSheet({ kind: "add" })}
+        onQuickPrompt={() => setSheet({ kind: "quick" })}
+      />
       <div className="flex min-h-0 min-w-0 flex-col">
         {error && (
           <div role="alert" className="flex items-start gap-2 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
@@ -103,6 +111,12 @@ function Manager({ bridge }: { bridge: ManagerBridge }) {
       {sheet?.kind === "add" && snapshot && (
         <AddInstanceDialog snapshot={snapshot} onAdd={add} onClose={() => setSheet(null)} />
       )}
+      <QuickPromptDialog
+        open={quickPromptOpen(sheet)}
+        info={quick.info}
+        onSave={quick.save}
+        onClose={() => setSheet(null)}
+      />
       {removing && (
         <RemoveInstanceDialog row={removing} onRemove={remove} onClose={() => setSheet(null)} />
       )}

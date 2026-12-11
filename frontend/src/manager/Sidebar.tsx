@@ -1,3 +1,4 @@
+import type { QuickPromptInfo } from "./bridge";
 import type { Manager } from "./useManager";
 import { ALL } from "./useManager";
 import { InstanceLogo } from "./InstanceLogo";
@@ -5,8 +6,18 @@ import { shownState } from "./instanceState";
 import { StateDot } from "./StateBadge";
 import { BUTTON } from "./ui";
 
-/** Every instance with its state; Add, Start all and Stop all. */
-export function Sidebar({ manager, onAdd }: { manager: Manager; onAdd: () => void }) {
+/** Every instance with its state; Add, Start all and Stop all; the quick prompt's shortcut. */
+export function Sidebar({
+  manager,
+  quickPrompt,
+  onAdd,
+  onQuickPrompt,
+}: {
+  manager: Manager;
+  quickPrompt: QuickPromptInfo | null;
+  onAdd: () => void;
+  onQuickPrompt: () => void;
+}) {
   const { snapshot, selected, select, isBusy, anyBusy, run } = manager;
   const rows = snapshot?.instances ?? [];
   const anyStopped = rows.some((r) => r.state === "stopped");
@@ -35,6 +46,17 @@ export function Sidebar({ manager, onAdd }: { manager: Manager; onAdd: () => voi
         ＋ Add instance
       </button>
       <div className="flex-1" />
+      <button
+        type="button"
+        onClick={onQuickPrompt}
+        className="mx-1 mb-2 flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-bg"
+        data-tooltip="A bar over any app to start a chat or an agent"
+      >
+        <span className="flex-1">Quick prompt</span>
+        <kbd className="rounded border border-border px-1 font-sans text-[11px] text-muted">
+          {quickPrompt?.enabled ? quickPrompt.label : "Off"}
+        </kbd>
+      </button>
       {/* Not while any call runs: an instance mid-start or mid-rename would race it. */}
       <div className="flex gap-1.5 px-1">
         <button

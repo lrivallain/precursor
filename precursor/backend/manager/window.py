@@ -47,10 +47,10 @@ def missing_page_message() -> str:
     )
 
 
-def page() -> Path | None:
-    """The built ``manager.html``, if the frontend was built."""
+def page(name: str = PAGE) -> Path | None:
+    """The built ``manager.html`` (or another page of ``frontend/``), if the frontend was built."""
     dist = frontend_dist_dir()
-    found = dist / PAGE if dist is not None else None
+    found = dist / name if dist is not None else None
     return found if found is not None and found.is_file() else None
 
 
@@ -91,10 +91,11 @@ def _show(html: Path) -> int:
             height=600,
             min_size=(720, 460),
         )
-        webview.start(http_server=True, debug=bool(os.environ.get(DEBUG_ENV_VAR)), **_gui_kwargs())
+        webview.start(http_server=True, debug=bool(os.environ.get(DEBUG_ENV_VAR)), **gui_kwargs())
     except Exception as exc:
-        hint = _BACKEND_HINTS.get(sys.platform, "")
-        print(f"Could not open the Precursor Manager window: {exc}{hint}", file=sys.stderr)
+        print(
+            f"Could not open the Precursor Manager window: {exc}{backend_hint()}", file=sys.stderr
+        )
         return 1
     return 0
 
@@ -106,7 +107,11 @@ _BACKEND_HINTS = {
 }
 
 
-def _gui_kwargs() -> dict[str, str]:
+def backend_hint() -> str:
+    return _BACKEND_HINTS.get(sys.platform, "")
+
+
+def gui_kwargs() -> dict[str, str]:
     # Without WebView2, pywebview falls back to MSHTML, which shows this page
     # blank: asking for Edge Chromium makes it fail instead, with a hint.
     return {"gui": "edgechromium"} if sys.platform == "win32" else {}

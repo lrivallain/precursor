@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InstanceRow } from "./bridge";
-import { liveSheet, removeTarget, type SheetState } from "./sheetState";
+import { liveSheet, quickPromptOpen, removeTarget, type SheetState } from "./sheetState";
 
 const rows = [{ name: "default" }, { name: "work" }, { name: "lab" }] as InstanceRow[];
 
@@ -26,5 +26,13 @@ describe("liveSheet", () => {
     const remove: SheetState = { kind: "remove", name: "work" };
     expect(liveSheet(remove, null)).toBe(remove);
     expect(liveSheet(null, rows)).toBeNull();
+  });
+});
+
+describe("quickPromptOpen", () => {
+  it("is true for the quick prompt's dialog only", () => {
+    expect(quickPromptOpen({ kind: "quick" })).toBe(true);
+    expect(quickPromptOpen({ kind: "add" })).toBe(false);
+    expect(quickPromptOpen(null)).toBe(false);
   });
 });

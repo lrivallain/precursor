@@ -1,6 +1,7 @@
 // An in-memory stand-in for pywebview's bridge, so the page can be tried in a
 // plain browser (`manager.html?fake`). Never used in the Manager's window.
-import type { InstanceRow, LogTail, ManagerBridge, Snapshot } from "./bridge";
+import { shortcutLabel } from "../lib/globalShortcut";
+import type { InstanceRow, LogTail, ManagerBridge, QuickPromptInfo, Snapshot } from "./bridge";
 import { nameProblem } from "./instanceForm";
 
 const NAMED_COLORS = {
@@ -92,8 +93,16 @@ export function fakeBridge(): ManagerBridge {
     return null;
   };
 
+  let quick: QuickPromptInfo = { enabled: true, shortcut: "alt+shift+space", label: "⌥⇧Space", state: "active", error: null };
+
   return {
     snapshot: async () => snapshot(),
+    quick_prompt: async () => quick,
+    set_quick_prompt: async (enabled, shortcut) => {
+      await new Promise((r) => setTimeout(r, DELAY_MS));
+      quick = { enabled, shortcut, label: shortcutLabel(shortcut, true), state: enabled ? "active" : "off", error: null };
+      return quick;
+    },
     add: (name, port, color) =>
       changed(() => {
         const problem = nameProblem(name, rows.map((r) => r.name));

@@ -5,23 +5,13 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "../index.css";
 import { applyInitialTheme } from "../lib/theme";
-import { watchBridge, type BridgeListener } from "./bridge";
+import { bridgeSource } from "../lib/pywebviewBridge";
+import { watchBridge } from "./bridge";
 import { ManagerApp } from "./ManagerApp";
 
 applyInitialTheme();
 
-function connect(onBridge: BridgeListener): () => void {
-  if (new URLSearchParams(window.location.search).has("fake")) {
-    let live = true;
-    void import("./fakeBridge").then((m) => {
-      if (live) onBridge(m.fakeBridge());
-    });
-    return () => {
-      live = false;
-    };
-  }
-  return watchBridge(onBridge);
-}
+const connect = bridgeSource(watchBridge, () => import("./fakeBridge").then((m) => m.fakeBridge()));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

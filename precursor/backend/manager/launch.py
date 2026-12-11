@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from precursor.backend import autostart, instances, supervisor, winproc
@@ -32,24 +33,25 @@ _WATCH_SECONDS = 3.0
 _UNIT = autostart.Unit(key="manager", title="Precursor Manager", args=("manager",))
 
 
-def command() -> list[str]:
-    """``precursor manager`` with the running interpreter.
+def command(*args: str) -> list[str]:
+    """``precursor manager`` (or another subcommand) with the running interpreter.
 
     On Windows its ``pythonw`` (no console window), as a login item runs it.
     """
+    args = args or _UNIT.args
     if sys.platform == "win32":
-        return autostart.windows_command(_UNIT)
-    return [sys.executable, "-m", "precursor.backend", "manager"]
+        return autostart.windows_command(replace(_UNIT, args=args))
+    return [sys.executable, "-m", "precursor.backend", *args]
 
 
-def error_log() -> Path:
+def error_log(name: str = ERROR_LOG) -> Path:
     """In the ``default`` instance's log folder, beside the tray's own log."""
     default = instances.default_instance()
     try:
-        return log_path(ERROR_LOG, cfg=default.settings())
+        return log_path(name, cfg=default.settings())
     except instances.InstanceError:
         # Its `.env` is unreadable: where its logs go when it has none.
-        return Path(default.data_dir) / "logs" / ERROR_LOG
+        return Path(default.data_dir) / "logs" / name
 
 
 def spawn(notify: Notify) -> None:
@@ -95,12 +97,12 @@ def _report_early_exit(child: subprocess.Popen[bytes], err: Path, notify: Notify
         child.wait()
         return
     if code != 0:
-        reason = _last_line(err) or f"it exited with code {code}"
+        reason = last_line(err) or f"it exited with code {code}"
         logger.error("%s: %s", FAILED, reason)
         notify(FAILED, reason)
 
 
-def _last_line(path: Path) -> str:
+def last_line(path: Path) -> str:
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:

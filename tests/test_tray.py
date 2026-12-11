@@ -137,14 +137,14 @@ def test_a_stopped_instance_is_not_busy(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @requires_gui
-def test_the_menu_is_the_manager_the_build_and_quit() -> None:
+def test_the_menu_is_the_manager_the_quick_prompt_the_build_and_quit() -> None:
     """Instances are driven from Precursor Manager; the menu only opens it."""
     app = tray.TrayApp(check_updates=False)
     menu = list(app._build_menu())
-    separator = app.pystray().Menu.SEPARATOR
-    labels = [str(item.text) for item in menu if item is not separator]
+    labels = [str(item.text) for item in menu if item is not app.pystray().Menu.SEPARATOR]
     assert labels == [
         tray_menu.MANAGER_LABEL,
+        tray_menu.QUICK_LABEL,
         app._update_status(),
         app._update_label(),
         "Quit tray",
