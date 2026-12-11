@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from precursor.backend import instances, supervisor, tray
+from precursor.backend import instances, supervisor, tray, tray_instances, tray_menu
 from precursor.backend.services import update_prefs, updates
 
 requires_gui = pytest.mark.skipif(
@@ -46,16 +46,6 @@ def test_missing_deps_message_names_the_install_command() -> None:
     message = tray._missing_deps_message()
     assert "tray" in message
     assert "uv" in message
-
-
-def test_reveal_label_matches_the_platform() -> None:
-    label = tray.TrayApp._reveal_label()
-    if sys.platform == "darwin":
-        assert label == "Reveal data folder in Finder"
-    elif os.name == "nt":  # pragma: no cover - Windows-only path
-        assert "Explorer" in label
-    else:
-        assert "data folder" in label
 
 
 @requires_gui
@@ -147,63 +137,58 @@ def test_a_stopped_instance_is_not_busy(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @requires_gui
-def test_menu_offers_the_data_folder_whether_or_not_it_is_running() -> None:
-    """The database and logs are exactly what you need when it *won't* start, so
-    this entry must not be gated on a running instance."""
+def test_the_menu_is_the_manager_the_build_and_quit() -> None:
+    """Instances are driven from Precursor Manager; the menu only opens it."""
     app = tray.TrayApp(check_updates=False)
-    labels = [str(item.text) for item in app._build_menu()]
-    assert tray.TrayApp._reveal_label() in labels
+    menu = list(app._build_menu())
+    separator = app.pystray().Menu.SEPARATOR
+    labels = [str(item.text) for item in menu if item is not separator]
+    assert labels == [
+        tray_menu.MANAGER_LABEL,
+        app._update_status(),
+        app._update_label(),
+        "Quit tray",
+    ]
+    # A click on the icon itself (Windows) opens the manager.
+    assert next(i for i in menu if i.default).text == tray_menu.MANAGER_LABEL
 
-    item = next(i for i in app._build_menu() if str(i.text) == tray.TrayApp._reveal_label())
-    assert item.enabled is True
+
+def _row(status: supervisor.Status) -> tray_instances.Row:
+    return tray_instances.Row(instances.default_instance(), status)
 
 
-# --- reaching the log ---------------------------------------------------------
-
-
-@requires_gui
-def test_the_menu_links_to_the_log() -> None:
-    app = tray.TrayApp(check_updates=False)
-    item = next(i for i in app._build_menu() if str(i.text) == tray.TrayApp._LOG_LABEL)
-    # Same reasoning as the data folder: the log is what you want when it
-    # *won't* start.
-    assert item.enabled is True
+# --- reaching the log (Precursor Manager's "Log file") ------------------------
 
 
 def test_the_log_path_follows_the_running_instance(monkeypatch: pytest.MonkeyPatch) -> None:
     """An instance started against another data directory logs where its own
     settings point, not where this process's would."""
-    app = _app(_running_at("2026.9.0"), monkeypatch)
-    assert app._log_file() == Path("/tmp/precursor.log")
+    assert tray_instances.log_file(_row(_running_at("2026.9.0"))) == Path("/tmp/precursor.log")
 
 
-def test_the_log_path_falls_back_to_the_configured_directory(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    app = _app(supervisor.Status(running=False, state=None), monkeypatch)
-    assert app._log_file().name == "precursor.log"
+def test_the_log_path_falls_back_to_the_configured_directory() -> None:
+    path = tray_instances.log_file(_row(supervisor.Status(running=False, state=None)))
+    assert path.name == "precursor.log"
 
 
 def test_opening_the_log_hands_the_file_to_the_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app(_running_at("2026.9.0"), monkeypatch)
     opened: list[Path] = []
-    monkeypatch.setattr(tray.desktop, "open_file", lambda path: opened.append(path))
-    app._open_log()
+    monkeypatch.setattr(tray_instances.desktop, "open_file", lambda path: opened.append(path))
+    tray_instances.open_log_file(_row(_running_at("2026.9.0")))
     assert opened == [Path("/tmp/precursor.log")]
 
 
 def test_a_missing_log_opens_the_folder_instead(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh install has never written one, and launchd's own stderr capture
     lives next to it — an empty window would be the least useful answer."""
-    app = _app(_running_at("2026.9.0"), monkeypatch)
     revealed: list[Path] = []
 
     def missing(path: Path) -> None:
-        raise tray.desktop.RevealError(f"no file at {path}")
+        raise tray_instances.desktop.RevealError(f"no file at {path}")
 
-    monkeypatch.setattr(tray.desktop, "open_file", missing)
-    monkeypatch.setattr(tray.desktop, "reveal", lambda path: revealed.append(path))
-    app._open_log()
+    monkeypatch.setattr(tray_instances.desktop, "open_file", missing)
+    monkeypatch.setattr(tray_instances.desktop, "reveal", lambda path: revealed.append(path))
+    tray_instances.open_log_file(_row(_running_at("2026.9.0")))
     assert revealed == [Path("/tmp")]
 
 

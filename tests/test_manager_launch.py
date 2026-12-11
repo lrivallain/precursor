@@ -56,7 +56,7 @@ def _spawns(
 
 def _open() -> list[str]:
     notes: list[str] = []
-    ti.Actions(lambda _l, fn: fn(), lambda t, m: notes.append(f"{t}: {m}")).open_manager()
+    ti.Actions(lambda t, m: notes.append(f"{t}: {m}")).open_manager()
     return notes
 
 

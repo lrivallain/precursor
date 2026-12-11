@@ -1,10 +1,10 @@
 """Hand a path to the desktop's file manager (or its default application).
 
 Small and platform-shaped on purpose: "show me where that lives" is a question
-the background app answers twice — once from the tray menu, once from
+the background app answers twice — once from Precursor Manager, once from
 ``precursor service data-dir --reveal`` — and neither should carry its own copy
 of the platform quirks. :func:`open_file` is the same hand-off for a *file*
-rather than a directory, which is how the tray reaches the instance log.
+rather than a directory, which is how Precursor Manager opens an instance log.
 """
 
 from __future__ import annotations

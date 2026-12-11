@@ -68,7 +68,7 @@ port, URL, version); a stale record from a crash is cleared on the next
 | --- | --- | --- |
 | macOS | a launchd agent in `~/Library/LaunchAgents` | launchd restarts it |
 | Linux | a systemd *user* unit in `~/.config/systemd/user` | systemd restarts it |
-| Windows | a `Run` entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | it stays stopped until **Start** (tray or CLI) |
+| Windows | a `Run` entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | it stays stopped until started from Precursor Manager or `precursor service start` |
 
 - **macOS:** re-running `install` leaves an unchanged, loaded login item alone,
   so macOS doesn't re-notify you about background items.
@@ -97,8 +97,8 @@ precursor tray
 ```
 
 On Windows it sits in the notification area (pin it from the **^** overflow).
-The tray needs the `tray` extra (`pystray` + `Pillow`), which the install script
-includes:
+The tray needs the `tray` extra (`pystray`, `Pillow` and `pywebview` for
+[Precursor Manager](#precursor-manager)), which the install script includes:
 
 ```bash
 uv tool install --force "precursor-ai[kanban,tray]"
@@ -113,30 +113,33 @@ runs per data directory.
 | **Grey** | stopped |
 | **Grey, with an ellipsis** | starting, stopping or updating |
 
-The menu starts with the instance state and the update status:
+The icon's tooltip says what runs (`Precursor — running on :8000`, or
+`Precursor — 1 of 2 running` with [several instances](#several-instances)). Its
+menu keeps three things:
 
 ```
-Precursor — running on :8000
+Manage instances…
 🟢 Up to date — 2026.9.0
+Check for updates
+Quit tray
 ```
+
+| Entry | Does |
+| --- | --- |
+| **Manage instances…** | opens [Precursor Manager](#precursor-manager), where you open, start, stop and restart instances and reach their data folders and logs (also a click on the icon itself, on Windows) |
+| status line | where this install stands, led by a bullet (below) |
+| **Check for updates** | becomes *"Update to … and restart"* once a newer build exists |
+| **Quit tray** | closes the icon only |
 
 | Bullet | Status line |
 | --- | --- |
-| 🟢 | *Up to date* |
+| 🟢 | *Up to date*, with the installed version |
 | 🟡 | *Update available*, with the version |
 | 🔴 | *Could not check for updates* (offline, rate limited) |
 | ⚪ | *Checking…*, or *Update checks are off* |
 
-| Entry | Does |
-| --- | --- |
-| **Open Precursor** | opens the instance in your browser |
-| **Reveal data folder in Finder**¹ | opens the [data directory](#where-the-data-lives), even while stopped (creates it if missing) |
-| **Open log file** | opens the instance log (or the logs folder) |
-| **Start** / **Stop** / **Restart** | the service actions |
-| **Check for updates** | becomes *"Update to … and restart"* once a newer build exists |
-| **Quit tray** | closes the icon only |
-
-¹ *Show data folder in Explorer* on Windows, *Open data folder* on Linux.
+Everything the menu used to offer for an instance is in Precursor Manager, and
+still in `precursor service …` from a terminal.
 
 If the icon is older than the running app (for example after a manual
 `uv tool install --force`), the update entry becomes **"Restart the icon
@@ -220,7 +223,7 @@ rotating handler (`PRECURSOR_LOG_FILE_MAX_BYTES`, 5 MB;
 `PRECURSOR_LOG_FILE_BACKUPS`, 3).
 
 ```bash
-precursor service logs -n 100   # same file as the tray's "Open log file"
+precursor service logs -n 100   # same file as "Log file" in Precursor Manager
 ```
 
 ::: details The other files in `logs/`
@@ -329,16 +332,11 @@ one, the instance gets a colour picked from its name. A change shows on the
 next reload of a window, with no restart. Prefer a colour well apart from the
 logo's own blue, which marks `default`.
 
-One menu-bar icon drives them all. With a single instance its menu is the one
-described above; once a second one is registered, the menu lists every
-instance with its state (🟢 running and its port, ⚪ stopped, 🔴 running but
-its settings can't be read, so it can only be stopped) and opens a submenu for each: Open, Start or Stop and
-Restart, its data folder and its log. **Start all** and **Stop all** act on
-every instance, and the icon shows as running while any of them runs. A click
-on the icon itself (Windows) opens the first running instance. An
-instance added or removed from the command line appears in the menu within a
-few seconds. `precursor tray --start` still starts only the `default`
-instance; give a named instance its own login item to start it at login.
+One menu-bar icon serves them all: it shows as running while any instance
+runs, its tooltip counts them, and **Manage instances…** lists every one in
+[Precursor Manager](#precursor-manager). `precursor tray --start` still starts
+only the `default` instance; give a named instance its own login item to start
+it at login.
 
 ### Precursor Manager
 

@@ -1,14 +1,12 @@
-"""The instances one tray drives (#569): their state, and actions on one of them.
+"""Every instance's state (#569), and what to do with one, without the tray.
 
-One tray serves every registered instance. It reads each one's state on every
-poll, so an instance added from the CLI shows on the next one; its actions go
-through the supervisor with that instance's own settings, as
-``precursor --instance <name> service …`` would.
+The tray reads each instance's state on every poll for its icon and title; the
+Precursor Manager (``manager/api.py``) reads the same rows and acts on them
+through the helpers below. The tray's own menu only opens the manager.
 """
 
 from __future__ import annotations
 
-import logging
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,12 +15,6 @@ from pathlib import Path
 from precursor.backend import desktop, instances, supervisor, supervisor_fleet
 from precursor.backend.instances import Instance
 from precursor.backend.logging_config import log_path
-
-logger = logging.getLogger(__name__)
-
-_MARK_RUNNING = "🟢"
-_MARK_STOPPED = "⚪"
-_MARK_ERROR = "🔴"
 
 
 @dataclass(frozen=True)
@@ -38,16 +30,6 @@ class Row:
     def running(self) -> bool:
         return self.status.running
 
-    @property
-    def label(self) -> str:
-        name = self.instance.name
-        if self.error:
-            return f"{_MARK_ERROR} {name} — running, settings unreadable"
-        state = self.status.state
-        if self.running and state is not None:
-            return f"{_MARK_RUNNING} {name} — :{state.port}"
-        return f"{_MARK_STOPPED} {name} — stopped"
-
 
 def poll() -> list[Row]:
     return [row_of(instance) for instance in instances.all_instances()]
@@ -62,15 +44,6 @@ def row_of(instance: Instance) -> Row:
         return Row(instance, supervisor.Status(False, None), str(exc) or type(exc).__name__)
 
 
-def first_running(rows: list[Row]) -> Row | None:
-    return next((row for row in rows if row.running), None)
-
-
-def startable(rows: list[Row]) -> bool:
-    """Whether "Start all" has anything to start (an unreadable one can't be)."""
-    return any(not row.running and not row.error for row in rows)
-
-
 def summary(rows: list[Row]) -> str:
     """The icon's title for several instances: how many run."""
     running = sum(row.running for row in rows)
@@ -80,61 +53,10 @@ def summary(rows: list[Row]) -> str:
 
 
 class Actions:
-    """The menu's actions on one instance, or on all of them.
+    """The menu's actions; ``notify`` reports what failed."""
 
-    ``background`` runs a slow action off the UI thread and reports a failure
-    (the tray's busy state); ``notify`` reports a quick one.
-    """
-
-    def __init__(
-        self,
-        background: Callable[[str, Callable[[], object]], None],
-        notify: Callable[[str, str], None],
-    ) -> None:
-        self._background = background
+    def __init__(self, notify: Callable[[str, str], None]) -> None:
         self._notify = notify
-
-    def start(self, instance: Instance) -> None:
-        self._background(
-            f"starting {instance.name}", lambda: supervisor.start(cfg=instance.settings())
-        )
-
-    def stop(self, instance: Instance) -> None:
-        self._background(
-            f"stopping {instance.name}", lambda: supervisor.stop(cfg=instance.settings())
-        )
-
-    def restart(self, instance: Instance) -> None:
-        self._background(
-            f"restarting {instance.name}", lambda: supervisor.restart(cfg=instance.settings())
-        )
-
-    def start_all(self) -> None:
-        self._background(
-            "starting all", lambda: supervisor_fleet.raise_failures(supervisor_fleet.start())
-        )
-
-    def stop_all(self) -> None:
-        self._background(
-            "stopping all", lambda: supervisor_fleet.raise_failures(supervisor_fleet.stop())
-        )
-
-    def open(self, row: Row) -> None:
-        open_in_browser(row)
-
-    def reveal(self, instance: Instance) -> None:
-        try:
-            reveal_data_dir(instance)
-        except desktop.RevealError as exc:
-            logger.error("Could not open %s's data folder: %s", instance.name, exc)
-            self._notify("Could not open the data folder", str(exc))
-
-    def open_log(self, row: Row) -> None:
-        try:
-            open_log_file(row)
-        except desktop.RevealError as exc:
-            logger.error("Could not open %s's log: %s", row.instance.name, exc)
-            self._notify("Could not open the log", str(exc))
 
     def open_manager(self) -> None:
         """Open Precursor Manager in a process of its own (see ``manager.launch``)."""
