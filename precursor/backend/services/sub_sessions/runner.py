@@ -164,7 +164,7 @@ async def _finish(
     it and report: a send right after can't be the run recorded as ended."""
     from precursor.backend.services.sub_sessions import handback
 
-    record = asyncio.ensure_future(_record(public_id, user_message_id, outcome))
+    record = asyncio.ensure_future(_record(kind, row_id, public_id, user_message_id, outcome))
     try:
         recorded = await asyncio.shield(record)
     except asyncio.CancelledError:
@@ -187,10 +187,12 @@ async def _finish(
         await handback.after_rest(recorded)
 
 
-async def _record(public_id: str, user_message_id: int | None, outcome: str) -> Rest:
+async def _record(
+    kind: Kind, row_id: int, public_id: str, user_message_id: int | None, outcome: str
+) -> Rest:
     from precursor.backend.services.sub_sessions import handback
 
-    await _settle(public_id, user_message_id)
+    await _settle(kind, row_id, user_message_id)
     if outcome == "parked":
         # Parked on the user's approval: still working. The resumed turn ends
         # outside this task; the ticker settles it then (queue.settle_orphans).
@@ -208,14 +210,14 @@ def _reporting(kind: Kind, row_id: int) -> None:
         turn_lifecycle.untrack(kind, row_id, task)  # type: ignore[arg-type]
 
 
-async def _settle(public_id: str, user_message_id: int | None) -> None:
+async def _settle(kind: Kind, row_id: int, user_message_id: int | None) -> None:
     """The parent's turn on its children's reports ended (stopped or parked too):
-    they are delivered. Not on shutdown, so the next start runs the turn again
+    it is owed no more. Not on shutdown, so the next start runs the turn again
     from the stored notice (``delivery.recover``)."""
     from precursor.backend.services.sub_sessions import delivery
 
     if user_message_id is not None and not _stopping:
-        await delivery.settle(public_id)
+        await delivery.settle(kind, row_id, user_message_id)
 
 
 async def stop(conv: Conversation) -> None:
@@ -226,16 +228,36 @@ async def stop(conv: Conversation) -> None:
         await get_agent_manager().cancel(conv.id)
         agent_rested(conv.public_id)
         return
-    await turn_lifecycle.cancel_running_turns(conv.kind, conv.id)
-    # Reports a cut-short turn of its own was answering: never run again now.
-    from precursor.backend.services.sub_sessions import delivery
+    from precursor.backend.db import SessionLocal
+    from precursor.backend.services import approvals, durable_turns
+    from precursor.backend.services.events import publish_approval_changed
+    from precursor.backend.services.sub_sessions import handback
 
-    await delivery.settle(conv.public_id)
+    async with SessionLocal() as session:
+        owed = await durable_turns.find(session, conv.kind, conv.id)
+    ran = await turn_lifecycle.cancel_running_turns(conv.kind, conv.id)
+    if owed is not None:
+        # The turn a stop cut short is never run again now; only that one: a
+        # delivery started while the cancel unwound is still owed.
+        async with SessionLocal() as session:
+            await durable_turns.drop(session, row=owed)
+            await session.commit()
+    if not ran:
+        # Nothing was running to record the stop (the app stopped in its turn):
+        # its own parent hears "cancelled" instead of the orphan sweep's "failed".
+        from precursor.backend.services.sub_sessions.queue import slot_lock
+
+        # Under the slot lock, like every start: a send, delivery or queued start
+        # that reserved the conversation meanwhile is a new run recording its own end.
+        async with slot_lock:
+            if turn_lifecycle.is_busy(conv.kind, conv.id):
+                rest = handback.Rest(False, None)
+            else:
+                rest = await handback.record_rest(conv.public_id, "cancelled")
+        # Outside the lock: the report takes it.
+        await handback.after_rest(rest)
     # A turn parked on an approval has no task: settle its cards, or answering
     # one later would resume the cancelled work.
-    from precursor.backend.db import SessionLocal
-    from precursor.backend.services import approvals
-    from precursor.backend.services.events import publish_approval_changed
 
     async with SessionLocal() as session:
         settled = await approvals.abandon_open(session, conv.kind, conv.id)

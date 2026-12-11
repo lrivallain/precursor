@@ -33,11 +33,12 @@ class SubSessionTicker(BackgroundPoll):
             parents = await handback.flag_approvals(session)
             pending = await session.execute(
                 select(SubSession.parent_public_id)
-                # A delivery the app stopped in is recovered (``delivery.recover``).
-                .where(SubSession.handback_status.in_((*handback.DELIVERABLE, delivery.DELIVERING)))
+                .where(SubSession.handback_status.in_(handback.DELIVERABLE))
                 .distinct()
             )
             parents.update(p for p in pending.scalars() if p)
+            # A delivery the app stopped in is recovered (``delivery.recover``).
+            parents.update(await delivery.parents(session))
         for parent in sorted(parents):
             await handback.deliver(parent)
         await queue.start_queued()

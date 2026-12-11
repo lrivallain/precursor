@@ -1,0 +1,1 @@
+- **Sub-session reports stay owed across a restart in every case.** A report the app stopped delivering is still run again after a restart when the child it came from was sent another message and finished again meanwhile. Stopping a parent whose report turn a restart cut short now tells its own parent "cancelled" instead of "failed" later, and only drops the turn it stopped.

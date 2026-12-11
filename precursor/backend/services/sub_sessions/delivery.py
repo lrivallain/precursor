@@ -1,32 +1,29 @@
 """Make a chat or topic parent's hand-back survive a restart.
 
-The notice is stored in the parent's transcript in the same commit that marks
-its reports ``delivering``, so a report is never lost and never written twice.
-The parent's turn on it then runs from that stored message; when the turn ends
-the reports are ``delivered`` (``settle``). Reports still ``delivering`` once
-nothing runs (the app stopped mid-turn) are recovered: the turn runs again from
-the notice if the parent never answered it, or they are settled.
+The notice is stored in the parent's transcript, with a pending turn
+(``durable_turns``), in the same commit that marks its reports ``delivered``:
+a report is never lost and never written twice. The parent's turn runs from the
+stored notice and clears the pending turn when it ends. One left by a stop is
+recovered: the turn runs again if nothing answered the notice, otherwise the
+pending turn is dropped.
 
-Agent parents still take their notice as a plain message (follow-up in #579).
+Agent parents still take their notice as a plain message (#587).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from precursor.backend.db import SessionLocal
-from precursor.backend.models import Message, MessageRole, SubSession
-from precursor.backend.services.events import publish_sub_session_changed
-from precursor.backend.services.retention_sweep import rowcount
+from precursor.backend.models import PendingTurn
+from precursor.backend.services import durable_turns
 from precursor.backend.services.sub_sessions.common import (
     MESSAGE_KIND_SUB_SESSION,
     Conversation,
 )
 
-DELIVERING = "delivering"
+SOURCE = "sub_session"
 
 
 def durable(parent: Conversation) -> bool:
@@ -35,31 +32,24 @@ def durable(parent: Conversation) -> bool:
 
 
 async def stage_notice(session: AsyncSession, parent: Conversation, text: str) -> int:
-    """Add the notice to the parent's transcript, in the caller's transaction."""
-    message = Message(
-        role=MessageRole.USER,
-        content=text,
-        kind=MESSAGE_KIND_SUB_SESSION,
+    """Store the notice and its pending turn, in the caller's transaction."""
+    row = await durable_turns.stage(
+        session,
+        parent.kind,  # type: ignore[arg-type]
+        parent.id,
+        text,
+        message_kind=MESSAGE_KIND_SUB_SESSION,
+        source=SOURCE,
+        ref=parent.public_id,
     )
-    if parent.kind == "topic":
-        message.topic_id = parent.id
-    else:
-        message.chat_id = parent.id
-    session.add(message)
-    await session.flush()
-    return message.id
+    return row.user_message_id
 
 
-async def in_flight(session: AsyncSession, parent_public_id: str) -> bool:
-    found = await session.execute(
-        select(SubSession.id)
-        .where(
-            SubSession.parent_public_id == parent_public_id,
-            SubSession.handback_status == DELIVERING,
-        )
-        .limit(1)
-    )
-    return found.first() is not None
+async def in_flight(session: AsyncSession, parent: Conversation) -> PendingTurn | None:
+    """The parent's turn on its reports, while it is owed."""
+    if not durable(parent):
+        return None
+    return await durable_turns.find(session, parent.kind, parent.id, source=SOURCE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,59 +62,21 @@ class Recovery:
     answered: bool = False
 
 
-async def recover(session: AsyncSession, parent: Conversation) -> Recovery:
-    """Run the parent's turn again from its stored notice if nothing answered
-    it; otherwise settle the reports (in the caller's transaction)."""
-    column = Message.topic_id if parent.kind == "topic" else Message.chat_id
-    notice = (
-        await session.execute(
-            select(Message)
-            .where(
-                column == parent.id,
-                Message.role == MessageRole.USER,
-                Message.kind == MESSAGE_KIND_SUB_SESSION,
-            )
-            .order_by(Message.id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if notice is not None:
-        last = (
-            await session.execute(
-                select(Message.role, Message.tool_calls)
-                .where(column == parent.id, Message.id > notice.id)
-                .order_by(Message.id.desc())
-                .limit(1)
-            )
-        ).first()
-        if last is None:
-            return Recovery(notice=(notice.content, notice.id))
-        # Answered, or cut short mid-answer (like any interrupted turn): only a
-        # final answer, not a tool call waiting on its results, ended the turn.
-        await _mark_delivered(session, parent.public_id)
-        return Recovery(answered=last.role == MessageRole.ASSISTANT and last.tool_calls is None)
-    # The history was cleared: nothing left to run.
-    await _mark_delivered(session, parent.public_id)
-    return Recovery()
+async def recover(session: AsyncSession, row: PendingTurn) -> Recovery:
+    """Run the parent's turn again from its stored notice if nothing answered it;
+    otherwise forget the pending turn (in the caller's transaction)."""
+    outcome, message = await durable_turns.outcome(session, row)
+    if outcome == "rerun" and message is not None:
+        return Recovery(notice=(message.content, message.id))
+    await durable_turns.drop(session, row=row)
+    return Recovery(answered=outcome == "answered")
 
 
-async def settle(parent_public_id: str) -> None:
-    """The parent's turn on its reports ended: they are delivered."""
-    async with SessionLocal() as session:
-        changed = await _mark_delivered(session, parent_public_id)
-        await session.commit()
-    if changed:
-        await publish_sub_session_changed(parent_public_id)
+async def parents(session: AsyncSession) -> set[str]:
+    """Parents with a delivery the app stopped in, to recover."""
+    return await durable_turns.refs(session, SOURCE)
 
 
-async def _mark_delivered(session: AsyncSession, parent_public_id: str) -> bool:
-    done = await session.execute(
-        update(SubSession)
-        .where(
-            SubSession.parent_public_id == parent_public_id,
-            SubSession.handback_status == DELIVERING,
-        )
-        .values(handback_status="delivered")
-        .execution_options(synchronize_session=False)
-    )
-    return rowcount(done) > 0
+async def settle(kind: str, container_id: int, user_message_id: int) -> None:
+    """The parent's turn on its reports ended."""
+    await durable_turns.clear(kind, container_id, user_message_id)

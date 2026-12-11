@@ -19,7 +19,6 @@ from precursor.backend.services.sub_session_settings import (
     resolve_sub_session_limits,
 )
 from precursor.backend.services.sub_sessions.common import SubSessionError
-from precursor.backend.services.sub_sessions.delivery import DELIVERING
 
 
 async def used(session: AsyncSession, root_public_id: str) -> int:
@@ -61,7 +60,5 @@ def tombstone(row: SubSession) -> None:
     turns it spent still count against its tree."""
     row.state, row.prompt, row.outcome = "done", None, "cancelled"
     row.notify_parent = False
-    if row.handback_status != DELIVERING:
-        # Kept while its parent answers the stored report: recovery reads it.
-        row.handback_status = "skipped" if row.parent_public_id else None
+    row.handback_status = "skipped" if row.parent_public_id else None
     row.finished_at = utcnow()

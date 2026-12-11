@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.clock import utcnow
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import AgentRun, AgentSession, SubSession
-from precursor.backend.services import turn_lifecycle
+from precursor.backend.services import durable_turns, turn_lifecycle
 from precursor.backend.services.events import publish_sub_session_changed
 from precursor.backend.services.retention_sweep import rowcount
 from precursor.backend.services.sub_sessions import delivery, runner
@@ -235,7 +235,10 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
     # can't start it between the busy check and this turn's start.
     async with slot_lock, SessionLocal() as session, contextlib.AsyncExitStack() as held:
         parent = await load(session, parent_public_id)
-        if parent is not None and not await _hold_parent(session, parent, held):
+        if parent is None:
+            # Deleted: a delivery it was owed goes with it.
+            await durable_turns.drop(session, ref=parent_public_id)
+        elif not await _hold_parent(session, parent, held):
             return "none"
         # The app stopped during the parent's turn on its last notice.
         recovery = await _recover(session, parent, parent_public_id)
@@ -277,31 +280,28 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
 async def _recover(
     session: AsyncSession, parent: Conversation | None, parent_public_id: str
 ) -> delivery.Recovery:
-    if parent is None or not await delivery.in_flight(session, parent_public_id):
+    row = await delivery.in_flight(session, parent) if parent is not None else None
+    if row is None:
         return delivery.Recovery()
-    return await delivery.recover(session, parent)
+    return await delivery.recover(session, row)
 
 
 async def _ack_rows(
     session: AsyncSession, parent: Conversation | None, parent_public_id: str
 ) -> list[str]:
     """Acknowledge the parent's pending notices; the lines to tell it."""
-    # A deleted parent's reports are dropped, an interrupted delivery's too.
-    wanted = DELIVERABLE if parent else (*DELIVERABLE, delivery.DELIVERING)
+    # A deleted parent's reports are dropped.
     rows = (
         await session.execute(
             select(SubSession)
             .where(
                 SubSession.parent_public_id == parent_public_id,
-                SubSession.handback_status.in_(wanted),
+                SubSession.handback_status.in_(DELIVERABLE),
             )
             .order_by(SubSession.finished_at, SubSession.id)
         )
     ).scalars()
-    if parent is None:
-        status = "skipped"
-    else:
-        status = delivery.DELIVERING if delivery.durable(parent) else "delivered"
+    status = "delivered" if parent else "skipped"
     lines = []
     for row in list(rows):
         line = await _line(session, row) if parent else ""
@@ -327,9 +327,7 @@ async def _restart_parent_link(session: AsyncSession, parent_public_id: str) -> 
     ).scalar_one_or_none()
     if link is not None and link.state == "done":
         link.state, link.outcome, link.finished_at = "started", None, None
-        if link.handback_status != delivery.DELIVERING:
-            # Kept while its own parent answers the stored report: recovery reads it.
-            link.handback_status = None
+        link.handback_status = None
 
 
 async def flag_approvals(session: AsyncSession) -> set[str]:

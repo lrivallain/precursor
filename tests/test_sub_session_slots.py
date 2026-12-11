@@ -248,10 +248,10 @@ async def test_a_stop_while_the_turn_records_its_end_still_records_it(
     recording, release = asyncio.Event(), asyncio.Event()
     settle = runner._settle
 
-    async def slow_settle(public_id: str, user_message_id: int | None) -> None:
+    async def slow_settle(kind: str, row_id: int, user_message_id: int | None) -> None:
         recording.set()
         await release.wait()
-        await settle(public_id, user_message_id)
+        await settle(kind, row_id, user_message_id)  # type: ignore[arg-type]
 
     monkeypatch.setattr(runner, "_settle", slow_settle)
     child = await _spawn(None)

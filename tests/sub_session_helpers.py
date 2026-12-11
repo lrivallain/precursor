@@ -15,7 +15,14 @@ import pytest
 from sqlalchemy import delete, select
 
 from precursor.backend.db import SessionLocal, init_db
-from precursor.backend.models import AgentSession, Chat, Message, MessageRole, SubSession
+from precursor.backend.models import (
+    AgentSession,
+    Chat,
+    Message,
+    MessageRole,
+    PendingTurn,
+    SubSession,
+)
 from precursor.backend.services import events
 from precursor.backend.services.setting_rows import delete_setting, store_setting
 from precursor.backend.services.sub_session_settings import LIMITS
@@ -43,6 +50,7 @@ async def _clean() -> AsyncIterator[None]:
     await init_db()
     async with SessionLocal() as session:
         await session.execute(delete(SubSession))
+        await session.execute(delete(PendingTurn))
         for key in LIMITS:
             await delete_setting(session, key)
         await session.commit()

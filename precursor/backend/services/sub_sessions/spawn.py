@@ -230,9 +230,7 @@ async def _spawn_locked(
 def _rearm(row: SubSession, *, notify: bool) -> None:
     row.notify_parent = notify and row.parent_public_id is not None
     row.outcome = None
-    if row.handback_status != "delivering":
-        # Kept while its parent answers the stored report: recovery reads it.
-        row.handback_status = None
+    row.handback_status = None
     row.approval_notified = False
     row.finished_at = None
 
