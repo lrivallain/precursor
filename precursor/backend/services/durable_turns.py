@@ -68,6 +68,14 @@ async def find(
     return found.scalar_one_or_none()
 
 
+async def owed(session: AsyncSession, source: str) -> list[PendingTurn]:
+    """``source``'s pending turns, oldest first."""
+    found = await session.execute(
+        select(PendingTurn).where(PendingTurn.source == source).order_by(PendingTurn.id)
+    )
+    return list(found.scalars())
+
+
 async def refs(session: AsyncSession, source: str) -> set[str]:
     """The keys of ``source``'s pending turns (its owners to recover)."""
     found = await session.execute(

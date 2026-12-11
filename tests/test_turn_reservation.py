@@ -21,6 +21,7 @@ from precursor.backend.main import create_app
 from precursor.backend.models import Message, Topic
 from precursor.backend.services import turn_lifecycle, wakeups
 from precursor.backend.services.wakeup_ticker import WakeupTicker
+from tests.test_wakeups import _no_owed_wakeups  # noqa: F401 (autouse fixture)
 
 KEY = ("chat", 8101)
 

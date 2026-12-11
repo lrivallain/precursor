@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +19,21 @@ from precursor.backend.services.mcp.precursor_tools import wakeups as mcp_wakeup
 from precursor.backend.services.wakeup_ticker import WakeupTicker
 
 NOW = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+async def _no_owed_wakeups() -> AsyncIterator[None]:
+    """A wake turn another test left owed would be run again by this module's ticks."""
+    from sqlalchemy import delete
+
+    from precursor.backend.db import init_db
+    from precursor.backend.models import PendingTurn
+
+    await init_db()
+    async with SessionLocal() as session:
+        await session.execute(delete(PendingTurn).where(PendingTurn.source == "wakeup"))
+        await session.commit()
+    yield
 
 
 async def _topic(title: str = "Waiting topic") -> int:

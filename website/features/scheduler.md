@@ -118,5 +118,8 @@ marked **⏰ Self wake-up**, and the model carries on with the whole history.
 - **Never mid-turn:** if a reply is still generating (or an agent is running
   or waiting on an approval) when the time comes, the wakeup waits for it to
   finish.
+- **Survives a restart:** in a topic or a chat, the wake-up message is saved
+  when the wakeup fires; if the app stops before its turn is answered, the
+  turn runs again after the restart (once).
 - A woken-up turn runs unattended, like a scheduled one: tool calls your
   [approval policy](/features/approvals) holds back are parked for you.
