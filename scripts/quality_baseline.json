@@ -24,7 +24,7 @@
     "precursor/backend/services/mcp/workiq_preview.py": 2285,
     "precursor/backend/services/scheduled_commands.py": 947,
     "precursor/backend/services/step_plan_llm.py": 1385,
-    "precursor/backend/services/step_plan_runner.py": 1179,
+    "precursor/backend/services/step_plan_runner.py": 1181,
     "precursor/backend/services/step_plans.py": 1964,
     "precursor/backend/services/turn_engine.py": 1647,
     "scripts/seed_demo.py": 2120,

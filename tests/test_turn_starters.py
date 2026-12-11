@@ -295,3 +295,18 @@ def test_a_draft_on_a_busy_or_stopped_step_answers_409(
         res = client.post(f"/api/steps/{sid}/artifact/generate", json={})
         assert res.status_code == 409, res.text
         assert detail in res.json()["detail"]
+
+
+async def test_stopping_a_review_turn_pauses_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    async def plan(_session: Any, _plan_id: int) -> Any:
+        return SimpleNamespace(source_topic_id=1, source_chat_id=None)
+
+    async def stopped(*_a: Any, **_kw: Any) -> None:
+        raise turn_lifecycle.TurnStopped("stopped")
+
+    monkeypatch.setattr(step_plan_runner.svc, "get_plan", plan)
+    monkeypatch.setattr(step_plan_runner._Review, "review_steps", stopped)
+    with pytest.raises(turn_lifecycle.TurnStopped):
+        await step_plan_runner._review(1, "balanced")

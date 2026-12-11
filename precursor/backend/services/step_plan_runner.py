@@ -1084,6 +1084,8 @@ async def _review(
         await review.announce(title, final_version, posted_message_id)
     except _Halt:
         return False
+    except turn_lifecycle.TurnStopped:
+        raise  # the run pauses (``_run``) rather than ending as reviewed
     except Exception as exc:
         if require_running and not await _still_running(plan_id):
             return False
