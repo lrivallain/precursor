@@ -32,13 +32,16 @@ async def run_when_free(
     force: bool = False,
 ) -> None:
     """Run a scheduled prompt once its topic is free: it waits up to ``wait``
-    seconds (``timeout`` by default), then runs within ``timeout``.
+    seconds (``timeout`` by default), then runs within ``timeout``. A ``wait``
+    of 0 means its wait is already over: skipped, however free the topic is.
 
     ``TopicBusy``: it never started. ``TimeoutError``: it started and ran out of
     time. ``turn_lifecycle.TurnStopped``: the user stopped its turn.
     """
     started = False
     try:
+        if wait is not None and wait <= 0:
+            raise TimeoutError
         # anyio's scopes, not asyncio.timeout: the turn's MCP clients use anyio task groups.
         with anyio.fail_after(timeout if wait is None else wait):
             while True:

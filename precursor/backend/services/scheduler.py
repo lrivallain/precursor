@@ -82,6 +82,8 @@ class Scheduler:
         # stops waiting (event-loop time), and the tasks that put them back.
         self._wait_until: dict[int, float] = {}
         self._waiters: set[asyncio.Task[None]] = set()
+        # Topics whose run waited its whole wait: skipped, however free when dequeued.
+        self._expired: set[int] = set()
         self._running = False
 
     # -- lifecycle ---------------------------------------------------------
@@ -95,6 +97,7 @@ class Scheduler:
         self._inflight.clear()
         self._forced.clear()
         self._wait_until.clear()
+        self._expired.clear()
         # Reclaim any rows orphaned by a previous crash before we begin.
         await self._reclaim_orphans()
         self._tasks.append(asyncio.create_task(self._ticker(), name="scheduler-ticker"))
@@ -358,6 +361,10 @@ class Scheduler:
         """How long a topic run may still wait for its topic, or None when it
         waits off the worker: a task puts it back in the queue once the topic is
         free or its wait (``run_timeout`` in all) is over."""
+        if topic_id in self._expired:  # its waiter timed out: busy all along
+            self._expired.discard(topic_id)
+            self._wait_until.pop(topic_id, None)
+            return 0.0
         now = asyncio.get_running_loop().time()
         until = self._wait_until.setdefault(topic_id, now + run_timeout)
         left = max(0.0, until - now)
@@ -369,10 +376,12 @@ class Scheduler:
             return 0.0  # its wait is over: skipped
 
         async def wait_then_requeue() -> None:
-            with contextlib.suppress(TimeoutError):
+            try:
                 await asyncio.wait_for(
                     wait_until_free("topic", topic_id, approvals_wait=False), left
                 )
+            except TimeoutError:
+                self._expired.add(topic_id)
             await self._queue.put(("topic", topic_id))
 
         waiter = asyncio.create_task(wait_then_requeue(), name=f"scheduler-wait-{topic_id}")
@@ -391,6 +400,7 @@ class Scheduler:
             if schedule is None or not schedule.enabled:
                 # Turned off (or deleted) meanwhile, maybe while it waited: unclaimed.
                 self._wait_until.pop(topic_id, None)
+                self._expired.discard(topic_id)
                 await session.execute(
                     update(TopicSchedule)
                     .where(TopicSchedule.topic_id == topic_id, TopicSchedule.status == "running")

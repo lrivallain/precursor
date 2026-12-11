@@ -133,3 +133,27 @@ async def test_a_run_turned_off_while_it_waits_is_released(
     assert (await _schedule(busy)).status == "idle"
     assert busy not in one_worker._wait_until
     assert ran == []
+
+
+async def test_a_run_whose_wait_ran_out_stays_skipped_once_its_topic_frees(
+    monkeypatch: pytest.MonkeyPatch, one_worker: scheduler_mod.Scheduler
+) -> None:
+    ran, release = _gated_turns(monkeypatch)
+    _run_timeout(monkeypatch, 30)  # the other run holds the worker until released
+    busy, other = await _scheduled("Busy"), await _scheduled("Other")
+    # Only the busy run's wait is short.
+    one_worker._wait_until[busy] = asyncio.get_running_loop().time() + 0.3
+    async with _held_elsewhere(busy):
+        for topic_id in (busy, other):
+            one_worker._inflight.add(("topic", topic_id))
+            await one_worker._queue.put(("topic", topic_id))
+        # The worker is held by the other run while the busy one's wait runs out.
+        await _until(lambda: ran == [other])
+        await _until(lambda: busy in one_worker._expired and one_worker._queue.qsize() == 1)
+    release.set()  # the topic is free by the time the worker dequeues it again
+    await _until(lambda: ("topic", busy) not in one_worker._inflight)
+    schedule = await _schedule(busy)
+    assert schedule.status == "skipped"
+    assert ran == [other]
+    assert busy not in one_worker._expired
+    assert busy not in one_worker._wait_until
