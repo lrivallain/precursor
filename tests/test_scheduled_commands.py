@@ -654,7 +654,7 @@ def test_scheduler_consumes_forced_flag(monkeypatch: pytest.MonkeyPatch) -> None
 
         seen: list[bool] = []
 
-        async def fake_run(topic, prompt, *, timeout, clear_context=False, force=False):  # type: ignore[no-untyped-def]
+        async def fake_run(topic, prompt, *, timeout, wait=None, clear_context=False, force=False):  # type: ignore[no-untyped-def]
             seen.append(force)
 
         monkeypatch.setattr(scheduler_mod, "run_when_free", fake_run)

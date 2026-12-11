@@ -39,6 +39,16 @@ async def test_a_topic_busy_for_the_whole_timeout_skips_the_run(
     assert ran == []
 
 
+async def test_a_run_whose_wait_is_over_is_skipped_on_a_free_topic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    topic_id = await _topic()
+    ran, _release = _gated_turns(monkeypatch)
+    with pytest.raises(TopicBusy, match="Skipped"):
+        await run_when_free(topic_id, "Summarise", timeout=30, wait=0)
+    assert ran == []
+
+
 async def test_a_run_out_of_time_once_started_is_a_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

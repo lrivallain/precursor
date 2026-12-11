@@ -38,6 +38,7 @@ from precursor.backend.services.app_settings import (
     resolve_agents_enabled,
     resolve_scheduled_run_timeout_seconds,
 )
+from precursor.backend.services.conversation_idle import wait_until_free
 from precursor.backend.services.events import publish_agent_changed, publish_topic_changed
 from precursor.backend.services.schedule_timing import compute_next_run_multi
 from precursor.backend.services.scheduled_turn import TopicBusy, run_when_free
@@ -77,6 +78,12 @@ class Scheduler:
         # recorded visibly instead of silently so a manual trigger gives feedback.
         # Consumed once per run.
         self._forced: set[int] = set()
+        # Topic runs waiting for their busy topic, off the workers: when each
+        # stops waiting (event-loop time), and the tasks that put them back.
+        self._wait_until: dict[int, float] = {}
+        self._waiters: set[asyncio.Task[None]] = set()
+        # Topics whose run waited its whole wait: skipped, however free when dequeued.
+        self._expired: set[int] = set()
         self._running = False
 
     # -- lifecycle ---------------------------------------------------------
@@ -89,6 +96,8 @@ class Scheduler:
         self._queue = asyncio.Queue()
         self._inflight.clear()
         self._forced.clear()
+        self._wait_until.clear()
+        self._expired.clear()
         # Reclaim any rows orphaned by a previous crash before we begin.
         await self._reclaim_orphans()
         self._tasks.append(asyncio.create_task(self._ticker(), name="scheduler-ticker"))
@@ -102,9 +111,10 @@ class Scheduler:
 
     async def stop(self) -> None:
         self._running = False
-        for t in self._tasks:
+        tasks = [*self._tasks, *self._waiters]
+        for t in tasks:
             t.cancel()
-        for t in self._tasks:
+        for t in tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await t
         self._tasks.clear()
@@ -334,18 +344,53 @@ class Scheduler:
             except asyncio.CancelledError:
                 break
             kind, target_id = item
+            waiting = False
             try:
                 if kind == "agent":
                     await self._run_one_agent(target_id)
                 else:
-                    await self._run_one(target_id)
+                    waiting = await self._run_one(target_id) is False
             except Exception:
                 logger.exception("Scheduled %s run for %s crashed", kind, target_id)
             finally:
-                self._inflight.discard(item)
+                if not waiting:  # a waiting run is still in flight: it comes back
+                    self._inflight.discard(item)
                 self._queue.task_done()
 
-    async def _run_one(self, topic_id: int) -> None:
+    def _wait_left(self, topic_id: int, run_timeout: float) -> float | None:
+        """How long a topic run may still wait for its topic, or None when it
+        waits off the worker: a task puts it back in the queue once the topic is
+        free or its wait (``run_timeout`` in all) is over."""
+        if topic_id in self._expired:  # its waiter timed out: busy all along
+            self._expired.discard(topic_id)
+            self._wait_until.pop(topic_id, None)
+            return 0.0
+        now = asyncio.get_running_loop().time()
+        until = self._wait_until.setdefault(topic_id, now + run_timeout)
+        left = max(0.0, until - now)
+        if not turn_lifecycle.is_busy("topic", topic_id):
+            del self._wait_until[topic_id]
+            return max(left, 1.0)  # free: only a race with another starter is left
+        if not left:
+            del self._wait_until[topic_id]
+            return 0.0  # its wait is over: skipped
+
+        async def wait_then_requeue() -> None:
+            try:
+                await asyncio.wait_for(
+                    wait_until_free("topic", topic_id, approvals_wait=False), left
+                )
+            except TimeoutError:
+                self._expired.add(topic_id)
+            await self._queue.put(("topic", topic_id))
+
+        waiter = asyncio.create_task(wait_then_requeue(), name=f"scheduler-wait-{topic_id}")
+        self._waiters.add(waiter)
+        waiter.add_done_callback(self._waiters.discard)
+        return None
+
+    async def _run_one(self, topic_id: int) -> bool | None:
+        """Run a topic's scheduled prompt; ``False`` when it waits for its topic."""
         # Reload the schedule so we use the freshest prompt/interval.
         async with SessionLocal() as session:
             result = await session.execute(
@@ -353,7 +398,16 @@ class Scheduler:
             )
             schedule = result.scalar_one_or_none()
             if schedule is None or not schedule.enabled:
-                return
+                # Turned off (or deleted) meanwhile, maybe while it waited: unclaimed.
+                self._wait_until.pop(topic_id, None)
+                self._expired.discard(topic_id)
+                await session.execute(
+                    update(TopicSchedule)
+                    .where(TopicSchedule.topic_id == topic_id, TopicSchedule.status == "running")
+                    .values(status="idle", lease_until=None)
+                )
+                await session.commit()
+                return None
             prompt = schedule.prompt
             # Snapshot the rule set now so the run's own duration doesn't shift
             # the anchor, matching the previous single-rule behaviour.
@@ -361,6 +415,9 @@ class Scheduler:
             clear_context = schedule.clear_context
             run_timeout = await resolve_scheduled_run_timeout_seconds(session)
 
+        wait = self._wait_left(topic_id, float(run_timeout))
+        if wait is None:
+            return False
         status = "ok"
         error: str | None = None
         # Consume any "Run now" flag for this topic so a forced run records its
@@ -372,6 +429,7 @@ class Scheduler:
                 topic_id,
                 prompt,
                 timeout=float(run_timeout),
+                wait=wait,
                 clear_context=clear_context,
                 force=forced,
             )
@@ -402,6 +460,7 @@ class Scheduler:
             )
             await session.commit()
         await publish_topic_changed(topic_id)
+        return None
 
     async def _run_one_agent(self, agent_session_id: int) -> None:
         # Reload the schedule so we use the freshest cadence/options.
