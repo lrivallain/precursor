@@ -1,0 +1,1 @@
+- **Sub-session reports to an agent survive a restart.** A report the app stopped before the agent parent received it is sent again; one its run already took is not repeated.

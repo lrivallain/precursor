@@ -33,7 +33,8 @@ class SubSessionTicker(BackgroundPoll):
             parents = await handback.flag_approvals(session)
             pending = await session.execute(
                 select(SubSession.parent_public_id)
-                .where(SubSession.handback_status.in_(handback.DELIVERABLE))
+                # Reports sent to an agent the app stopped before it took them.
+                .where(SubSession.handback_status.in_((*handback.DELIVERABLE, handback.SENT)))
                 .distinct()
             )
             parents.update(p for p in pending.scalars() if p)

@@ -13,9 +13,10 @@ from __future__ import annotations
 import contextlib
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
@@ -62,6 +63,8 @@ _AGENT_OUTCOME = {
 _AGENT_BUSY = frozenset({"pending", "running", "needs_approval"})
 # Pending notices: a finished child, or one waiting for the user's approval.
 DELIVERABLE = ("pending", "approval")
+# Sent to an agent parent, delivered once the agent's run on it rests.
+SENT = "sent"
 
 
 async def child_rested(public_id: str, outcome: str) -> None:
@@ -167,6 +170,11 @@ async def on_agent_run_rest(run_id: int) -> None:
     # Its slot frees first, so the queued children child_rested starts can use it.
     runner.agent_rested(agent.public_id)
     dispatched = clear_dispatch(agent.public_id)
+    if dispatched:
+        # The run that took its reports rested: they are delivered.
+        async with SessionLocal() as session:
+            await _mark_sent(session, agent.public_id, "delivered")
+            await session.commit()
     outcome = _AGENT_OUTCOME.get(run.status)
     if outcome is not None:
         await child_rested(agent.public_id, outcome)
@@ -240,6 +248,8 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
             await durable_turns.drop(session, ref=parent_public_id)
         elif not await _hold_parent(session, parent, held):
             return "none"
+        if parent is not None and not delivery.durable(parent):
+            await _recover_sent(session, parent)
         # The app stopped during the parent's turn on its last notice.
         recovery = await _recover(session, parent, parent_public_id)
         if recovery.notice is not None and parent is not None:
@@ -288,18 +298,22 @@ async def _ack_rows(
     session: AsyncSession, parent: Conversation | None, parent_public_id: str
 ) -> list[str]:
     """Acknowledge the parent's pending notices; the lines to tell it."""
-    # A deleted parent's reports are dropped.
+    # A deleted parent's reports are dropped, those sent but not taken too.
+    wanted = DELIVERABLE if parent else (*DELIVERABLE, SENT)
     rows = (
         await session.execute(
             select(SubSession)
             .where(
                 SubSession.parent_public_id == parent_public_id,
-                SubSession.handback_status.in_(DELIVERABLE),
+                SubSession.handback_status.in_(wanted),
             )
             .order_by(SubSession.finished_at, SubSession.id)
         )
     ).scalars()
-    status = "delivered" if parent else "skipped"
+    if parent is None:
+        status = "skipped"
+    else:
+        status = "delivered" if delivery.durable(parent) else SENT
     lines = []
     for row in list(rows):
         line = await _line(session, row) if parent else ""
@@ -349,3 +363,43 @@ async def flag_approvals(session: AsyncSession) -> set[str]:
             parents.add(row.parent_public_id or "")
     await session.commit()
     return parents - {""}
+
+
+async def _mark_sent(session: AsyncSession, parent_public_id: str, status: str) -> int:
+    done = await session.execute(
+        update(SubSession)
+        .where(
+            SubSession.parent_public_id == parent_public_id,
+            SubSession.handback_status == SENT,
+        )
+        .values(handback_status=status)
+        .execution_options(synchronize_session=False)
+    )
+    return rowcount(done)
+
+
+async def _recover_sent(session: AsyncSession, parent: Conversation) -> None:
+    """Reports sent to an agent at rest that no run of this process is taking.
+
+    Its current run changed since they were sent: the agent took them (it
+    resumes an interrupted run on its own). Otherwise the app stopped before
+    the message reached it: they are sent again with the next notice.
+    """
+    sent_at = (
+        await session.execute(
+            select(func.max(SubSession.updated_at)).where(
+                SubSession.parent_public_id == parent.public_id,
+                SubSession.handback_status == SENT,
+            )
+        )
+    ).scalar_one_or_none()
+    if sent_at is None:
+        return
+    run_id = getattr(parent.row, "current_run_id", None)
+    run = await session.get(AgentRun, run_id) if run_id else None
+    taken = run is not None and _aware(run.updated_at) >= _aware(sent_at)
+    await _mark_sent(session, parent.public_id, "delivered" if taken else "pending")
+
+
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
