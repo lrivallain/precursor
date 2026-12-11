@@ -5,6 +5,11 @@ for a topic or a chat (``services/turn``), a follow-up message for an agent. A
 conversation still busy (a turn generating, an agent running or waiting on an
 approval) keeps its wakeup until the next tick, so a wakeup never cuts into a
 running turn.
+
+A topic's or chat's wake message is stored, with a pending turn
+(``durable_turns``), in the commit that consumes the wakeup: a stop before its
+turn stores any reply runs it again after the restart; one cut mid-reply, or
+already answered, is dropped.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.config import Settings
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import AgentRun, AgentSession, Wakeup
-from precursor.backend.services import turn_lifecycle, wakeups
+from precursor.backend.services import durable_turns, turn_lifecycle, wakeups
 from precursor.backend.services.background_poll import BackgroundPoll
 from precursor.backend.services.events import (
     broadcast_events,
@@ -28,6 +33,7 @@ from precursor.backend.services.events import (
 # Agent states a wakeup waits out. ``blocked`` is not one: the agent asked a
 # question and stopped, and its own wakeup is a fine answer.
 _AGENT_BUSY = frozenset({"pending", "running", "needs_approval"})
+SOURCE = "wakeup"
 
 
 class WakeupTicker(BackgroundPoll):
@@ -42,6 +48,8 @@ class WakeupTicker(BackgroundPoll):
         # A Wake now nudge can land during a periodic tick: one scan at a time,
         # so a due wakeup is consumed (and dispatched) exactly once.
         self._scan = asyncio.Lock()
+        # Set by ``stop``: a turn cancelled then stays owed, to run after the restart.
+        self._stopping = False
 
     @property
     def poll_seconds(self) -> int:
@@ -51,18 +59,40 @@ class WakeupTicker(BackgroundPoll):
         # Each conversation woken is held from its check to its turn's start.
         async with self._scan:
             with contextlib.ExitStack() as held:
+                await self._recover(held)
                 await self._scan_due(held)
+
+    async def _recover(self, held: contextlib.ExitStack) -> None:
+        """Run again the wake turns a stop left before any reply; drop the others."""
+        woken: list[tuple[str, int, str, int]] = []
+        async with SessionLocal() as session:
+            for row in await durable_turns.owed(session, SOURCE):
+                try:
+                    # Busy: its turn runs here, or the user's does; try again later.
+                    held.enter_context(turn_lifecycle.reserved(row.kind, row.container_id))  # type: ignore[arg-type]
+                except turn_lifecycle.TurnBusy:
+                    continue
+                outcome, message = await durable_turns.outcome(session, row)
+                if outcome == "rerun" and message is not None:
+                    woken.append((row.kind, row.container_id, message.content, message.id))
+                else:
+                    await durable_turns.drop(session, row=row)
+            await session.commit()
+        with broadcast_events():
+            for kind, target_id, text, message_id in woken:
+                self._wake(kind, target_id, text, message_id)
 
     async def _scan_due(self, held: contextlib.ExitStack) -> None:
         async with SessionLocal() as session:
             due = await wakeups.due(session)
-            woken, consumed = [], False
+            woken: list[tuple[str, int, str, int | None]] = []
+            consumed = False
             for wakeup in due:
                 verdict = await _verdict(session, wakeup, held)
                 if verdict == "wait":
                     continue
                 if verdict == "wake":
-                    woken.append((wakeups.target_of(wakeup), wakeups.wake_message(wakeup)))
+                    woken.append(await _stage(session, wakeup))
                 await session.delete(wakeup)
                 consumed = True
             if not consumed:
@@ -72,25 +102,21 @@ class WakeupTicker(BackgroundPoll):
         # The turns may start inside a Wake now request: untag them from its
         # window, or that window would drop their events as its own echoes.
         with broadcast_events():
-            for (kind, target_id), message in woken:
-                self._wake(kind, target_id, message)
+            for kind, target_id, message, message_id in woken:
+                if message_id is not None:
+                    # Stored with the wakeup's consumption: show it now.
+                    await durable_turns.announce(kind, target_id)  # type: ignore[arg-type]
+                self._wake(kind, target_id, message, message_id)
 
-    def _wake(self, kind: str, target_id: int, message: str) -> None:
+    def _wake(self, kind: str, target_id: int, message: str, message_id: int | None) -> None:
         if kind == "agent":
             from precursor.backend.services.agents.manager import get_agent_manager
 
             manager = get_agent_manager()
             manager.enqueue(manager.send_message(target_id, message))
             return
-        from precursor.backend.services.turn import run_container_turn
-
         task = asyncio.create_task(
-            run_container_turn(
-                kind,  # type: ignore[arg-type]
-                target_id,
-                message,
-                message_kind=wakeups.MESSAGE_KIND_WAKEUP,
-            ),
+            self._turn(kind, target_id, message, message_id),
             name=f"wakeup-{kind}-{target_id}",
         )
         # Registered as the conversation's running turn, so Stop and clear-history
@@ -99,9 +125,31 @@ class WakeupTicker(BackgroundPoll):
         self._turns.add(task)
         task.add_done_callback(self._turns.discard)
 
+    async def _turn(self, kind: str, target_id: int, message: str, message_id: int | None) -> None:
+        from precursor.backend.services.turn import run_container_turn
+
+        try:
+            await run_container_turn(
+                kind,  # type: ignore[arg-type]
+                target_id,
+                message,
+                message_kind=wakeups.MESSAGE_KIND_WAKEUP,
+                user_message_id=message_id,
+            )
+        finally:
+            # Ended, failed or stopped by the user: owed no more. Not on
+            # shutdown, so the next start runs it again.
+            if message_id is not None and not self._stopping:
+                await durable_turns.clear(kind, target_id, message_id)
+
+    async def start(self) -> None:
+        self._stopping = False
+        await super().start()
+
     async def stop(self) -> None:
         """Stop polling, then cancel the turns still running: the MCP clients and
         agent services they use are closed right after."""
+        self._stopping = True
         await super().stop()
         turns = [t for t in self._turns if not t.done()]
         for task in turns:
@@ -135,3 +183,20 @@ async def _verdict(
 
 
 get_wakeup_ticker = WakeupTicker.instance
+
+
+async def _stage(session: AsyncSession, wakeup: Wakeup) -> tuple[str, int, str, int | None]:
+    """The turn a due wakeup sends; a topic's or chat's is stored with its pending turn."""
+    kind, target_id = wakeups.target_of(wakeup)
+    message = wakeups.wake_message(wakeup)
+    if kind == "agent":
+        return kind, target_id, message, None
+    row = await durable_turns.stage(
+        session,
+        kind,
+        target_id,
+        message,
+        message_kind=wakeups.MESSAGE_KIND_WAKEUP,
+        source=SOURCE,
+    )
+    return kind, target_id, message, row.user_message_id

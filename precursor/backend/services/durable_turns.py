@@ -34,7 +34,16 @@ async def stage(
     source: str,
     ref: str | None = None,
 ) -> PendingTurn:
-    """Store the turn's user message and its pending row, in the caller's transaction."""
+    """Store the turn's user message and its pending row, in the caller's transaction.
+
+    A chat left parked on an approval is moved on from, as a headless turn does
+    (``turn._user_turn``): its open approvals are settled first, so their "not
+    run" rows land before the message. ``announce`` once committed.
+    """
+    if kind == "chat":
+        from precursor.backend.services import approvals
+
+        await approvals.abandon_open(session, kind, container_id, commit=False)
     message = Message(role=MessageRole.USER, content=text, kind=message_kind)
     if kind == "topic":
         message.topic_id = container_id
@@ -55,6 +64,16 @@ async def stage(
     return row
 
 
+async def announce(kind: Kind, container_id: int) -> None:
+    """Show a staged turn's message (and settled approvals) once committed."""
+    from precursor.backend.services.events import publish_approval_changed
+    from precursor.backend.services.turn_engine import publish_container_changed
+
+    await publish_container_changed(kind, container_id)
+    if kind == "chat":
+        await publish_approval_changed(chat_id=container_id)
+
+
 async def find(
     session: AsyncSession, kind: str, container_id: int, *, source: str | None = None
 ) -> PendingTurn | None:
@@ -66,6 +85,14 @@ async def find(
         query = query.where(PendingTurn.source == source)
     found = await session.execute(query.order_by(PendingTurn.id.desc()).limit(1))
     return found.scalar_one_or_none()
+
+
+async def owed(session: AsyncSession, source: str) -> list[PendingTurn]:
+    """``source``'s pending turns, oldest first."""
+    found = await session.execute(
+        select(PendingTurn).where(PendingTurn.source == source).order_by(PendingTurn.id)
+    )
+    return list(found.scalars())
 
 
 async def refs(session: AsyncSession, source: str) -> set[str]:

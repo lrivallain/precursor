@@ -270,9 +270,7 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
             parent, _notice(lines), message_kind=MESSAGE_KIND_SUB_SESSION, user_message_id=stored
         )
     if stored is not None:
-        from precursor.backend.services.turn_engine import publish_container_changed
-
-        await publish_container_changed(parent.kind, parent.id)  # type: ignore[arg-type]
+        await durable_turns.announce(parent.kind, parent.id)  # type: ignore[arg-type]
     await publish_sub_session_changed(parent_public_id)
     return "started"
 
