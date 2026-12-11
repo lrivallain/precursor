@@ -272,14 +272,16 @@ class _SteeringProvider:
 
     def __init__(self) -> None:
         self.topic_id = 0
-        self.calls = 0
+        self.steered = False
 
     async def stream_chat(self, **_kwargs: Any) -> AsyncIterator[str]:
         yield ""
 
     async def stream_chat_with_tools(self, *, messages: Any, **_kwargs: Any) -> AsyncIterator[Any]:
-        self.calls += 1
-        if self.calls == 1:
+        # A background ticker may run another test's leftover turn through this
+        # provider too, so steer on this test's own message, not the first call.
+        if not self.steered and messages[-1].content == "write a poem":
+            self.steered = True
             queue = turn_steering.current_queue()
             assert queue is not None
             assert (
