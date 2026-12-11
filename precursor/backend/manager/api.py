@@ -24,6 +24,7 @@ from precursor import __version__
 from precursor.backend import desktop, instances, supervisor, supervisor_fleet, tray_instances
 from precursor.backend.instances import Instance
 from precursor.backend.manager import login_item
+from precursor.backend.quick import settings as quick_settings
 
 State = Literal["running", "stopped", "error"]
 
@@ -164,6 +165,13 @@ class ManagerApi:
             create_with="# Precursor settings for this instance (PRECURSOR_*).\n",
         )
 
+    def quick_prompt(self) -> quick_settings.QuickPromptInfo:
+        return quick_settings.describe()
+
+    @_serialised
+    def set_quick_prompt(self, enabled: bool, shortcut: str) -> quick_settings.QuickPromptInfo:
+        return quick_settings.update(bool(enabled), str(shortcut))
+
     def log_tail(self, name: str, lines: int) -> LogTail:
         path = tray_instances.log_file(tray_instances.row_of(_find(name)))
         return {"path": str(path), "lines": tail(path, int(lines))}
@@ -184,14 +192,19 @@ def _settings_error(instance: Instance) -> str | None:
     return None
 
 
+def state_of(row: tray_instances.Row) -> tuple[State, str | None]:
+    """How the window shows an instance's state, and why it is in error."""
+    # A stopped instance whose `.env` is broken polls as plainly stopped.
+    error = row.error or _settings_error(row.instance)
+    # Also one run in a terminal: no runtime state, but it holds its data.
+    running = row.running or instances.data_dir_in_use(row.instance.data_dir)
+    return ("error" if error else "running" if running else "stopped"), error
+
+
 def _describe(row: tray_instances.Row) -> InstanceRow:
     instance = row.instance
-    # A stopped instance whose `.env` is broken polls as plainly stopped.
-    error = row.error or _settings_error(instance)
+    state, error = state_of(row)
     recorded = row.status.state if row.running else None
-    # Also one run in a terminal: no runtime state, but it holds its data.
-    running = row.running or instances.data_dir_in_use(instance.data_dir)
-    state: State = "error" if error else "running" if running else "stopped"
     return {
         "name": instance.name,
         "is_default": instance.name == instances.DEFAULT,

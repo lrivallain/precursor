@@ -1,4 +1,4 @@
-"""The tray's menu: the Precursor Manager, the build, and quit.
+"""The tray's menu: the Precursor Manager, the quick prompt, the build, and quit.
 
 Everything about the instances themselves (open, start, stop, logs, data
 folders) lives in the Precursor Manager window (#590), so the menu only opens
@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from precursor.backend.tray import TrayApp
 
 MANAGER_LABEL = "Manage instances…"
+QUICK_LABEL = "Quick prompt…"
 
 
 def build(app: TrayApp) -> Any:
@@ -26,6 +27,8 @@ def items(app: TrayApp) -> list[Any]:
     return [
         # The default item: a click on the icon (Windows) opens the manager.
         pystray.MenuItem(MANAGER_LABEL, lambda *_: app.actions.open_manager(), default=True),
+        # A new chat or agent on any instance (#594), with its shortcut when set.
+        pystray.MenuItem(lambda _: quick_label(app), lambda *_: app.quick.show()),
         pystray.Menu.SEPARATOR,
         # Where this install stands (its version, or the build waiting), then
         # what a click does about it.
@@ -38,3 +41,8 @@ def items(app: TrayApp) -> list[Any]:
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit tray", app._quit),
     ]
+
+
+def quick_label(app: TrayApp) -> str:
+    keys = app.quick.label()
+    return f"{QUICK_LABEL}  {keys}" if keys else QUICK_LABEL

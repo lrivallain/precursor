@@ -119,6 +119,7 @@ menu keeps three things:
 
 ```
 Manage instances…
+Quick prompt…  ⌥⇧Space
 🟢 Up to date — 2026.9.0
 Check for updates
 Quit tray
@@ -127,6 +128,7 @@ Quit tray
 | Entry | Does |
 | --- | --- |
 | **Manage instances…** | opens [Precursor Manager](#precursor-manager), where you open, start, stop and restart instances and reach their data folders and logs (also a click on the icon itself, on Windows) |
+| **Quick prompt…** | opens the [quick prompt](/features/quick-prompt) bar, to start a chat or an agent on any instance; its global shortcut follows |
 | status line | where this install stands, led by a bullet (below) |
 | **Check for updates** | becomes *"Update to … and restart"* once a newer build exists |
 | **Quit tray** | closes the icon only |
@@ -349,7 +351,9 @@ version and data folder. From there you can:
   (the place to look when its settings can't be read);
 - turn its login item on or off;
 - add an instance (name, port, colour), recolour one with a named or a custom
-  colour, rename it, or remove it, optionally with its data folder.
+  colour, rename it, or remove it, optionally with its data folder;
+- set or turn off the [quick prompt](/features/quick-prompt)'s global shortcut
+  (**Quick prompt** at the bottom of the instance list).
 
 A running instance can't be renamed or removed: stop it first. `default` can't
 be renamed or removed, and keeps the Precursor logo. Renaming moves the data

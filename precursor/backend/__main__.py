@@ -14,8 +14,7 @@ Two modes:
   are managed together and shut down on Ctrl-C. Requires a source checkout
   (``uv run precursor --dev``).
 
-Two sub-commands sit alongside them, for running Precursor as a managed
-background app rather than in a terminal:
+Sub-commands sit alongside them; these two run Precursor in the background:
 
 * ``precursor service …`` — start/stop/restart a detached instance, register it
   as a login item, and update it in place (:mod:`precursor.backend.service_cli`).
@@ -726,7 +725,7 @@ def _ensure_stdio() -> None:
     """
     if sys.stdout is not None and sys.stderr is not None:
         return
-    kind = sys.argv[1] if sys.argv[1:2] in (["tray"], ["manager"]) else "app"
+    kind = sys.argv[1] if sys.argv[1:2] in (["tray"], ["manager"], ["quick"]) else "app"
     try:
         logs = Path(get_settings().logs_dir)
         logs.mkdir(parents=True, exist_ok=True)
@@ -750,6 +749,7 @@ _SUBCOMMANDS = {
     "validate": "precursor.backend.services.definitions.cli",
     "instance": "precursor.backend.instance_cli",
     "manager": "precursor.backend.manager.window",
+    "quick": "precursor.backend.quick.window",
 }
 
 

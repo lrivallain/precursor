@@ -28,6 +28,8 @@ precursor/backend/
       workflow_engine/   the workflow coordinator, one module per concern; workflow.py re-exports it
     manager/         `precursor manager`: the Precursor Manager window (pywebview) and the
                      bridge its page calls (ManagerApi)
+    quick/           `precursor quick`: the quick prompt bar (pywebview), its global shortcut
+                     (registered by the tray) and its settings
     mcp/             MCP client (client.py) and built-in servers
       precursor_tools/   tools of the built-in "precursor" server, one module per group
 frontend/src/
@@ -43,6 +45,7 @@ frontend/src/
                      section, selection, controllers, sidebar, main pane, document title)
     manager/         the Precursor Manager page (second Vite entry, manager.html): talks to
                      Python only through the pywebview bridge (bridge.ts)
+  quick/             the quick prompt page (third Vite entry, quick.html), same bridge pattern
     settings/        the settings panel's tabs, their state hooks and cards
     agent/           the agent cockpit (AgentView): timeline, panes, insights rail, start form
 tests/               pytest suite (backend); frontend unit tests sit next to the code (*.test.ts)
@@ -65,6 +68,7 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | Add, rename, recolour or remove a named instance; the next free port; whether `remove` would delete its data | `instances.add`, `rename`, `set_color`, `remove`, `suggest_port`, `owns_data` | `instances.py` |
 | An instance's state (the tray's icon, Precursor Manager), and per-instance actions: open, data folder, log | `tray_instances.poll` / `row_of`, `open_in_browser`, `reveal_data_dir`, `open_log_file`, `log_file` | `tray_instances.py` |
 | An action of the Precursor Manager window (a method the page calls through pywebview's `js_api`) | a method on `ManagerApi` returning a fresh `Snapshot`; a login item around a change: `manager.login_item` (`lifted`, `rename_with_login_item`, also used by `instance rename`); open the window from another process: `manager.launch.spawn` | `manager/api.py`, `manager/login_item.py`, `manager/launch.py` |
+| Another pywebview window (its own process, spawned by the tray), or a system-wide shortcut | `manager.window` (`page(name)`, `gui_kwargs`), `manager.launch` (`command(*args)`, `error_log(name)`); `quick.hotkey.register(shortcut.parse(spec), callback)` | `manager/`, `quick/` |
 | Where the built SPA or docs are (wheel or checkout) | `frontend_dist_dir`, `website_dist_dir` | `frontend_assets.py` |
 | An inter-process lock on a file, or "is a live process using this data dir" (released by the OS when the process dies) | `file_lock.lock(handle, blocking=)` / `unlock`; `instances.claim_data_dir` / `data_dir_in_use` | `file_lock.py`, `instances.py` |
 | DB session in a route | `Depends(get_session)` | `db.py` |
@@ -120,6 +124,8 @@ Conventions that keep this reusable:
 | A new kind of resize or a value persisted in localStorage | `usePersistedState`, `useMouseDrag`, `clamp` | `lib/resizeCore.ts` |
 | Hover hints | `data-tooltip="..."` (not `title`) | `components/Tooltip.tsx` |
 | The logo in any colour, as a data URL (one fetch per colour) | `useTintedLogo(color)`, `instanceLogoStore`; the colour the app shows for an instance: `instanceColor(name, color)` | `lib/instanceLogoStore.ts`, `lib/instanceIdentity.ts` |
+| A page in a pywebview window (Precursor Manager, the quick prompt): wait for its bridge, try it with `?fake` | `watchPywebview`, `bridgeSource`, `errorMessage` | `lib/pywebviewBridge.ts` |
+| A global shortcut as text: record it from a key press, write it the OS's way | `recordShortcut`, `shortcutLabel` | `lib/globalShortcut.ts` |
 | Close a modal on Escape | `useEscapeKey(onClose)` | `lib/useEscapeKey.ts` |
 | A confirmation dialog | `useConfirm()` | `components/ConfirmDialog.tsx` |
 | A dropdown | `Select` | `components/Select.tsx` |

@@ -144,6 +144,7 @@ export default withMermaid(
             { text: "Keyboard shortcuts", link: "/features/keyboard-shortcuts" },
             { text: "Accessibility", link: "/features/accessibility" },
             { text: "Background app", link: "/features/background-app" },
+            { text: "Quick prompt", link: "/features/quick-prompt" },
             { text: "Anonymous usage data", link: "/features/telemetry" },
             { text: "Plugins", link: "/features/plugins" },
           ],

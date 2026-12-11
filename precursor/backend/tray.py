@@ -46,6 +46,7 @@ from precursor.backend import (
 )
 from precursor.backend.config import get_settings
 from precursor.backend.logging_config import TRAY_LOG_FILENAME, configure_logging, log_path
+from precursor.backend.quick.tray_hook import QuickPromptHook
 from precursor.backend.services import update_prefs, updates
 
 logger = logging.getLogger(__name__)
@@ -293,6 +294,8 @@ class TrayApp:
         # tooltip counts them.
         self._rows = tray_instances.poll()
         self.actions = tray_instances.Actions(self._notify)
+        # The quick prompt's global shortcut and its window (#594).
+        self.quick = QuickPromptHook(self._notify, _on_ui_thread)
         self._update: updates.UpdateInfo | None = None
         self._busy: str | None = None
         self._icon: Any | None = None
@@ -522,6 +525,7 @@ class TrayApp:
 
     def _quit(self, *_: object) -> None:
         self._stop.set()
+        self.quick.stop()
         if self._icon is not None:
             self._icon.stop()
 
@@ -608,6 +612,8 @@ class TrayApp:
         first = True
         while not self._stop.wait(_POLL_SECONDS):
             try:
+                # A shortcut saved in Precursor Manager since the last poll.
+                self.quick.refresh()
                 self._refresh()
             except Exception:
                 # A dead poll thread would freeze the icon on stale state.
@@ -633,6 +639,9 @@ class TrayApp:
             menu=self._build_menu(),
         )
         threading.Thread(target=self._poll_loop, daemon=True).start()
+        # On this (the main) thread: pystray has already made the app the
+        # Carbon shortcut is delivered to; its run loop starts just below.
+        self.quick.refresh()
         if self._auto_checks():
             self._in_background("checking for updates", self._refresh_update_info)
         _record_self()

@@ -1,6 +1,7 @@
 // The Manager page talks to Python only through pywebview's js_api bridge
 // (precursor/backend/manager/api.py): no HTTP API, nothing a browser can reach.
 // Each call returns a Promise; a failure rejects with a user-facing message.
+import { errorMessage, watchPywebview, type Listener, type PywebviewHost } from "../lib/pywebviewBridge";
 
 export type InstanceState = "running" | "stopped" | "error";
 
@@ -41,6 +42,19 @@ export interface LogTail {
   lines: string[];
 }
 
+/** The quick prompt's global shortcut, and whether the tray registered it. */
+export type ShortcutState = "active" | "pending" | "no_tray" | "failed" | "unsupported" | "off";
+
+export interface QuickPromptInfo {
+  enabled: boolean;
+  /** As saved: "alt+shift+space". */
+  shortcut: string;
+  /** As the OS writes it: "⌥⇧Space", "Alt+Shift+Space". */
+  label: string;
+  state: ShortcutState;
+  error: string | null;
+}
+
 export interface ManagerBridge {
   snapshot(): Promise<Snapshot>;
   add(name: string, port: number | null, color: string): Promise<Snapshot>;
@@ -59,58 +73,23 @@ export interface ManagerBridge {
   open_log(name: string): Promise<null>;
   edit_env(name: string): Promise<null>;
   log_tail(name: string, lines: number): Promise<LogTail>;
+  quick_prompt(): Promise<QuickPromptInfo>;
+  set_quick_prompt(enabled: boolean, shortcut: string): Promise<QuickPromptInfo>;
 }
 
 /** Where pywebview injects its bridge (the window, or a stand-in in tests). */
-export type BridgeHost = Pick<EventTarget, "addEventListener" | "removeEventListener"> & {
-  pywebview?: { api?: Partial<ManagerBridge> };
-};
-
-function ready(host: BridgeHost): ManagerBridge | null {
-  const api = host.pywebview?.api;
-  // pywebview fills `api` method by method before `pywebviewready`.
-  return api && typeof api.snapshot === "function" ? (api as ManagerBridge) : null;
-}
+export type BridgeHost = PywebviewHost<ManagerBridge>;
 
 /** Told the bridge, or null when it hasn't come in time (and again if it comes late). */
-export type BridgeListener = (bridge: ManagerBridge | null) => void;
+export type BridgeListener = Listener<ManagerBridge>;
 
-/**
- * Calls `onBridge` with the bridge once pywebview has injected it. After
- * `timeoutMs` without one it calls `onBridge(null)` (the page may have been
- * opened outside the Manager's window), but keeps listening: a bridge that
- * comes late (a slow start) still replaces the notice. Returns the unsubscribe.
- */
+/** The Manager's bridge once pywebview has injected it (see `watchPywebview`). */
 export function watchBridge(
   onBridge: BridgeListener,
   timeoutMs = 3000,
   host: BridgeHost = window as BridgeHost,
 ): () => void {
-  const now = ready(host);
-  if (now) {
-    onBridge(now);
-    return () => {};
-  }
-  const stop = () => {
-    clearTimeout(timer);
-    host.removeEventListener("pywebviewready", onReady);
-  };
-  const onReady = () => {
-    const bridge = ready(host);
-    if (!bridge) return;
-    stop();
-    onBridge(bridge);
-  };
-  const timer = setTimeout(() => onBridge(null), timeoutMs);
-  host.addEventListener("pywebviewready", onReady);
-  return stop;
+  return watchPywebview<ManagerBridge>("snapshot", onBridge, timeoutMs, host);
 }
 
-/** The readable sentence of a rejected bridge call. */
-export function errorMessage(error: unknown): string {
-  const raw =
-    error && typeof error === "object" && "message" in error
-      ? String((error as { message: unknown }).message)
-      : String(error);
-  return raw.replace(/^\w*Error:\s*/, "") || "Something went wrong.";
-}
+export { errorMessage };
