@@ -27,13 +27,32 @@ _HOTKEY_ID = 1
 _REGISTER_TIMEOUT = 5.0
 
 
-def virtual_key(key: str) -> int:
-    """The ``VK_*`` code of a key :mod:`shortcut` accepts."""
+# Scan codes of the keys by position (set 1, as named on a US layout): the
+# recorder stores positions (``KeyboardEvent.code``), as macOS key codes are.
+_SCAN_CODES = {
+    **dict(zip("qwertyuiop", range(0x10, 0x1A), strict=True)),
+    **dict(zip("asdfghjkl", range(0x1E, 0x27), strict=True)),
+    **dict(zip("zxcvbnm", range(0x2C, 0x33), strict=True)),
+    **dict(zip("1234567890", range(0x02, 0x0C), strict=True)),
+}
+_MAPVK_VSC_TO_VK = 1
+
+
+def virtual_key(key: str, layout_vk: Callable[[int], int] | None = None) -> int:
+    """The ``VK_*`` code of a key :mod:`shortcut` accepts.
+
+    Letters and digits name a position: ``layout_vk`` turns its scan code into
+    the virtual key the keyboard layout puts there (on a German layout, the
+    key where a US one has Y is VK_Z), so the shortcut fires on the key that
+    was recorded.
+    """
     if key == "space":
         return 0x20
     if key.startswith("f") and key[1:].isdigit():
         return 0x6F + int(key[1:])  # VK_F1 is 0x70
-    return ord(key.upper())
+    scan = _SCAN_CODES.get(key)
+    mapped = layout_vk(scan) if layout_vk and scan is not None else 0
+    return mapped or ord(key.upper())
 
 
 class _Registration:
@@ -55,6 +74,13 @@ class _Registration:
         if self._error:
             raise HotkeyError(self._error)
 
+    def _vk(self, user32: Any) -> int:  # pragma: no cover - needs Windows
+        # This thread's layout, read once: a later layout change takes effect
+        # when the shortcut is registered again.
+        return virtual_key(
+            self._shortcut.key, lambda scan: user32.MapVirtualKeyW(scan, _MAPVK_VSC_TO_VK)
+        )
+
     def _run(self) -> None:  # pragma: no cover - needs a Windows message loop
         from ctypes import wintypes
 
@@ -62,7 +88,7 @@ class _Registration:
         kernel32: Any = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
         self._thread_id = kernel32.GetCurrentThreadId()
         modifiers = sum(_MODIFIERS[m] for m in self._shortcut.modifiers) | _MOD_NOREPEAT
-        if not user32.RegisterHotKey(None, _HOTKEY_ID, modifiers, virtual_key(self._shortcut.key)):
+        if not user32.RegisterHotKey(None, _HOTKEY_ID, modifiers, self._vk(user32)):
             code = ctypes.get_last_error()  # type: ignore[attr-defined]
             self._error = (
                 "Another app already uses this shortcut: pick another one."

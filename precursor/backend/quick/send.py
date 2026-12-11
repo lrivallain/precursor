@@ -8,6 +8,7 @@ spawns an agent (with or without a topic). A stopped instance is started first.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Any, TypedDict
 from urllib.parse import urlsplit
@@ -20,6 +21,7 @@ from precursor.backend.quick.prefs import Mode
 
 _TIMEOUT = 20.0
 _TOPICS_SHOWN = 50
+_SETTLE = 10.0  # how long to wait for an instance that is starting
 
 
 class SendError(Exception):
@@ -55,13 +57,15 @@ def find(name: str) -> Instance:
 
 
 def running_url(instance: Instance) -> str | None:
-    """The base URL of the instance when it runs, else ``None``."""
-    state = tray_instances.row_of(instance).status.state
-    if state is not None:
-        return state.url
-    # Run in a terminal: nothing recorded, but it serves on its port.
-    if instances.data_dir_in_use(instance.data_dir):
-        return f"http://127.0.0.1:{instances.port_of(instance)}/"
+    """The base URL the instance recorded, while it runs; else ``None``.
+
+    Not ``instances.running_url``: ``supervisor.status`` also clears a state
+    its dead process left behind.
+    """
+    status = tray_instances.row_of(instance).status
+    # A dead process can leave its state behind (``stale``): not running.
+    if status.running and status.state is not None:
+        return status.state.url
     return None
 
 
@@ -70,6 +74,18 @@ def ensure_running(instance: Instance) -> str:
     url = running_url(instance)
     if url:
         return url
+    if instances.data_dir_in_use(instance.data_dir):
+        # Starting (it records its address once it answers), or run in a
+        # terminal, which records none: its port may then not be the configured
+        # one (``--port``, a bumped port), so guess none.
+        url = _settled_url(instance)
+        if url:
+            return url
+        raise SendError(
+            f"{instance.name} is still starting, or runs in a terminal where the quick "
+            "prompt can't reach it. Send again in a moment, or stop it there: the bar "
+            "then starts it in the background."
+        )
     try:
         status = supervisor.start(cfg=instance.settings())
     except (supervisor.SupervisorError, instances.InstanceError) as exc:
@@ -77,6 +93,16 @@ def ensure_running(instance: Instance) -> str:
     if status.state is None:  # pragma: no cover - start() raises instead
         raise SendError(f"{instance.name} did not start.")
     return status.state.url
+
+
+def _settled_url(instance: Instance) -> str | None:
+    deadline = time.monotonic() + _SETTLE
+    while time.monotonic() < deadline:
+        time.sleep(0.5)
+        url = running_url(instance)
+        if url:
+            return url
+    return None
 
 
 def _detail(response: httpx.Response) -> str:
@@ -90,7 +116,8 @@ def _detail(response: httpx.Response) -> str:
 
 def _call(method: str, base: str, path: str, **kwargs: Any) -> Any:
     try:
-        with httpx.Client(base_url=base, timeout=_TIMEOUT) as client:
+        # Loopback only: never through a proxy from the environment (HTTP_PROXY...).
+        with httpx.Client(base_url=base, timeout=_TIMEOUT, trust_env=False) as client:
             response = client.request(method, path, **kwargs)
     except httpx.HTTPError as exc:
         raise SendError(f"Could not reach the instance: {exc}") from exc

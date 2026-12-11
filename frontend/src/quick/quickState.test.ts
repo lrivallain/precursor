@@ -6,7 +6,9 @@ import {
   agentBlocker,
   digitHint,
   initialInstance,
+  composing,
   keyAction,
+  pressOf,
   placeholder,
   sendingLabel,
   type KeyPress,
@@ -43,6 +45,16 @@ describe("accentOf", () => {
 });
 
 describe("keyAction", () => {
+  it("leaves keys to an input method while it composes", () => {
+    expect(keyAction(key("Enter", { isComposing: true }), true)).toBeNull();
+    expect(keyAction(key("Enter", { keyCode: 229 }), true)).toBeNull();
+    expect(keyAction(key("Escape", { isComposing: true }), true)).toBeNull();
+    // A React event: the synthetic one has no isComposing, its native event does.
+    const react = { isComposing: undefined, nativeEvent: key("Enter", { isComposing: true }) };
+    expect(keyAction(pressOf(react), true)).toBeNull();
+    expect(composing(key("a"))).toBe(false);
+  });
+
   it("sends on Enter, and opens too with the command key", () => {
     expect(keyAction(key("Enter"), true)).toEqual({ type: "send", open: false });
     expect(keyAction(key("Enter", { metaKey: true }), true)).toEqual({ type: "send", open: true });

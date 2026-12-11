@@ -75,6 +75,15 @@ def test_windows_virtual_keys() -> None:
     assert hotkey_windows.virtual_key("f12") == 0x7B
 
 
+def test_windows_letters_follow_the_keyboard_layout() -> None:
+    # German QWERTZ: the key a US layout calls Y (scan code 0x15) is Z.
+    qwertz = {0x15: ord("Z"), 0x2C: ord("Y")}
+    assert hotkey_windows.virtual_key("y", lambda sc: qwertz.get(sc, 0)) == ord("Z")
+    assert hotkey_windows.virtual_key("z", lambda sc: qwertz.get(sc, 0)) == ord("Y")
+    # Unmapped: the US key.
+    assert hotkey_windows.virtual_key("k", lambda _sc: 0) == ord("K")
+
+
 def test_no_global_shortcut_where_the_os_has_no_api(monkeypatch: pytest.MonkeyPatch) -> None:
     assert hotkey.supported("darwin") and hotkey.supported("win32")
     assert not hotkey.supported("linux")
@@ -577,10 +586,42 @@ def test_the_bar_is_centred_near_the_top() -> None:
     assert placement.top_left(_Screen(1440, -200, 2560, 1440), 680) == (1440 + 940, -200 + 316)
 
 
-def test_an_instance_run_in_a_terminal_is_reached_on_its_port(
+def test_an_instance_run_in_a_terminal_is_not_guessed_at(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_running(monkeypatch)
     monkeypatch.setattr(send.instances, "data_dir_in_use", lambda _d: True)
-    port = instances.port_of(instances.default_instance())
-    assert send.running_url(instances.default_instance()) == f"http://127.0.0.1:{port}/"
+    monkeypatch.setattr(send, "_SETTLE", 0.0)
+    assert send.running_url(instances.default_instance()) is None
+    with pytest.raises(send.SendError, match="still starting, or runs in a terminal"):
+        send.send("default", "chat", "hi")
+
+
+def test_an_instance_that_is_starting_is_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(send.instances, "data_dir_in_use", lambda _d: True)
+    monkeypatch.setattr(send.time, "sleep", lambda _s: None)
+    answers = iter([None, None, "http://127.0.0.1:9100/"])
+    monkeypatch.setattr(send, "running_url", lambda _i: next(answers))
+    assert send.ensure_running(instances.default_instance()) == "http://127.0.0.1:9100/"
+
+
+def test_a_stale_state_is_not_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    stale = supervisor.Status(False, runtime_state(9100), stale=True)
+    monkeypatch.setattr(send.tray_instances.supervisor_fleet, "status_of", lambda _i: stale)
+    assert send.running_url(instances.default_instance()) is None
+
+
+def test_local_calls_ignore_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    seen: list[dict[str, Any]] = []
+    real = httpx.Client
+
+    def client(**kw: Any) -> httpx.Client:
+        seen.append(kw)
+        handler = httpx.MockTransport(lambda _r: httpx.Response(200, json={}))
+        return real(transport=handler, base_url=kw["base_url"])
+
+    monkeypatch.setattr(send.httpx, "Client", client)
+    send._call("GET", "http://127.0.0.1:1/", "/api/settings")
+    assert seen[0]["trust_env"] is False

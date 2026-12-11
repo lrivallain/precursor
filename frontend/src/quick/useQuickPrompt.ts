@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { errorMessage } from "../lib/pywebviewBridge";
 import type { InstanceContext, Mode, QuickBridge, QuickInstance, QuickSnapshot } from "./bridge";
-import { agentBlocker, initialInstance, keyAction } from "./quickState";
+import { agentBlocker, composing, initialInstance, keyAction, pressOf } from "./quickState";
 
 export const SHOW_EVENT = "precursor:quick-show";
 export type Menu = "instance" | "topic" | null;
@@ -78,14 +78,36 @@ export function useQuickPrompt(bridge: QuickBridge, mac: boolean) {
     input.current?.focus();
   }, [load, setError]);
 
+  // Read by the window listeners, which must not be re-added (and the bar
+  // reset) each time sending starts or ends.
+  const sending = useRef(false);
+  sending.current = busy;
+
   useEffect(() => {
     void reset();
-    const onShow = () => void reset();
+    // Shown again while it sends: keep the prompt, a failed send needs it.
+    const onShow = () => void (sending.current || reset());
     window.addEventListener(SHOW_EVENT, onShow);
     return () => window.removeEventListener(SHOW_EVENT, onShow);
   }, [reset]);
 
   const hide = useCallback(() => void bridge.hide().catch(() => {}), [bridge]);
+
+  // Escape anywhere in the bar (a focused button, say): close the menu, or the bar.
+  const menuOpen = useRef(false);
+  menuOpen.current = menu !== null;
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || composing(e)) return;
+      e.preventDefault();
+      if (menuOpen.current) {
+        setMenu(null);
+        input.current?.focus(); // the focused menu row goes away
+      } else if (!sending.current) hide();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hide]);
 
   // Like Spotlight: clicking elsewhere puts it away (not while it sends).
   useEffect(() => {
@@ -132,7 +154,7 @@ export function useQuickPrompt(bridge: QuickBridge, mac: boolean) {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    const action = keyAction(e, mac);
+    const action = keyAction(pressOf(e), mac);
     if (!action) return;
     e.preventDefault();
     if (action.type === "send") void send(action.open);

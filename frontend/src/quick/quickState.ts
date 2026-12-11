@@ -24,6 +24,20 @@ export interface KeyPress {
   shiftKey: boolean;
   altKey: boolean;
   isComposing?: boolean;
+  keyCode?: number;
+}
+
+/**
+ * An input method is composing: its Enter or Escape belongs to the candidate.
+ * WebKit reports the key that confirms one as keyCode 229, composing or not.
+ */
+export function composing(e: Pick<KeyPress, "isComposing" | "keyCode">): boolean {
+  return Boolean(e.isComposing) || e.keyCode === 229;
+}
+
+/** The key press of a React event: only its native event knows about composition. */
+export function pressOf(e: { nativeEvent: KeyPress }): KeyPress {
+  return e.nativeEvent;
 }
 
 export type KeyAction =
@@ -34,7 +48,7 @@ export type KeyAction =
 
 /** What a key press in the prompt does; null leaves it to the text area. */
 export function keyAction(e: KeyPress, mac: boolean): KeyAction | null {
-  if (e.isComposing) return null;
+  if (composing(e)) return null;
   const command = mac ? e.metaKey : e.ctrlKey;
   if (e.key === "Enter" && !e.shiftKey) return { type: "send", open: command };
   if (e.key === "Escape") return { type: "escape" };

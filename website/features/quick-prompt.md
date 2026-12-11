@@ -21,7 +21,10 @@ model and role pickers:
   instance's colour; click it (or press **⌘1**…**⌘9**, **Ctrl+1**…**Ctrl+9** on
   Windows and Linux) to pick another one. The bar's border, cursor and send
   button take the same colour, so you see where the prompt goes before sending.
-  A stopped instance is dimmed: it starts when you send.
+  A stopped instance is dimmed: it starts when you send. An instance run in a
+  terminal (`precursor` in the foreground) can't be reached from the bar: stop
+  it there, and the bar starts it in the background when you send. One still
+  starting is waited for a few seconds.
 - **Chat or agent** (**Tab** switches). An agent needs nothing more than the
   prompt; it can also work in a topic, picked from the **No topic** menu once
   the instance runs. When Agents mode is off on that instance, the bar says so.
@@ -51,7 +54,9 @@ The dialog also says where the shortcut stands: working, waiting for the tray
 to pick up a change (a few seconds), refused because another app already uses
 it, or inactive because the tray isn't running. The shortcut belongs to the
 menu-bar icon: it works while the icon runs (`precursor tray`, started at login
-by the install script).
+by the install script). The shortcut keeps the key you pressed by its place on
+the keyboard, and names it as a US keyboard does (on AZERTY, the A key shows
+as Q).
 
 ## Platforms
 

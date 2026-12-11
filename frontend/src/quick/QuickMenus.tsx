@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { InstanceLogo } from "../manager/InstanceLogo";
 import { StateDot } from "../manager/StateBadge";
 import type { QuickInstance, QuickTopic } from "./bridge";
-import { digitHint } from "./quickState";
+import { composing, digitHint } from "./quickState";
 
 const PANEL = "mt-1.5 rounded-xl border border-border bg-surface p-1 text-sm";
 const ROW = "grid w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-border/50";
@@ -88,6 +88,7 @@ export function TopicMenu({
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
         onKeyDown={(e) => {
+          if (composing(e.nativeEvent)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             onChoose(shown[0]?.id ?? null);
