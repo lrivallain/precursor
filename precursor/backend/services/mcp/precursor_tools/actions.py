@@ -5,18 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote as quote_url
 
-from sqlalchemy import select
-
 from precursor.backend.db import SessionLocal
-from precursor.backend.models import (
-    Message,
-    MessageRole,
-    Topic,
-)
+from precursor.backend.models import Topic
 from precursor.backend.services.app_settings import (
     resolve_scheduled_run_timeout_seconds,
 )
 from precursor.backend.services.links import app_base_url
+from precursor.backend.services.mcp.precursor_tools._app import route_call
 
 if TYPE_CHECKING:
     pass
@@ -138,6 +133,11 @@ async def post_message(topic_id: int, content: str) -> dict[str, Any]:
     does NOT re-expose Precursor's own MCP tools, so it can't recursively call
     ``post_message``.
 
+    A topic runs one turn at a time: while another turn runs there (the user's
+    reply, a scheduled run, your own turn when you post to your own topic) this
+    returns a busy error and posts nothing; try again later. The turn runs in
+    the Precursor app, which must be running, so the user sees it and can stop it.
+
     The result echoes the destination under ``topic`` (``title``, slug ``path``
     and in-app ``url``). Report *those* back to the user rather than the numeric
     id, which is an internal detail they never see and cannot check.
@@ -146,8 +146,11 @@ async def post_message(topic_id: int, content: str) -> dict[str, Any]:
         return {"error": _GATED.format(section="post_message")}
     if not content.strip():
         return {"error": "content must not be empty"}
-    # Imported lazily: pulls in the LLM/MCP stack we don't need for read tools.
-    from precursor.backend.services.turn import run_topic_turn_with_timeout
+    # Imported lazily: pulls in the router and turn stack the read tools don't need.
+    from pydantic import ValidationError
+
+    from precursor.backend.routers.chat import post_headless
+    from precursor.backend.schemas import HeadlessPost
 
     async with SessionLocal() as session:
         topic = await session.get(Topic, topic_id)
@@ -157,29 +160,28 @@ async def post_message(topic_id: int, content: str) -> dict[str, Any]:
         timeout = await resolve_scheduled_run_timeout_seconds(session)
 
     try:
-        await run_topic_turn_with_timeout(topic_id, content, timeout=float(timeout))
-    except TimeoutError:
-        return {"error": f"Assistant turn timed out after {timeout}s"}
-
-    async with SessionLocal() as session:
-        latest = (
-            (
-                await session.execute(
-                    select(Message)
-                    .where(Message.topic_id == topic_id)
-                    .where(Message.role == MessageRole.ASSISTANT)
-                    .order_by(Message.created_at.desc())
-                    .limit(1)
-                )
-            )
-            .scalars()
-            .first()
+        payload = HeadlessPost(content=content)
+    except ValidationError as exc:
+        return {"error": f"content is not valid: {exc.errors()[0]['msg']}"}
+    answer: dict[str, Any] = await route_call(
+        "POST",
+        f"/api/topics/{topic_id}/messages/headless",
+        lambda session: post_headless(topic_id, payload, session),
+        payload.model_dump(),
+        timeout=float(timeout) + 30,  # the turn's own timeout answers first
+    )
+    if "error" in answer:
+        return answer
+    if answer["reply"] is None:
+        note = (
+            "The turn waits for a tool approval in the app"
+            if answer["awaiting_approval"]
+            else "No assistant reply produced"
         )
-    if latest is None:
-        return {
-            "topic_id": topic_id,
-            "topic": ref,
-            "reply": None,
-            "note": "No assistant reply produced",
-        }
-    return {"topic_id": topic_id, "topic": ref, "reply": latest.content, "message_id": latest.id}
+        return {"topic_id": topic_id, "topic": ref, "reply": None, "note": note}
+    return {
+        "topic_id": topic_id,
+        "topic": ref,
+        "reply": answer["reply"],
+        "message_id": answer["message_id"],
+    }

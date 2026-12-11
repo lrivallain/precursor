@@ -7,11 +7,16 @@ the app over loopback.
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, Any
 
 from precursor.backend.services.links import app_base_url
 
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
 AppResult = tuple[Any, dict[str, Any] | None]
+Local = Callable[["AsyncSession"], Awaitable[Any]]
 
 
 async def app_call(
@@ -43,3 +48,29 @@ async def app_post(path: str, payload: dict[str, Any] | None = None) -> dict[str
     """POST to the app; the error dict on failure, else ``None``."""
     _, error = await app_call("POST", path, payload)
     return error
+
+
+async def route_call(
+    method: str,
+    path: str,
+    local: Local,
+    payload: dict[str, Any] | None = None,
+    *,
+    timeout: float = 30.0,
+) -> Any:
+    """The route's answer: in-process when this is the app (``local``, the route's
+    handler), else over loopback; an ``{"error": ...}`` dict when it refuses."""
+    from fastapi import HTTPException
+    from fastapi.encoders import jsonable_encoder
+
+    from precursor.backend.db import SessionLocal
+    from precursor.backend.services.events import is_app_process
+
+    if is_app_process():
+        try:
+            async with SessionLocal() as session:
+                return jsonable_encoder(await local(session))
+        except HTTPException as exc:
+            return {"error": str(exc.detail)}
+    data, error = await app_call(method, path, payload, timeout=timeout)
+    return error if error is not None else data

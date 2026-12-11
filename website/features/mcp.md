@@ -238,7 +238,7 @@ Only the tools of exposed sections are advertised.
 | Topics, messages, chats, agents, live | Read topics (with their slug `path`), messages (with a `permalink` per message), chats, agent tasks, meetings. |
 | Search | Substring search across every exposed surface; each hit names its `accessor` (`get_chat`, `get_agent`, …). |
 | [IQ](/features/iq) (`iq`, `iq_ask`) | `retrieve` (ranked, cited passages) and `ask` (a cited answer). Each hit is gated by its source's section. |
-| Notes and posting | `append_note` files text into a topic; `post_message` runs a full reply. Both return the topic's title, path and URL. |
+| Notes and posting | `append_note` files text into a topic; `post_message` runs a full reply, in the app (it must be running), and answers busy while another turn runs in the topic. Both return the topic's title, path and URL. |
 | [Side chats](/features/chats#side-chats) (`side_chats`) | `create_side_chat` from a topic, a reply or a quote. |
 | [Step plans](/features/step-by-step) (`step_plans`) | `create_step_plan`, `list_step_plans`, `get_step_plan`, `amend_step_plan`, `edit_step_plan`, `run_step_plan`, `pause_step_plan`. |
 | Skills, memory (`memory_write`), schedules, reminders | Read and manage them. |
@@ -322,9 +322,9 @@ kept on the books when it is deleted. The budget counts
 turns, not tokens: a turn can't be stopped halfway through.
 
 **One turn at a time.** A conversation never runs two turns at once: a
-message you send while a sub-session turn (or a wakeup, a step-by-step turn) is
-starting there is refused with "A turn is already running", and your text goes
-back to the composer. A queued child the user is talking to waits until that turn ends.
+message you send while a sub-session turn (or a wakeup, a step-by-step turn, a
+scheduled run) is starting there is refused with "A turn is already running",
+and your text goes back to the composer; `post_message` answers busy. A queued child the user is talking to waits until that turn ends.
 
 **In the app.** A conversation with children shows a **Sub-sessions** strip
 above its composer, one chip per child with its status; ⌘/Ctrl-click opens it
