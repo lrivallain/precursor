@@ -130,11 +130,16 @@ def _run_powershell(values: dict[str, str]) -> subprocess.CompletedProcess[str]:
 def _create(entry: Entry, icon: str | None) -> Path:
     argv = autostart.windows_command(entry.unit)
     path = folder() / entry.filename
+    try:
+        # Where the login item runs it too: settings read `.env` from there.
+        cwd = autostart.ensure_working_dir(entry.unit)
+    except (OSError, autostart.AutostartError) as exc:
+        raise StartMenuError(f"Could not create {entry.filename}: {exc}") from exc
     values = {
         "PRECURSOR_LNK_PATH": str(path),
         "PRECURSOR_LNK_TARGET": argv[0],
         "PRECURSOR_LNK_ARGS": subprocess.list2cmdline(argv[1:]),
-        "PRECURSOR_LNK_CWD": str(Path.home()),
+        "PRECURSOR_LNK_CWD": str(cwd),
         "PRECURSOR_LNK_DESCRIPTION": entry.description,
         "PRECURSOR_LNK_ICON": icon or "",
     }

@@ -350,7 +350,7 @@ def _windows_info(unit: Unit) -> AutostartInfo:  # pragma: no cover - Windows-on
     )
 
 
-def _ensure_working_dir(unit: Unit) -> Path:
+def ensure_working_dir(unit: Unit) -> Path:
     """:func:`working_dir`, created if missing — every login item runs in it.
 
     A fresh install whose default port was free has written nothing there yet,
@@ -370,7 +370,7 @@ def launch(unit: Unit) -> None:
     entry fires at the next login, whereas launchd (RunAtLoad) and systemd
     (``--now``) start the unit as part of registering it.
     """
-    cwd = _ensure_working_dir(unit)
+    cwd = ensure_working_dir(unit)
     from precursor.backend.supervisor import child_env
 
     subprocess.Popen(
@@ -420,7 +420,7 @@ def _write_launchd(unit: Unit, path: Path) -> bool:
         "KeepAlive": {"SuccessfulExit": False},
         "ThrottleInterval": 30,
         "ProcessType": "Interactive",
-        "WorkingDirectory": str(_ensure_working_dir(unit)),
+        "WorkingDirectory": str(ensure_working_dir(unit)),
         "StandardOutPath": str(logs / f"launchd.{unit.key}.out.log"),
         "StandardErrorPath": str(logs / f"launchd.{unit.key}.err.log"),
         # launchd hands the agent a bare PATH; `precursor service update` and
@@ -444,7 +444,7 @@ def _write_launchd(unit: Unit, path: Path) -> bool:
 
 def _write_systemd(unit: Unit, path: Path) -> None:
     exec_start = " ".join(_launch_command(unit))
-    cwd = _ensure_working_dir(unit)
+    cwd = ensure_working_dir(unit)
     path.parent.mkdir(parents=True, exist_ok=True)
     # `default.target` rather than `graphical-session.target` even for the tray:
     # not every desktop reaches the latter for user units, and an icon that

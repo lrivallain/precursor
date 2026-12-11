@@ -71,6 +71,9 @@ def test_install_adds_the_tray_and_manager_windowless(
     assert tray_lnk["PRECURSOR_LNK_ARGS"] == "-P -m precursor.backend tray"
     assert manager["PRECURSOR_LNK_TARGET"] == pythonw
     assert manager["PRECURSOR_LNK_ARGS"] == "-P -m precursor.backend manager"
+    # Where the login item runs the tray, so it reads the same `.env`.
+    cwd = str(start_menu.autostart.ensure_working_dir(start_menu.TRAY.unit))
+    assert tray_lnk["PRECURSOR_LNK_CWD"] == manager["PRECURSOR_LNK_CWD"] == cwd
     # The logo, rendered by the tray, outside the Start menu folder.
     icon = tmp_path / "data" / "precursor.ico"
     assert tray_lnk["PRECURSOR_LNK_ICON"] == str(icon)
