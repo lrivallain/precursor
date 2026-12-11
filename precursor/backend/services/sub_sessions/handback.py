@@ -65,6 +65,8 @@ _AGENT_BUSY = frozenset({"pending", "running", "needs_approval"})
 DELIVERABLE = ("pending", "approval")
 # Sent to an agent parent, delivered once the agent's run on it rests.
 SENT = "sent"
+# Reports sent before this process started may have been lost with it.
+_STARTED_AT = utcnow()
 
 
 async def child_rested(public_id: str, outcome: str) -> None:
@@ -386,8 +388,10 @@ async def _recover_sent(session: AsyncSession, parent: Conversation) -> None:
     """Reports sent to an agent at rest that no run of this process is taking.
 
     Its current run changed since they were sent: the agent took them (it
-    resumes an interrupted run on its own). Otherwise the app stopped before
-    the message reached it: they are sent again with the next notice.
+    resumes an interrupted run on its own). Otherwise, sent before this process
+    started, the app stopped before the message reached it: they are sent again
+    with the next notice. Sent by this process, the message may still be on
+    its way (a slow send outlives the dispatch grace): they wait.
     """
     sent_at = (
         await session.execute(
@@ -401,8 +405,10 @@ async def _recover_sent(session: AsyncSession, parent: Conversation) -> None:
         return
     run_id = getattr(parent.row, "current_run_id", None)
     run = await session.get(AgentRun, run_id) if run_id else None
-    taken = run is not None and _aware(run.updated_at) >= _aware(sent_at)
-    await _mark_sent(session, parent.public_id, "delivered" if taken else "pending")
+    if run is not None and _aware(run.updated_at) >= _aware(sent_at):
+        await _mark_sent(session, parent.public_id, "delivered")
+    elif _aware(sent_at) < _STARTED_AT:
+        await _mark_sent(session, parent.public_id, "pending")
 
 
 def _aware(moment: datetime) -> datetime:

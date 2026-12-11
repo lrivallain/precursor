@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -43,8 +44,10 @@ async def _report(monkeypatch: pytest.MonkeyPatch) -> tuple[int, str, str]:
 
 
 def _restart(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The app stopped: the in-memory dispatch is gone."""
+    """The app stopped: the in-memory dispatch is gone, and what was sent
+    before was sent by another process."""
     monkeypatch.setattr(common, "_AGENT_DISPATCH", {})
+    monkeypatch.setattr(handback, "_STARTED_AT", datetime.now(UTC) + timedelta(seconds=1))
 
 
 async def _touch_run(agent_id: int) -> None:
@@ -89,6 +92,18 @@ async def test_a_report_the_agent_took_is_settled_after_a_restart(
     await SubSessionTicker().run_once()
     assert len(sent) == 1
     assert (await _row(child)).handback_status == "delivered"
+
+
+async def test_a_slow_send_of_this_process_is_not_repeated(
+    sent: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _agent_id, _lead, child = await _report(monkeypatch)
+    # The dispatch grace ran out before the message reached the agent's run.
+    monkeypatch.setattr(common, "_AGENT_DISPATCH", {})
+
+    await SubSessionTicker().run_once()
+    assert len(sent) == 1
+    assert (await _row(child)).handback_status == "sent"
 
 
 async def test_a_busy_agent_keeps_its_reports_sent(
