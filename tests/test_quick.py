@@ -354,7 +354,7 @@ def test_the_window_follows_the_page_within_bounds() -> None:
     assert window.calls == [
         ("resize", (api.WIDTH, 80)),
         ("resize", (api.WIDTH, 212)),
-        ("resize", (api.WIDTH, 640)),
+        ("resize", (api.WIDTH, 760)),
     ]
 
 

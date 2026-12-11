@@ -42,20 +42,31 @@ export function pressOf(e: { nativeEvent: KeyPress }): KeyPress {
 
 export type KeyAction =
   | { type: "send"; open: boolean }
+  | { type: "newline" }
   | { type: "escape" }
   | { type: "toggle-mode" }
   | { type: "instance"; index: number };
 
-/** What a key press in the prompt does; null leaves it to the text area. */
+/**
+ * What a key press in the prompt does; null leaves it to the text area. As in
+ * the main composer: Enter sends, Shift+Enter or Alt+Enter starts a new line.
+ */
 export function keyAction(e: KeyPress, mac: boolean): KeyAction | null {
   if (composing(e)) return null;
   const command = mac ? e.metaKey : e.ctrlKey;
-  if (e.key === "Enter" && !e.shiftKey) return { type: "send", open: command };
+  if (e.key === "Enter") return enterAction(e, command);
   if (e.key === "Escape") return { type: "escape" };
   if (e.key === "Tab" && !e.shiftKey && !e.altKey && !command) return { type: "toggle-mode" };
   const digit = /^Digit([1-9])$/.exec(e.code);
   if (digit && command && !e.altKey && !e.shiftKey) return { type: "instance", index: Number(digit[1]) - 1 };
   return null;
+}
+
+function enterAction(e: KeyPress, command: boolean): KeyAction | null {
+  if (e.shiftKey) return null;
+  if (e.altKey) return { type: "newline" };
+  // What it starts opens, unless the command key keeps it in the background.
+  return { type: "send", open: !command };
 }
 
 /** The text area's placeholder. */

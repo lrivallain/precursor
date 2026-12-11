@@ -55,16 +55,18 @@ describe("keyAction", () => {
     expect(composing(key("a"))).toBe(false);
   });
 
-  it("sends on Enter, and opens too with the command key", () => {
-    expect(keyAction(key("Enter"), true)).toEqual({ type: "send", open: false });
-    expect(keyAction(key("Enter", { metaKey: true }), true)).toEqual({ type: "send", open: true });
-    expect(keyAction(key("Enter", { ctrlKey: true }), false)).toEqual({ type: "send", open: true });
+  it("sends and opens on Enter, and stays in the background with the command key", () => {
+    expect(keyAction(key("Enter"), true)).toEqual({ type: "send", open: true });
+    expect(keyAction(key("Enter", { metaKey: true }), true)).toEqual({ type: "send", open: false });
+    expect(keyAction(key("Enter", { ctrlKey: true }), false)).toEqual({ type: "send", open: false });
     // ⌃ is not the command key on a Mac.
-    expect(keyAction(key("Enter", { ctrlKey: true }), true)).toEqual({ type: "send", open: false });
+    expect(keyAction(key("Enter", { ctrlKey: true }), true)).toEqual({ type: "send", open: true });
   });
 
   it("leaves Shift+Enter and IME composition to the text area", () => {
     expect(keyAction(key("Enter", { shiftKey: true }), true)).toBeNull();
+    expect(keyAction(key("Enter", { altKey: true }), true)).toEqual({ type: "newline" });
+    expect(keyAction(key("Enter", { altKey: true }), false)).toEqual({ type: "newline" });
     expect(keyAction(key("Enter", { isComposing: true }), true)).toBeNull();
   });
 
