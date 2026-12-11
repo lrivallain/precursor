@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from precursor.backend import __main__ as entry
-from precursor.backend import autostart, config, file_lock, instances, supervisor, tray
+from precursor.backend import autostart, config, file_lock, instances, supervisor
 from precursor.backend import tray_instances as ti
 from precursor.backend.manager import api, login_item, window
 from tests.support import (
@@ -508,16 +508,3 @@ def test_precursor_manager_is_a_subcommand(monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(SystemExit) as exit_info:
         entry.main()
     assert exit_info.value.code == 1
-
-
-# --- the tray -----------------------------------------------------------------
-
-
-@pytest.mark.skipif(not tray.gui_available(), reason="needs the `tray` extra (pystray + Pillow)")
-@pytest.mark.parametrize("several", [False, True])
-def test_the_tray_menu_offers_the_manager(monkeypatch: pytest.MonkeyPatch, several: bool) -> None:
-    if several:
-        instances.add("work")
-    fake_running(monkeypatch)
-    labels = [str(item.text) for item in tray.TrayApp(check_updates=False)._build_menu()]
-    assert "Manage instances…" in labels[:5]

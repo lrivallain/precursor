@@ -68,7 +68,7 @@ port, URL, version); a stale record from a crash is cleared on the next
 | --- | --- | --- |
 | macOS | a launchd agent in `~/Library/LaunchAgents` | launchd restarts it |
 | Linux | a systemd *user* unit in `~/.config/systemd/user` | systemd restarts it |
-| Windows | a `Run` entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | it stays stopped until **Start** (tray or CLI) |
+| Windows | a `Run` entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | it stays stopped until started from Precursor Manager or `precursor service start` |
 
 - **macOS:** re-running `install` leaves an unchanged, loaded login item alone,
   so macOS doesn't re-notify you about background items.

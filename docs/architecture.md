@@ -103,8 +103,8 @@ detached background process, so Precursor can run without a terminal:
   install to this stdlib-only script run by the *base* interpreter; it waits for
   the caller to exit, installs, and starts both again.
 - **`backend/tray.py`** is a `pystray` menu-bar control behind the `tray` extra.
-  It holds no state of its own and every action it offers has a
-  `precursor service …` equivalent.
+  It holds no state of its own: its menu opens Precursor Manager
+  (`precursor manager`) and applies updates (`precursor service update`).
 - **`services/updates.py`** detects how Precursor was installed (`source` vs
   `uv-tool`) and updates in place accordingly — `git pull` plus a plugin
   frontend rebuild, or a wheel reinstall.

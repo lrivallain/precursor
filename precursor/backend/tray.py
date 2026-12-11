@@ -289,7 +289,8 @@ class TrayApp:
         self._check_updates = check_updates
         self._stop = threading.Event()
         self._status = supervisor.status()
-        # Every registered instance (#569); the menu shows them once there are two.
+        # Every registered instance (#569): the icon runs while any does, and the
+        # tooltip counts them.
         self._rows = tray_instances.poll()
         self.actions = tray_instances.Actions(self._notify)
         self._update: updates.UpdateInfo | None = None
@@ -304,16 +305,12 @@ class TrayApp:
 
     # --- state -----------------------------------------------------------
 
-    @property
-    def _running(self) -> bool:
-        return self._status.running
-
     def _icon_state(self) -> IconState:
         # Busy wins: mid-update the app may still answer on its old port, and an
         # icon that looks "ready" while its code is being replaced is a lie.
         if self._busy:
             return "busy"
-        running = self._running or any(row.running for row in self._rows)
+        running = self._status.running or any(row.running for row in self._rows)
         return "running" if running else "stopped"
 
     def _stale_build(self) -> str | None:

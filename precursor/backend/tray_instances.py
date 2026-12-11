@@ -7,7 +7,6 @@ through the helpers below. The tray's own menu only opens the manager.
 
 from __future__ import annotations
 
-import logging
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,8 +15,6 @@ from pathlib import Path
 from precursor.backend import desktop, instances, supervisor, supervisor_fleet
 from precursor.backend.instances import Instance
 from precursor.backend.logging_config import log_path
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)

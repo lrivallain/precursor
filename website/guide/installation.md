@@ -60,8 +60,8 @@ precursor service uninstall   # remove login items and stop
 uv tool uninstall precursor-ai
 ```
 
-The tray icon (`precursor tray`) does the same from the menu bar or notification
-area. Channels, extras, ports and data location: [Background app](/features/background-app).
+The tray icon (`precursor tray`) shows the update status from the menu bar or
+notification area, and opens Precursor Manager for the rest. Channels, extras, ports and data location: [Background app](/features/background-app).
 
 The PyPI package is **`precursor-ai`**; it installs the `precursor-ai` and
 `precursor` commands. [Agents mode](/features/agents-mode) needs no extra
