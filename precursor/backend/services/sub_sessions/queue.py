@@ -125,12 +125,12 @@ async def _orphan_outcome(
     session: AsyncSession, conv: Conversation, row: SubSession, cutoff: datetime
 ) -> str | None:
     """How a started child's run ended, when nothing reported it; None while it works."""
+    if await delivery.in_flight(session, conv) is not None:
+        # Its turn on its children's reports was cut short: the hand-back runs it
+        # again (an agent's notice is sent again), and that turn reports.
+        return None
     if conv.kind != "agent":
         if is_turn_running(conv.kind, conv.id) or await has_pending_approval(session, conv):
-            return None
-        if await delivery.in_flight(session, conv) is not None:
-            # Its turn on its children's reports was cut short: the hand-back
-            # runs it again (``delivery.recover``), and that turn reports.
             return None
         if row.outcome == PARKED:
             # The user answered the approval and the resumed turn has ended

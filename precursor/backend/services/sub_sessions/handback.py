@@ -13,10 +13,9 @@ from __future__ import annotations
 import contextlib
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Literal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
@@ -63,10 +62,6 @@ _AGENT_OUTCOME = {
 _AGENT_BUSY = frozenset({"pending", "running", "needs_approval"})
 # Pending notices: a finished child, or one waiting for the user's approval.
 DELIVERABLE = ("pending", "approval")
-# Sent to an agent parent, delivered once the agent's run on it rests.
-SENT = "sent"
-# Reports sent before this process started may have been lost with it.
-_STARTED_AT = utcnow()
 
 
 async def child_rested(public_id: str, outcome: str) -> None:
@@ -172,11 +167,6 @@ async def on_agent_run_rest(run_id: int) -> None:
     # Its slot frees first, so the queued children child_rested starts can use it.
     runner.agent_rested(agent.public_id)
     dispatched = clear_dispatch(agent.public_id)
-    if dispatched:
-        # The run that took its reports rested: they are delivered.
-        async with SessionLocal() as session:
-            await _mark_sent(session, agent.public_id, "delivered")
-            await session.commit()
     outcome = _AGENT_OUTCOME.get(run.status)
     if outcome is not None:
         await child_rested(agent.public_id, outcome)
@@ -250,8 +240,10 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
             await durable_turns.drop(session, ref=parent_public_id)
         elif not await _hold_parent(session, parent, held):
             return "none"
-        if parent is not None and not delivery.durable(parent):
-            await _recover_sent(session, parent)
+        elif not delivery.durable(parent):
+            owed = await delivery.agent_notice(session, parent)
+            if owed is not None:
+                return await _resend_to_agent(session, parent, owed)
         # The app stopped during the parent's turn on its last notice.
         recovery = await _recover(session, parent, parent_public_id)
         if recovery.notice is not None and parent is not None:
@@ -271,15 +263,22 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
             return rest
         lines = await _ack_rows(session, parent, parent_public_id)
         stored: int | None = None
+        notice_id: str | None = None
         if parent is not None and lines:
             await _restart_parent_link(session, parent_public_id)
             if delivery.durable(parent):
                 stored = await delivery.stage_notice(session, parent, _notice(lines))
+            else:
+                notice_id = await delivery.stage_agent_notice(session, parent, _notice(lines))
         await session.commit()
         if parent is None or not lines:
             return "none"
         runner.start_turn(
-            parent, _notice(lines), message_kind=MESSAGE_KIND_SUB_SESSION, user_message_id=stored
+            parent,
+            _notice(lines),
+            message_kind=MESSAGE_KIND_SUB_SESSION,
+            user_message_id=stored,
+            notice_id=notice_id,
         )
     if stored is not None:
         await durable_turns.announce(parent.kind, parent.id)  # type: ignore[arg-type]
@@ -287,10 +286,26 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
     return "started"
 
 
+async def _resend_to_agent(
+    session: AsyncSession, parent: Conversation, owed: delivery.AgentNotice
+) -> Literal["started", "none"]:
+    """Its last notice first: on its way, it waits; cut by a stop, it goes again."""
+    state, row = owed
+    if state == "sending":
+        return "none"
+    # Working again, as on the first delivery: its own parent waits for it.
+    await _restart_parent_link(session, parent.public_id)
+    await session.commit()
+    started = runner.start_turn(parent, row.prompt or "", notice_id=row.message_public_id)
+    return "started" if started else "none"
+
+
 async def _recover(
     session: AsyncSession, parent: Conversation | None, parent_public_id: str
 ) -> delivery.Recovery:
-    row = await delivery.in_flight(session, parent) if parent is not None else None
+    if parent is None or not delivery.durable(parent):
+        return delivery.Recovery()
+    row = await delivery.in_flight(session, parent)
     if row is None:
         return delivery.Recovery()
     return await delivery.recover(session, row)
@@ -300,19 +315,18 @@ async def _ack_rows(
     session: AsyncSession, parent: Conversation | None, parent_public_id: str
 ) -> list[str]:
     """Acknowledge the parent's pending notices; the lines to tell it."""
-    # A deleted parent's reports are dropped, those sent but not taken too.
-    wanted = DELIVERABLE if parent else (*DELIVERABLE, SENT)
+    # A deleted parent's reports are dropped.
     rows = (
         await session.execute(
             select(SubSession)
             .where(
                 SubSession.parent_public_id == parent_public_id,
-                SubSession.handback_status.in_(wanted),
+                SubSession.handback_status.in_(DELIVERABLE),
             )
             .order_by(SubSession.finished_at, SubSession.id)
         )
     ).scalars()
-    status = _ack_status(parent)
+    status = "delivered" if parent else "skipped"
     lines = []
     for row in list(rows):
         line = await _line(session, row) if parent else ""
@@ -362,54 +376,3 @@ async def flag_approvals(session: AsyncSession) -> set[str]:
             parents.add(row.parent_public_id or "")
     await session.commit()
     return parents - {""}
-
-
-def _ack_status(parent: Conversation | None) -> str:
-    if parent is None:
-        return "skipped"
-    # An agent keeps no stored notice: its reports wait for its run to take them.
-    return "delivered" if delivery.durable(parent) else SENT
-
-
-async def _mark_sent(session: AsyncSession, parent_public_id: str, status: str) -> int:
-    done = await session.execute(
-        update(SubSession)
-        .where(
-            SubSession.parent_public_id == parent_public_id,
-            SubSession.handback_status == SENT,
-        )
-        .values(handback_status=status)
-        .execution_options(synchronize_session=False)
-    )
-    return rowcount(done)
-
-
-async def _recover_sent(session: AsyncSession, parent: Conversation) -> None:
-    """Reports sent to an agent at rest that no run of this process is taking.
-
-    Its current run changed since they were sent: the agent took them (it
-    resumes an interrupted run on its own). Otherwise, sent before this process
-    started, the app stopped before the message reached it: they are sent again
-    with the next notice. Sent by this process, the message may still be on
-    its way (a slow send outlives the dispatch grace): they wait.
-    """
-    sent_at = (
-        await session.execute(
-            select(func.max(SubSession.updated_at)).where(
-                SubSession.parent_public_id == parent.public_id,
-                SubSession.handback_status == SENT,
-            )
-        )
-    ).scalar_one_or_none()
-    if sent_at is None:
-        return
-    run_id = getattr(parent.row, "current_run_id", None)
-    run = await session.get(AgentRun, run_id) if run_id else None
-    if run is not None and _aware(run.updated_at) >= _aware(sent_at):
-        await _mark_sent(session, parent.public_id, "delivered")
-    elif _aware(sent_at) < _STARTED_AT:
-        await _mark_sent(session, parent.public_id, "pending")
-
-
-def _aware(moment: datetime) -> datetime:
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)

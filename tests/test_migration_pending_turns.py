@@ -8,7 +8,10 @@ so a delivery the app stopped in before the upgrade is still recovered.
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import tempfile
+from pathlib import Path
 
 import sqlalchemy as sa
 
@@ -96,6 +99,55 @@ def test_a_delivery_in_flight_becomes_a_pending_turn() -> None:
             "K4": "delivered",
             "K5": "pending",
         }
+    finally:
+        engine.dispose()
+        os.unlink(db_path)
+
+
+def _downgrade(db_path: str, revision: str) -> None:
+    env = {**os.environ, "PRECURSOR_DATABASE_URL": f"sqlite+aiosqlite:///{db_path}"}
+    done = subprocess.run(
+        [sys.executable, "-m", "alembic", "downgrade", revision],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_an_agents_notice_keeps_its_text_and_goes_on_downgrade() -> None:
+    """Migration a6c3e9d2f8b1: an agent's pending turn holds the text it is sent."""
+    fd, db_path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    engine = sa.create_engine(f"sqlite:///{db_path}")
+    insert = (
+        "INSERT INTO pending_turns (kind, container_id, user_message_id, message_public_id,"
+        " source, ref{extra}) VALUES ('{kind}', 1, {message}, '{public_id}', 'sub_session',"
+        " 'P'{value})"
+    )
+    try:
+        _alembic(db_path, "e4b7c2a9d6f1")
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(insert.format(extra="", kind="chat", message=7, public_id="m7", value=""))
+            )
+        _alembic(db_path, "a6c3e9d2f8b1")
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    insert.format(
+                        extra=", prompt", kind="agent", message=0, public_id="n1", value=", 'hi'"
+                    )
+                )
+            )
+            rows = set(conn.execute(sa.text("SELECT kind, prompt FROM pending_turns")).all())
+        assert rows == {("chat", None), ("agent", "hi")}
+        _downgrade(db_path, "e4b7c2a9d6f1")
+        with engine.begin() as conn:
+            kinds = list(conn.execute(sa.text("SELECT kind FROM pending_turns")).scalars())
+            columns = {c["name"] for c in sa.inspect(conn).get_columns("pending_turns")}
+        assert kinds == ["chat"] and "prompt" not in columns
     finally:
         engine.dispose()
         os.unlink(db_path)
