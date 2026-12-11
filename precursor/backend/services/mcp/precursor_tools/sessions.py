@@ -10,15 +10,12 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections.abc import Awaitable, Callable
 from typing import Any, Literal
-
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import AgentSession
 from precursor.backend.services.app_settings import resolve_scheduled_run_timeout_seconds
-from precursor.backend.services.mcp.precursor_tools._app import app_call
+from precursor.backend.services.mcp.precursor_tools._app import route_call as _call
 from precursor.backend.services.mcp.precursor_tools._core import _GATED, _section_enabled, mcp
 from precursor.backend.services.mcp.precursor_tools.state import _self_agent_id
 
@@ -27,25 +24,6 @@ _POLL_SECONDS = 1.5
 _WAITING = frozenset({"queued", "running"})
 # Stopped short of an answer: it goes on once the user acts.
 _UNFINISHED = frozenset({"needs_approval", "blocked"})
-
-Local = Callable[[AsyncSession], Awaitable[Any]]
-
-
-async def _call(method: str, path: str, local: Local, payload: dict[str, Any] | None = None) -> Any:
-    """The route's answer: in-process when this is the app, else over loopback."""
-    from fastapi import HTTPException
-    from fastapi.encoders import jsonable_encoder
-
-    from precursor.backend.services.events import is_app_process
-
-    if is_app_process():
-        try:
-            async with SessionLocal() as session:
-                return jsonable_encoder(await local(session))
-        except HTTPException as exc:
-            return {"error": str(exc.detail)}
-    data, error = await app_call(method, path, payload)
-    return error if error is not None else data
 
 
 # Public ids are UUIDs. Checked before one goes into a URL path: from a stdio

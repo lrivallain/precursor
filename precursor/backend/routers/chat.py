@@ -11,11 +11,18 @@ from sse_starlette.sse import EventSourceResponse
 from precursor.backend.db import get_session
 from precursor.backend.lookups import get_or_404
 from precursor.backend.models import Message, Topic
-from precursor.backend.routers.deps import get_topic_or_404, turn_slot
+from precursor.backend.routers.deps import (
+    get_topic_or_404,
+    require_local,
+    turn_refusals,
+    turn_slot,
+)
 from precursor.backend.schemas import (
     ChatRequest,
     CompactRequest,
     ContextEstimateRead,
+    HeadlessPost,
+    HeadlessReply,
     MessageRead,
     MessageUpdate,
     RewindRequest,
@@ -25,6 +32,8 @@ from precursor.backend.schemas import (
     StoppedTurn,
     TurnIndexRead,
 )
+from precursor.backend.services import turn_lifecycle
+from precursor.backend.services.app_settings import resolve_scheduled_run_timeout_seconds
 from precursor.backend.services.artifacts import workspace_turn_context
 from precursor.backend.services.compaction import (
     CompactionError,
@@ -47,6 +56,7 @@ from precursor.backend.services.conversation_turn import (
     stream_turn,
     user_echo,
 )
+from precursor.backend.services.turn import run_topic_turn_with_timeout
 from precursor.backend.services.turn_engine import build_system_context
 from precursor.backend.services.turn_lifecycle import cancel_running_turns
 from precursor.backend.services.turn_steering import enqueue as enqueue_steer
@@ -228,3 +238,39 @@ async def stream_chat(
                 settings=settings,
             )
         )
+
+
+@router.post(
+    "/headless",
+    response_model=HeadlessReply,
+    dependencies=[Depends(get_topic_or_404), Depends(require_local)],
+)
+async def post_headless(
+    topic_id: int, payload: HeadlessPost, session: AsyncSession = Depends(get_session)
+) -> HeadlessReply:
+    """Post a user message and wait for its reply (the MCP ``post_message`` tool).
+
+    One turn at a time: 409 while another runs in the topic, or when the user
+    stops this one. Bounded by the scheduled run timeout (504).
+    """
+    timeout = await resolve_scheduled_run_timeout_seconds(session)
+    await session.close()  # not held for the whole turn
+    with turn_refusals():
+        try:
+            result = await run_topic_turn_with_timeout(topic_id, payload.content, float(timeout))
+        except TimeoutError:
+            raise HTTPException(
+                status.HTTP_504_GATEWAY_TIMEOUT, f"Assistant turn timed out after {timeout}s"
+            ) from None
+        except (turn_lifecycle.TurnBusy, turn_lifecycle.TurnStopped):
+            raise
+        except Exception as exc:  # the caller reads the detail, not a bare 500
+            logger.exception("Headless turn in topic %s failed", topic_id)
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, f"The assistant turn failed: {exc}"
+            ) from exc
+    return HeadlessReply(
+        reply=result.reply,
+        message_id=result.reply_message_id,
+        awaiting_approval=result.awaiting_approval,
+    )

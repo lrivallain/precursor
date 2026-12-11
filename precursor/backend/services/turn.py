@@ -77,6 +77,7 @@ class TurnResult:
 
     user_message_id: int | None = None
     reply: str | None = None
+    reply_message_id: int | None = None
     awaiting_approval: bool = False
 
 
@@ -86,7 +87,7 @@ async def run_topic_turn(
     *,
     clear_context: bool = False,
     llm_prompt: str | None = None,
-) -> None:
+) -> TurnResult:
     """Persist ``prompt`` as a user turn and generate the assistant reply.
 
     When ``clear_context`` is set, the topic's prior messages are deleted first
@@ -102,7 +103,7 @@ async def run_topic_turn(
     The turn reserves the topic and runs as its tracked turn (``run_tracked``):
     ``TurnBusy`` if another one runs there, ``TurnStopped`` if the user stops it.
     """
-    await turn_lifecycle.run_tracked(
+    return await turn_lifecycle.run_tracked(
         "topic",
         topic_id,
         run_container_turn,
@@ -334,7 +335,7 @@ async def _run(
                 answer = await persist_final_turn(
                     kind, container_id, ev, model=ev.model or settings.model, elapsed_ms=elapsed_ms
                 )
-                result.reply = answer.text
+                result.reply, result.reply_message_id = answer.text, answer.message_id
                 return result
 
             if isinstance(ev, AssistantToolCallsTurn):
@@ -378,17 +379,16 @@ async def _run(
     return result
 
 
-# Re-exported for the scheduler's timeout wrapper.
-__all__ = ["TurnResult", "run_chat_turn", "run_topic_turn"]
+__all__ = ["TurnResult", "run_chat_turn", "run_topic_turn", "run_topic_turn_with_timeout"]
 
 
 async def run_topic_turn_with_timeout(
     topic_id: int, prompt: str, timeout: float, *, clear_context: bool = False
-) -> None:
+) -> TurnResult:
     # Use anyio's cancel scope rather than asyncio.timeout: the MCP client
     # sessions opened inside run_topic_turn rely on anyio task groups, and an
     # asyncio.timeout cancel scope wrapped around them raises spurious
     # "unhandled errors in a TaskGroup" on exit. anyio.fail_after composes
-    # correctly and raises TimeoutError, which the scheduler already handles.
+    # correctly and raises TimeoutError.
     with anyio.fail_after(timeout):
-        await run_topic_turn(topic_id, prompt, clear_context=clear_context)
+        return await run_topic_turn(topic_id, prompt, clear_context=clear_context)

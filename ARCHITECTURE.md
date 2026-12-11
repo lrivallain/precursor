@@ -98,7 +98,7 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | Move a file or folder to another workspace; where a moved path is now (one hop); keep artifacts and links following a move or an in-app rename | `workspace_move.move`; `workspace_redirects.resolve` / `apply_moves`; a moved canvas: `canvas_moves` (`locate`, `moved_canvases`, `state_of`) | `services/workspace_move.py`, `services/workspace_redirects.py`, `services/canvas_moves.py` |
 | Links to topics, chats and messages | `app_base_url`, `topic_paths`, `message_path` | `services/links.py`, `services/message_links.py` |
 | Spawn, drive or read a conversation programmatically (sub-sessions): limits, queue, hand-back to the parent | `sub_sessions.spawn.spawn` / `send` / `cancel`, `status.describe`, `handback` | `services/sub_sessions/` |
-| Call the app's REST API from a stdio MCP tool (work that lives in the app's event loop) | `app_call`, `app_post` | `services/mcp/precursor_tools/_app.py` |
+| Call the app's REST API from a stdio MCP tool (work that lives in the app's event loop); the route's handler in-process when the tool runs in the app, else the route over loopback | `app_call`, `app_post`; `route_call(method, path, local, payload)` | `services/mcp/precursor_tools/_app.py` |
 | Create a topic / an agent outside its router | `topic_create.create_topic`, `agents.spawn.spawn_agent` (`require_runtime` checks Agents mode) | `services/topic_create.py`, `services/agents/spawn.py` |
 
 Conventions that keep this reusable:

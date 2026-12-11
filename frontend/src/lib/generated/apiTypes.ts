@@ -1396,6 +1396,18 @@ export interface HTTPValidationError {
   detail: ValidationError[];
 }
 
+/** A user message posted to a topic by a tool, its reply generated headless. */
+export interface HeadlessPost {
+  content: string;
+}
+
+/** What the posted message's turn left: its reply, or the approval it waits on. */
+export interface HeadlessReply {
+  reply: string | null;
+  message_id: number | null;
+  awaiting_approval: boolean;
+}
+
 export interface IQAskRequest {
   question: string;
   sections?: (("topics" | "chats" | "agents" | "live" | "memory")[]) | null;
@@ -5703,6 +5715,13 @@ export interface Operations {
       topic_id: number;
     };
     response: ContextEstimateRead;
+  };
+  "POST /api/topics/{topic_id}/messages/headless": {
+    path: {
+      topic_id: number;
+    };
+    body: HeadlessPost;
+    response: HeadlessReply;
   };
   "POST /api/topics/{topic_id}/messages/rewind": {
     path: {

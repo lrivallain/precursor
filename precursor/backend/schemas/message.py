@@ -140,6 +140,20 @@ class SteerRequest(BaseModel):
     turn_id: str = Field(min_length=1, max_length=64)
 
 
+class HeadlessPost(BaseModel):
+    """A user message posted to a topic by a tool, its reply generated headless."""
+
+    content: str = Field(min_length=1, max_length=100_000)
+
+
+class HeadlessReply(BaseModel):
+    """What the posted message's turn left: its reply, or the approval it waits on."""
+
+    reply: str | None = None
+    message_id: int | None = None
+    awaiting_approval: bool = False
+
+
 class SteerRead(BaseModel):
     """Whether the running turn took the message.
 
