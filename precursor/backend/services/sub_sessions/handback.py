@@ -310,10 +310,7 @@ async def _ack_rows(
             .order_by(SubSession.finished_at, SubSession.id)
         )
     ).scalars()
-    if parent is None:
-        status = "skipped"
-    else:
-        status = "delivered" if delivery.durable(parent) else SENT
+    status = _ack_status(parent)
     lines = []
     for row in list(rows):
         line = await _line(session, row) if parent else ""
@@ -363,6 +360,13 @@ async def flag_approvals(session: AsyncSession) -> set[str]:
             parents.add(row.parent_public_id or "")
     await session.commit()
     return parents - {""}
+
+
+def _ack_status(parent: Conversation | None) -> str:
+    if parent is None:
+        return "skipped"
+    # An agent keeps no stored notice: its reports wait for its run to take them.
+    return "delivered" if delivery.durable(parent) else SENT
 
 
 async def _mark_sent(session: AsyncSession, parent_public_id: str, status: str) -> int:

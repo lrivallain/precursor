@@ -12,7 +12,6 @@ from sqlalchemy import select
 
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import (
-    AgentSession,
     Chat,
     SubSession,
     ToolApproval,
