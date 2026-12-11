@@ -220,7 +220,8 @@ async def send_to_session(
     reports back when it finishes (unless ``notify=False``). Answers ``busy`` while
     a turn is running there. ``wait=True`` waits for the answer and returns it as
     ``reply``; ``cursor`` marks where the answer starts for ``read_session``. A send
-    to a sub-session counts against its tree's turns (``tree_turns_left``).
+    to a sub-session, or to the root of a tree, counts against the tree's turns
+    (``tree_turns_left``).
     """
     if (gated := await _gate()) is not None:
         return gated

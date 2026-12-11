@@ -63,6 +63,7 @@ from precursor.backend.models.step_plan import (
     StepPlanFinalVersion,
 )
 from precursor.backend.models.sub_session import SubSession
+from precursor.backend.models.sub_session_tree import SubSessionTree
 from precursor.backend.models.tool_approval import ToolApproval
 from precursor.backend.models.topic import Topic
 from precursor.backend.models.topic_schedule import TopicSchedule
@@ -144,6 +145,7 @@ __all__ = [
     "StepPlan",
     "StepPlanFinalVersion",
     "SubSession",
+    "SubSessionTree",
     "ToolApproval",
     "Topic",
     "TopicSchedule",
