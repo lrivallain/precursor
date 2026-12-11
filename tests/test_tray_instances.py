@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -11,10 +10,6 @@ import pytest
 from precursor.backend import config, instances, supervisor, supervisor_fleet, tray
 from precursor.backend import tray_instances as ti
 from tests.support import fake_running, isolate_instances, runtime_state
-
-requires_gui = pytest.mark.skipif(
-    not tray.gui_available(), reason="needs the `tray` extra (pystray + Pillow)"
-)
 
 
 @pytest.fixture(autouse=True)
@@ -26,19 +21,6 @@ def _registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     config.get_settings.cache_clear()
 
 
-def _inline() -> tuple[ti.Actions, list[str]]:
-    """Actions that run at once and record what they were asked."""
-    errors: list[str] = []
-
-    def background(label: str, fn: Callable[[], object]) -> None:
-        try:
-            fn()
-        except supervisor.SupervisorError as exc:
-            errors.append(f"{label}: {exc}")
-
-    return ti.Actions(background, lambda title, msg: errors.append(f"{title}: {msg}")), errors
-
-
 def test_rows_follow_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_running(monkeypatch, "work")
     assert [r.instance.name for r in ti.poll()] == ["default"]
@@ -46,8 +28,6 @@ def test_rows_follow_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     instances.add("work", port=9100)
     rows = ti.poll()
     assert [(r.instance.name, r.running) for r in rows] == [("default", False), ("work", True)]
-    assert rows[1].label == "🟢 work — :9100"
-    assert rows[0].label == "⚪ default — stopped"
     assert ti.summary(rows) == "Precursor — 1 of 2 running"
     assert ti.summary(rows[:1]) == "Precursor — stopped"
 
@@ -63,7 +43,6 @@ def test_an_unreadable_instance_is_a_row_not_a_crash(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(supervisor_fleet, "status_of", status_of)
     work = ti.poll()[1]
     assert work.error == "work: invalid settings (port)"
-    assert work.label == "🔴 work — running, settings unreadable"
 
 
 def test_an_undecodable_env_file_fails_alone() -> None:
@@ -76,47 +55,11 @@ def test_an_undecodable_env_file_fails_alone() -> None:
     assert not rows[1].running
 
 
-def test_actions_use_the_instances_own_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    work, _ = instances.add("work", port=9100)
-    seen: list[tuple[str, str, int]] = []
-
-    def record(kind: str) -> Callable[..., supervisor.Status]:
-        def call(*, cfg: config.Settings, **_: object) -> supervisor.Status:
-            seen.append((kind, cfg.instance, cfg.port))
-            return supervisor.Status(False, None)
-
-        return call
-
-    for kind in ("start", "stop", "restart"):
-        monkeypatch.setattr(supervisor, kind, record(kind))
-    actions, errors = _inline()
-    actions.start(work)
-    actions.stop(work)
-    actions.restart(work)
-    assert seen == [("start", "work", 9100), ("stop", "work", 9100), ("restart", "work", 9100)]
-    assert errors == []
-
-
-def test_start_all_reports_who_failed(monkeypatch: pytest.MonkeyPatch) -> None:
-    instances.add("work")
-
-    def start(*, cfg: config.Settings, **_: object) -> supervisor.Status:
-        if cfg.instance == "work":
-            raise supervisor.SupervisorError("port taken")
-        return supervisor.Status(True, None)
-
-    monkeypatch.setattr(supervisor, "start", start)
-    actions, errors = _inline()
-    actions.start_all()
-    assert errors == ["starting all: work: port taken"]
-
-
 def test_the_log_of_a_stopped_instance_is_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
     work, _ = instances.add("work")
     opened: list[Path] = []
     monkeypatch.setattr(ti.desktop, "open_file", opened.append)
-    actions, _ = _inline()
-    actions.open_log(ti.Row(work, supervisor.Status(False, None)))
+    ti.open_log_file(ti.Row(work, supervisor.Status(False, None)))
     assert opened and opened[0].is_relative_to(Path(work.data_dir))
 
 
@@ -127,42 +70,6 @@ def test_the_icon_runs_when_any_instance_does(monkeypatch: pytest.MonkeyPatch) -
     app = tray.TrayApp(check_updates=False)
     assert app._icon_state() == "running"
     assert app._title() == "Precursor — 1 of 2 running"
-
-
-def _labels(menu: object) -> list[str]:
-    return [str(item.text) for item in menu]  # type: ignore[attr-defined]
-
-
-@requires_gui
-def test_one_instance_keeps_the_flat_menu() -> None:
-    labels = _labels(tray.TrayApp(check_updates=False)._build_menu())
-    assert "Open Precursor" in labels
-    assert "Start all" not in labels
-
-
-@requires_gui
-def test_several_instances_get_a_submenu_each(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_running(monkeypatch, "work")
-    app = tray.TrayApp(check_updates=False)
-    menu = app._build_menu()
-    assert "Start all" not in _labels(menu)
-
-    # Added from the CLI while the tray runs: there on the next poll.
-    instances.add("work", port=9100)
-    app._refresh()
-    labels = _labels(menu)
-    assert "🟢 work — :9100" in labels
-    assert "⚪ default — stopped" in labels
-    assert {"Start all", "Stop all"} <= set(labels)
-    assert "Open Precursor" not in labels
-
-    # A click on the icon opens the running one.
-    assert next(i for i in menu._items[0]() if i.default).visible is False
-
-    work = next(i for i in menu if str(i.text) == "🟢 work — :9100")
-    assert {"Open", "Stop", "Restart"} <= set(_labels(work.submenu))
-    default = next(i for i in menu if str(i.text) == "⚪ default — stopped")
-    assert "Start" in _labels(default.submenu)
 
 
 def test_an_undecodable_env_never_stops_the_others(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -176,10 +83,9 @@ def test_an_undecodable_env_never_stops_the_others(monkeypatch: pytest.MonkeyPat
         return supervisor.Status(True, None)
 
     monkeypatch.setattr(supervisor, "start", start)
-    actions, errors = _inline()
-    actions.start_all()
+    failed = supervisor_fleet.failures(supervisor_fleet.start())
     assert started == ["default", "work"]
-    assert errors and "broken" in errors[0] and "UTF-8" in errors[0]
+    assert "broken" in failed and "UTF-8" in failed
 
 
 def test_a_named_instance_on_a_newer_build_marks_the_icon_stale(

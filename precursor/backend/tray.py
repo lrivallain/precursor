@@ -2,10 +2,11 @@
 
 The tray owns no state of its own. It polls the supervisor (which reads
 ``runtime.json``) for "running or not", and the update service for "is there
-something newer", then exposes the things worth a click: open, logs, start/stop,
-update, quit. Everything it does is something ``precursor service …`` can do
-from a shell, so the tray stays a convenience and never becomes the only way to
-drive the app.
+something newer". Its menu opens Precursor Manager (every instance: open,
+start/stop, logs, data folders), says where the install stands with its update
+action, and quits. Everything it does is something ``precursor service …`` can
+do from a shell, so the tray stays a convenience and never becomes the only way
+to drive the app.
 
 Ships behind the ``tray`` extra (``pip install "precursor-ai[tray]"``) because
 ``pystray``/``Pillow`` pull in GUI bindings that a headless server install has
@@ -26,7 +27,6 @@ import signal
 import sys
 import threading
 import time
-import webbrowser
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -38,7 +38,6 @@ from typing import Any, Literal
 # snapshot rather than a live lookup.
 from precursor import __version__ as _OWN_VERSION
 from precursor.backend import (
-    desktop,
     supervisor,
     supervisor_fleet,
     tray_instances,
@@ -292,7 +291,7 @@ class TrayApp:
         self._status = supervisor.status()
         # Every registered instance (#569); the menu shows them once there are two.
         self._rows = tray_instances.poll()
-        self.actions = tray_instances.Actions(self._in_background, self._notify)
+        self.actions = tray_instances.Actions(self._notify)
         self._update: updates.UpdateInfo | None = None
         self._busy: str | None = None
         self._icon: Any | None = None
@@ -366,15 +365,6 @@ class TrayApp:
             return f"Precursor — running on :{self._status.state.port}"
         return "Precursor — stopped"
 
-    def _log_file(self) -> Path:
-        state = self._status.state
-        # Prefer what the supervisor recorded: an instance started with a
-        # different data directory logs somewhere this process's own settings
-        # would never point at.
-        if state is not None and state.log_file:
-            return Path(state.log_file)
-        return log_path()
-
     # --- actions ---------------------------------------------------------
 
     def _in_background(self, label: str, fn: Any) -> None:
@@ -402,47 +392,6 @@ class TrayApp:
             icon.notify(message, title)
         except Exception:  # pragma: no cover - notifications are best-effort
             logger.debug("Tray notification unavailable")
-
-    def _open(self, *_: object) -> None:
-        state = self._status.state
-        if state is not None:
-            webbrowser.open(state.url)
-
-    def _reveal_data_dir(self, *_: object) -> None:
-        # Synchronous: handing a path to the file manager returns immediately,
-        # and the busy-state dance would only make the menu flicker.
-        path = Path(get_settings().data_dir).resolve()
-        try:
-            desktop.reveal(path)
-        except desktop.RevealError as exc:
-            logger.error("Could not open the data folder: %s", exc)
-            self._notify("Could not open the data folder", str(exc))
-
-    def _open_log(self, *_: object) -> None:
-        """Open the instance log — the first thing to look at when it misbehaves.
-
-        Falls back to the containing folder when there is no log yet, because
-        "nothing happened" is the least useful answer available: a fresh install
-        that has never started still has launchd's own stderr capture in there.
-        """
-        log_file = self._log_file()
-        try:
-            desktop.open_file(log_file)
-        except desktop.RevealError:
-            try:
-                desktop.reveal(log_file.parent)
-            except desktop.RevealError as exc:
-                logger.error("Could not open the log: %s", exc)
-                self._notify("Could not open the log", str(exc))
-
-    def _start(self, *_: object) -> None:
-        self._in_background("starting", supervisor.start)
-
-    def _stop_instance(self, *_: object) -> None:
-        self._in_background("stopping", supervisor.stop)
-
-    def _restart(self, *_: object) -> None:
-        self._in_background("restarting", supervisor.restart)
 
     def _apply_update(self, *_: object) -> None:
         def _run() -> None:
@@ -630,17 +579,6 @@ class TrayApp:
             self._apply_update()
         else:
             self._check_now()
-
-    @staticmethod
-    def _reveal_label() -> str:
-        """Name the file manager the platform actually uses."""
-        if sys.platform == "darwin":
-            return "Reveal data folder in Finder"
-        if os.name == "nt":
-            return "Show data folder in Explorer"
-        return "Open data folder"
-
-    _LOG_LABEL = tray_menu.LOG_LABEL
 
     @staticmethod
     def pystray() -> Any:
