@@ -88,6 +88,10 @@ works while the local instance is running.
 - The login item is a `Run` entry (*pythonw* in Task Manager → *Startup apps*),
   not a service. **A crashed instance is not restarted**; use **Start** in the
   tray.
+- `precursor service install` also adds a **Precursor** folder to the Start
+  menu, with **Precursor Tray** and **Precursor Manager**. After **Quit tray**,
+  search "Precursor" in the Start menu to bring the icon back. `precursor
+  service uninstall` removes the folder with the last login item.
 - `precursor service update` stops the app and the icon, updates, and restarts
   them. Progress goes to `logs\update.log` in the
   [data directory](/features/background-app#where-the-data-lives).

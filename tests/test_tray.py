@@ -51,7 +51,7 @@ def test_missing_deps_message_names_the_install_command() -> None:
 @requires_gui
 def test_icon_renders_at_the_expected_size() -> None:
     for state in ("running", "stopped", "busy"):
-        image = tray._make_image(state)  # type: ignore[arg-type]
+        image = tray.make_image(state)  # type: ignore[arg-type]
         assert image.size == (tray._ICON_SIZE, tray._ICON_SIZE)
         assert image.mode == "RGBA"
 
@@ -60,8 +60,8 @@ def test_icon_renders_at_the_expected_size() -> None:
 def test_state_is_carried_by_colour_not_shape() -> None:
     """Running and stopped must be the same mark, so the icon doesn't appear to
     change identity — but distinguishable at a glance."""
-    running = tray._make_image("running")
-    stopped = tray._make_image("stopped")
+    running = tray.make_image("running")
+    stopped = tray.make_image("stopped")
     assert running.tobytes() != stopped.tobytes()
 
     # Same silhouette: identical alpha channel, differing colour.
@@ -75,7 +75,7 @@ def test_the_mark_is_drawn_where_the_logo_puts_it() -> None:
     The SVG's viewBox is 0 0 64 64 and the icon is 64px, so its coordinates map
     across 1:1 — a drifting shape shows up here as a wrong colour at a point.
     """
-    image = tray._make_image("running")
+    image = tray.make_image("running")
 
     def at(x: int, y: int) -> tuple[int, int, int, int]:
         return image.getpixel((x, y))  # type: ignore[return-value]
@@ -92,7 +92,7 @@ def test_the_mark_is_drawn_where_the_logo_puts_it() -> None:
 
 @requires_gui
 def test_stopped_icon_is_desaturated() -> None:
-    image = tray._make_image("stopped")
+    image = tray.make_image("stopped")
     for x, y in ((14, 40), (46, 18), (26, 52)):
         r, g, b, _ = image.getpixel((x, y))  # type: ignore[misc]
         # Grey: the channels stay close together.
@@ -108,8 +108,8 @@ def test_stopped_icon_is_desaturated() -> None:
 
 @requires_gui
 def test_busy_is_grey_and_carries_a_working_glyph() -> None:
-    busy = tray._make_image("busy")
-    stopped = tray._make_image("stopped")
+    busy = tray.make_image("busy")
+    stopped = tray.make_image("stopped")
 
     # Grey like "stopped", so it never claims to be ready…
     r, g, b, _ = busy.getpixel((14, 40))  # type: ignore[misc]
@@ -824,7 +824,7 @@ def test_a_background_refresh_is_handed_to_the_main_thread_on_macos(
 ) -> None:
     queued = _fake_app_helper(monkeypatch)
     monkeypatch.setattr(tray.sys, "platform", "darwin")
-    monkeypatch.setattr(tray, "_make_image", lambda _state: object())
+    monkeypatch.setattr(tray, "make_image", lambda _state: object())
     app = _app(_running_at("2026.9.0"), monkeypatch)
     icon = _RecordingIcon()
     app._icon = icon
@@ -840,7 +840,7 @@ def test_a_background_refresh_is_handed_to_the_main_thread_on_macos(
 def test_a_refresh_redraws_inline_off_macos(monkeypatch: pytest.MonkeyPatch) -> None:
     queued = _fake_app_helper(monkeypatch)
     monkeypatch.setattr(tray.sys, "platform", "linux")
-    monkeypatch.setattr(tray, "_make_image", lambda _state: object())
+    monkeypatch.setattr(tray, "make_image", lambda _state: object())
     app = _app(_running_at("2026.9.0"), monkeypatch)
     icon = _RecordingIcon()
     app._icon = icon

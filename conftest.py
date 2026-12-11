@@ -16,6 +16,7 @@ import hashlib
 import os
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import uuid
 import warnings
@@ -123,6 +124,17 @@ def _isolated_autostart_units(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda unit: Path(_units_dir) / f"{unit.label}.plist",
     )
     monkeypatch.setattr(autostart, "_run_key", lambda: _units_run_key)
+    # The Start menu shortcuts `service install` adds on Windows (#602).
+    from precursor.backend import start_menu
+
+    monkeypatch.setattr(start_menu, "folder", lambda: Path(_units_dir) / "Start Menu" / "Precursor")
+    monkeypatch.setattr(start_menu, "_icon_path", lambda: Path(_units_dir) / "precursor.ico")
+
+    def _no_powershell(values: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        Path(values["PRECURSOR_LNK_PATH"]).write_bytes(b"lnk")
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(start_menu, "_run_powershell", _no_powershell)
 
 
 @pytest.fixture(autouse=True)
