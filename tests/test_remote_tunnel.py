@@ -37,7 +37,7 @@ case "$1 $2" in
       host)
         echo "$2" >> "$state/hosted"
         echo "Hosting port: 8000"
-        echo "Connect via browser: https://$2-8000.euw.devtunnels.ms"
+        echo "Connect via browser: https://$2.euw.devtunnels.ms:8000, https://$2-8000.euw.devtunnels.ms"
         echo "Ready to accept connections for tunnel: $2.euw"
         exec sleep 600 ;;
     esac ;;
@@ -76,6 +76,26 @@ async def _until_active(manager: TunnelManager) -> None:
             return
         await asyncio.sleep(0.05)
     raise AssertionError(f"tunnel stuck in {manager.state()}")
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        # What the CLI prints on Windows: both forms, the port one second.
+        (
+            "Connect via browser: https://ab12.euw.devtunnels.ms:8000, https://ab12-8000.euw.devtunnels.ms",
+            "https://ab12-8000.euw.devtunnels.ms",
+        ),
+        (
+            "Connect via browser: https://ab12-8000.euw.devtunnels.ms/",
+            "https://ab12-8000.euw.devtunnels.ms",
+        ),
+        ("Connect via browser: https://ab12-9000.euw.devtunnels.ms", None),
+        ("Inspect network activity: https://ab12-8000-inspect.euw.devtunnels.ms", None),
+    ],
+)
+def test_browser_url_picks_the_port_address(line: str, expected: str | None) -> None:
+    assert tunnel_mod.browser_url(line, 8000) == expected
 
 
 def test_missing_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
