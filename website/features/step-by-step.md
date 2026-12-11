@@ -74,6 +74,10 @@ A draft is a real turn of the step's chat: it uses the plan's model, role and to
 usual [tool approvals](./approvals.md), and is recorded in the discussion. Prompts sent by an
 automated run are labelled **Step-by-step automation**.
 
+A chat runs one turn at a time: **Draft with model** while a reply is running there is refused,
+and an automated run waits for the chat to be free. **Stop** stops a draft, as it stops any reply
+(an automated run then pauses). The hand-back to the source conversation waits for it to be free.
+
 - **Skills.** The step's chat lists your skills (when the `skills` MCP section is exposed). A
   skill named in the title or instruction (`use the deckforge skill`, `/deckforge`) is
   required, and `/skill` mentions are expanded.

@@ -55,7 +55,8 @@ conversation's settings.
 When a [scheduled](/features/scheduler) topic run parks, Precursor sends a
 browser notification and starts a timeout (60 minutes by default; change it in
 Settings or per schedule, `0` never). If nobody answers, the call is denied, the
-model is told, and the run finishes on its own.
+model is told, and the run finishes on its own. While another turn runs in the topic,
+the deadline waits for it to end.
 
 ::: tip Agents mode
 [Agents mode](/features/agents-mode) has its own, independent approval policy.

@@ -11,7 +11,7 @@ dangling. Interactive approvals never expire.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -24,6 +24,7 @@ from precursor.backend.models import Topic
 from precursor.backend.models.tool_approval import APPROVAL_DENIED, APPROVAL_PENDING, ToolApproval
 from precursor.backend.models.topic_schedule import TopicSchedule
 from precursor.backend.services import approvals as approval_service
+from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.app_settings import resolve_scheduled_approval_timeout
 from precursor.backend.services.conversation_turn import (
     ResumeConflict,
@@ -32,7 +33,6 @@ from precursor.backend.services.conversation_turn import (
     resume_turn,
 )
 from precursor.backend.services.events import (
-    is_streaming,
     publish_approval_changed,
     publish_approval_parked,
 )
@@ -121,7 +121,7 @@ async def expire_overdue(now: datetime | None = None) -> list[int]:
             if (
                 row.topic_id is None
                 or row.expires_at is None
-                or is_streaming("topic", row.topic_id)
+                or turn_lifecycle.is_busy("topic", row.topic_id)
             ):
                 continue
             waited = max(
@@ -140,31 +140,22 @@ async def expire_overdue(now: datetime | None = None) -> list[int]:
     return sorted(touched)
 
 
-async def resume_headless(topic_id: int) -> None:
-    """Resume a parked unattended turn with nobody attached to its stream."""
-    async with SessionLocal() as session:
-        topic = await session.get(Topic, topic_id)
-        if topic is None:
-            return
-        try:
-            decided = await check_resumable(session, "topic", topic_id)
-        except ResumeConflict as exc:
-            # Other calls still wait on a person (or the turn is already running).
-            logger.info("Not resuming topic %s after expiry: %s", topic_id, exc)
-            return
-        settings = replace(
-            await resolve_turn_settings(session, topic_id=topic_id), restrict_precursor=True
-        )
-        system_prompt = await build_system_context(session, topic)
+async def resume_headless(topic_id: int) -> bool:
+    """Resume a parked unattended turn with nobody attached to its stream.
+
+    False when another turn holds the topic: the caller tries again later.
+    """
     try:
-        async for _ in resume_turn(
-            "topic",
-            topic_id,
-            system_prompt=system_prompt,
-            decided=decided,
-            settings=settings,
-            auth_wait_timeout=0.0,
-        ):
+        # Held from the check to the resumed turn, which takes it over.
+        with turn_lifecycle.reserved("topic", topic_id):
+            relay = await _start_resume(topic_id)
+    except turn_lifecycle.TurnBusy as exc:
+        logger.info("Not resuming topic %s after expiry yet: %s", topic_id, exc)
+        return False
+    if relay is None:
+        return True
+    try:
+        async for _ in relay:
             pass
     finally:
         # The model may have reached for another gated call; give it a deadline too.
@@ -173,3 +164,29 @@ async def resume_headless(topic_id: int) -> None:
         fresh = [r.id for r in parked if r.status == APPROVAL_PENDING and r.expires_at is None]
         if fresh:
             await announce_parked(topic_id, fresh)
+    return True
+
+
+async def _start_resume(topic_id: int) -> AsyncIterator[dict[str, str]] | None:
+    async with SessionLocal() as session:
+        topic = await session.get(Topic, topic_id)
+        if topic is None:
+            return None
+        try:
+            decided = await check_resumable(session, "topic", topic_id)
+        except ResumeConflict as exc:
+            # Other calls still wait on a person: their answer resumes it.
+            logger.info("Not resuming topic %s after expiry: %s", topic_id, exc)
+            return None
+        settings = replace(
+            await resolve_turn_settings(session, topic_id=topic_id), restrict_precursor=True
+        )
+        system_prompt = await build_system_context(session, topic)
+    return resume_turn(
+        "topic",
+        topic_id,
+        system_prompt=system_prompt,
+        decided=decided,
+        settings=settings,
+        auth_wait_timeout=0.0,
+    )

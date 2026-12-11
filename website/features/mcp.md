@@ -322,9 +322,9 @@ kept on the books when it is deleted. The budget counts
 turns, not tokens: a turn can't be stopped halfway through.
 
 **One turn at a time.** A conversation never runs two turns at once: a
-message you send while a sub-session turn (or a wakeup) is starting there is
-refused with "A turn is already running", and your text goes back to the
-composer. A queued child the user is talking to waits until that turn ends.
+message you send while a sub-session turn (or a wakeup, a step-by-step turn) is
+starting there is refused with "A turn is already running", and your text goes
+back to the composer. A queued child the user is talking to waits until that turn ends.
 
 **In the app.** A conversation with children shows a **Sub-sessions** strip
 above its composer, one chip per child with its status; ⌘/Ctrl-click opens it

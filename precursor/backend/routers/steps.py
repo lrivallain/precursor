@@ -18,6 +18,7 @@ from precursor.backend.models.step_plan import (
     Step,
     StepPlan,
 )
+from precursor.backend.routers.deps import turn_refusals
 from precursor.backend.schemas.chat import ChatRead
 from precursor.backend.schemas.message import MessageRead
 from precursor.backend.schemas.step_plan import (
@@ -295,13 +296,14 @@ async def generate_final(
     delegated = plan.delegation_policy is not None and (
         plan.source_topic_id is not None or plan.source_chat_id is not None
     )
-    draft = await llm.generate_final(
-        session,
-        plan_id,
-        instructions=payload.instructions if payload else None,
-        force=payload.force if payload else False,
-        complete=not delegated,
-    )
+    with turn_refusals():
+        draft = await llm.generate_final(
+            session,
+            plan_id,
+            instructions=payload.instructions if payload else None,
+            force=payload.force if payload else False,
+            complete=not delegated,
+        )
     await publish_step_plan_changed(plan_id)
     return FinalDraftResult(plan=await _plan(session, plan_id), outcome=draft.outcome)
 
@@ -465,9 +467,10 @@ async def generate_artifact(
     payload: StepGenerateRequest | None = None,
     session: AsyncSession = Depends(get_session),
 ) -> ArtifactDraftResult:
-    draft = await llm.generate_artifact(
-        session, step_id, instructions=payload.instructions if payload else None
-    )
+    with turn_refusals():
+        draft = await llm.generate_artifact(
+            session, step_id, instructions=payload.instructions if payload else None
+        )
     await publish_step_plan_changed(draft.step.plan_id)
     return ArtifactDraftResult(step=await _step(session, step_id), outcome=draft.outcome)
 

@@ -30,6 +30,8 @@ class ApprovalExpiryTicker(BackgroundPoll):
         self._started_at = 0.0
         self._busy = False
         self._resumes: set[asyncio.Task[None]] = set()
+        # Topics whose resume found another turn running: tried again next pass.
+        self._owed: set[int] = set()
 
     @property
     def poll_seconds(self) -> int:
@@ -55,20 +57,22 @@ class ApprovalExpiryTicker(BackgroundPoll):
             return
         self._busy = True
         try:
-            topic_ids = await expire_overdue()
+            topic_ids = set(await expire_overdue())
         finally:
             self._busy = False
-        for topic_id in topic_ids:
+        topic_ids |= self._owed
+        self._owed.clear()
+        for topic_id in sorted(topic_ids):
             task = asyncio.create_task(
                 self._resume(topic_id), name=f"approval-expiry-resume-{topic_id}"
             )
             self._resumes.add(task)
             task.add_done_callback(self._resumes.discard)
 
-    @staticmethod
-    async def _resume(topic_id: int) -> None:
+    async def _resume(self, topic_id: int) -> None:
         try:
-            await resume_headless(topic_id)
+            if not await resume_headless(topic_id):
+                self._owed.add(topic_id)
         except Exception:
             logger.exception("Headless resume of topic %s failed", topic_id)
 
