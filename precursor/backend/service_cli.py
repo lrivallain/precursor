@@ -16,7 +16,14 @@ import time
 from collections.abc import Sequence
 from typing import Any
 
-from precursor.backend import autostart, desktop, instances, supervisor, supervisor_fleet
+from precursor.backend import (
+    autostart,
+    desktop,
+    instances,
+    start_menu,
+    supervisor,
+    supervisor_fleet,
+)
 from precursor.backend.config import get_settings
 from precursor.backend.services import updates
 
@@ -180,6 +187,7 @@ def _cmd_install(args: argparse.Namespace) -> int:
                 # A Windows Run entry only fires at the next login; launchd and
                 # systemd have already started the icon by now.
                 autostart.launch(autostart.TRAY)
+            _install_start_menu()
         elif not autostart.graphical_session():
             print(
                 "Tray autostart skipped — no graphical session (DISPLAY / WAYLAND_DISPLAY "
@@ -214,6 +222,18 @@ def _cmd_install(args: argparse.Namespace) -> int:
     return 0
 
 
+def _install_start_menu() -> None:
+    """Windows: the tray and Manager in the Start menu, to bring the tray back after Quit."""
+    try:
+        entries = start_menu.install()
+    except start_menu.StartMenuError as exc:
+        # The login items are what matters; a missing shortcut is only a nuisance.
+        print(f"Start menu entries skipped — {exc}")
+        return
+    if entries:
+        print(f"Start menu entries added: {start_menu.folder()}")
+
+
 def _other_app_units_installed() -> bool:
     from precursor.backend import instances
 
@@ -234,6 +254,8 @@ def _cmd_uninstall(_args: argparse.Namespace) -> int:
     if last:
         tray_info = autostart.uninstall(autostart.TRAY)
         print(f"Autostart removed ({tray_info.kind}): {autostart.TRAY.label}")
+        if start_menu.uninstall():
+            print(f"Start menu entries removed: {start_menu.folder()}")
     if os.name == "nt":
         # launchd and systemd stop a unit as they unload it. A Windows Run entry
         # is only a command, so removing it leaves the processes running — and

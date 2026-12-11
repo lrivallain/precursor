@@ -226,7 +226,7 @@ def _missing_deps_message() -> str:
     )
 
 
-def _make_image(state: IconState) -> Any:
+def make_image(state: IconState) -> Any:
     """The Precursor mark, coloured by what the instance is currently doing.
 
     Using the real logo rather than an abstract indicator makes the icon
@@ -352,7 +352,7 @@ class TrayApp:
         icon = self._icon
         if icon is None:
             return
-        icon.icon = _make_image(self._icon_state())
+        icon.icon = make_image(self._icon_state())
         icon.title = self._title()
         icon.update_menu()
 
@@ -634,7 +634,7 @@ class TrayApp:
 
         self._icon = pystray.Icon(
             "precursor",
-            icon=_make_image(self._icon_state()),
+            icon=make_image(self._icon_state()),
             title=self._title(),
             menu=self._build_menu(),
         )
