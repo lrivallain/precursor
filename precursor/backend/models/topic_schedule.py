@@ -82,7 +82,7 @@ class TopicSchedule(Base, TimestampMixin, RecurrenceMixin):
     )
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # Run lifecycle: "idle" | "running" | "ok" | "error".
+    # Run lifecycle: "idle" | "running" | "ok" | "skipped" (the topic stayed busy) | "error".
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="idle", server_default="idle"
     )

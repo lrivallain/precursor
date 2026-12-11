@@ -33,13 +33,14 @@ from precursor.backend.clock import utcnow
 from precursor.backend.config import Settings, get_settings
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import AgentSchedule, AgentSession, TopicSchedule
+from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.app_settings import (
     resolve_agents_enabled,
     resolve_scheduled_run_timeout_seconds,
 )
 from precursor.backend.services.events import publish_agent_changed, publish_topic_changed
 from precursor.backend.services.schedule_timing import compute_next_run_multi
-from precursor.backend.services.scheduled_commands import run_scheduled_prompt_with_timeout
+from precursor.backend.services.scheduled_turn import TopicBusy, run_when_free
 
 if TYPE_CHECKING:  # circular at runtime: the manager imports the scheduler
     from precursor.backend.services.agents.manager import AgentManager
@@ -367,13 +368,18 @@ class Scheduler:
         forced = topic_id in self._forced
         self._forced.discard(topic_id)
         try:
-            await run_scheduled_prompt_with_timeout(
+            await run_when_free(
                 topic_id,
                 prompt,
                 timeout=float(run_timeout),
                 clear_context=clear_context,
                 force=forced,
             )
+        except TopicBusy as exc:
+            status, error = "skipped", str(exc)
+            logger.info("Scheduled run for topic %s skipped: the topic stayed busy", topic_id)
+        except turn_lifecycle.TurnStopped:
+            error = "Stopped by the user."
         except TimeoutError:
             status, error = "error", "Run timed out."
             logger.warning("Scheduled run for topic %s timed out", topic_id)

@@ -28,7 +28,6 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
-import anyio
 from fastapi import HTTPException
 from sqlalchemy import delete, select
 
@@ -469,19 +468,6 @@ async def run_scheduled_prompt(
 
     # Unknown command — preserve the old behaviour and forward it to the LLM.
     await run_topic_turn(topic_id, prompt)
-
-
-async def run_scheduled_prompt_with_timeout(
-    topic_id: int, prompt: str, timeout: float, *, clear_context: bool = False, force: bool = False
-) -> None:
-    """Timeout wrapper mirroring ``turn.run_topic_turn_with_timeout``.
-
-    Uses anyio's cancel scope (not ``asyncio.timeout``) so the MCP client task
-    groups opened by an LLM turn unwind cleanly; raises ``TimeoutError``, which
-    the scheduler already records as an error.
-    """
-    with anyio.fail_after(timeout):
-        await run_scheduled_prompt(topic_id, prompt, clear_context=clear_context, force=force)
 
 
 # ---------------------------------------------------------------------------
