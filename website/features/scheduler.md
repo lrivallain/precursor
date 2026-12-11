@@ -36,6 +36,16 @@ A scheduled prompt starting with a **slash command** (`/agent run the tests`,
 `/gh-sync`, a skill) runs that command, as in the topic composer. Anything else
 runs a normal reply.
 
+### When the topic is busy
+
+A topic runs one turn at a time. If a reply or a sub-session turn is still
+running in the topic when its schedule fires, the run waits for it, within the
+*Scheduled run timeout* (**Settings → System**, default 10 minutes). If the
+topic is still busy when that runs out, the run is skipped: its status reads
+**skipped** and the next run is scheduled as usual. While the run holds the
+topic, a message you send is refused until it ends, and **Stop** stops its
+reply (the run is then recorded as *Stopped by the user*, not as an error).
+
 ### Nudging an agent cleanly
 
 A recurring `/agent <uuid> <follow-up>` grows the agent's transcript (and its

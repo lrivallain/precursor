@@ -22,7 +22,7 @@
     "precursor/backend/services/mcp/client.py": 1570,
     "precursor/backend/services/mcp/drawio_server.py": 1013,
     "precursor/backend/services/mcp/workiq_preview.py": 2285,
-    "precursor/backend/services/scheduled_commands.py": 947,
+    "precursor/backend/services/scheduled_commands.py": 933,
     "precursor/backend/services/step_plan_llm.py": 1385,
     "precursor/backend/services/step_plan_runner.py": 1181,
     "precursor/backend/services/step_plans.py": 1964,
@@ -270,7 +270,7 @@
     "frontend/src/lib/workflows.ts::eslint(complexity)": 2
   },
   "duplication": {
-    "duplicated-lines": 2382
+    "duplicated-lines": 2376
   },
   "untyped-responses": {
     "DELETE /api/plugins/installed/{plugin_id}": 1,

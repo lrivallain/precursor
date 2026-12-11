@@ -158,6 +158,8 @@ reminders. Each schedule's recurrence is stored in the database.
 | `PRECURSOR_WAKEUP_POLL_SECONDS` | `10` | How often paused conversations are checked for a due [self wakeup](/features/scheduler#self-wakeups). |
 
 The per-run timeout is **Settings → System → Scheduled run timeout** (default `600` s).
+It also bounds how long a run waits for a [busy topic](/features/scheduler#when-the-topic-is-busy);
+a waiting run holds one of the `PRECURSOR_SCHEDULER_CONCURRENCY` workers.
 
 ## Retention
 

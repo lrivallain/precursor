@@ -532,7 +532,7 @@ export function TopicSettingsPanel({
                           <div>Last run: {new Date(schedule.last_run_at).toLocaleString()}</div>
                         )}
                         {schedule.last_error && (
-                          <div className="text-red-500">Last error: {schedule.last_error}</div>
+                          <div className={schedule.status === "error" ? "text-red-500" : ""}>{schedule.status === "error" ? "Last error" : "Outcome"}: {schedule.last_error}</div>
                         )}
                       </div>
                     )}

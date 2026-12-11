@@ -444,7 +444,9 @@ history outbound is opt-in). Two transports, same tools:
 `services/scheduler.py` drives recurring topics **and** scheduled agents: a
 single async ticker enqueues due `TopicSchedule` *and* `AgentSchedule` rows
 (tagged `(kind, id)`), a bounded worker pool runs each — topics via
-`services/scheduled_commands.py` under a timeout, agents by re-triggering the
+`services/scheduled_commands.py` under a timeout, once the topic is free and
+holding it for the whole run (`services/scheduled_turn.py`; a topic busy for the
+whole timeout records the run `skipped`), agents by re-triggering the
 agent's task — with DB row leasing for crash recovery. A topic or agent runs on
 a cadence simply by having an enabled schedule row (edited from its settings
 panel; `POST/PATCH/DELETE /api/topics/{id}/schedule` and the agent equivalent).
