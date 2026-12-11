@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Awaitable
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.models import AgentSession
 from precursor.backend.services import turn_lifecycle
 from precursor.backend.services.events import broadcast_events
+from precursor.backend.services.sub_sessions import delivery
 
 if TYPE_CHECKING:
     from precursor.backend.services.sub_sessions.handback import Rest
@@ -50,12 +52,14 @@ def start_turn(
     *,
     message_kind: str | None = None,
     user_message_id: int | None = None,
+    notice_id: str | None = None,
 ) -> bool:
     """Send ``prompt`` into the conversation as a new turn, without waiting for it.
 
     False when nothing started: the app is stopping, or another turn holds the
     chat or topic (unless the caller reserved it, ``turn_lifecycle.reserved``).
-    ``user_message_id`` runs the turn from that stored user message instead.
+    ``user_message_id`` runs the turn from that stored user message instead;
+    ``notice_id`` is an agent's stored notice, owed until its run takes it.
     """
     from precursor.backend.services.agents.manager import get_agent_manager
 
@@ -68,14 +72,18 @@ def start_turn(
             mark_dispatched(conv.public_id)
             _AGENTS.add(conv.public_id)
             status = getattr(conv.row, "status", "")
+            send: Awaitable[None]
             if status == "waiting":
                 # An armed agent starts its task; a message other than that task
                 # (a queued spawn's brief is the task itself) rides along.
                 task_prompt = getattr(conv.row, "task_prompt", "") or ""
                 extra = None if prompt.strip() == task_prompt.strip() else prompt
-                manager.enqueue(manager.start_task(conv.id, extra))
+                send = manager.start_task(conv.id, extra)
             else:
-                manager.enqueue(manager.send_message(conv.id, prompt))
+                send = manager.send_message(conv.id, prompt)
+            if notice_id is not None:
+                send = delivery.sent_to_agent(send, notice_id)
+            manager.enqueue(send)
             return True
         if turn_lifecycle.holds(conv.kind, conv.id):
             _start_task(conv, prompt, message_kind, user_message_id)

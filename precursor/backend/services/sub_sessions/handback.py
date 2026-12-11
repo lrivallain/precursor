@@ -240,6 +240,10 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
             await durable_turns.drop(session, ref=parent_public_id)
         elif not await _hold_parent(session, parent, held):
             return "none"
+        elif not delivery.durable(parent):
+            owed = await delivery.agent_notice(session, parent)
+            if owed is not None:
+                return await _resend_to_agent(session, parent, owed)
         # The app stopped during the parent's turn on its last notice.
         recovery = await _recover(session, parent, parent_public_id)
         if recovery.notice is not None and parent is not None:
@@ -259,15 +263,22 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
             return rest
         lines = await _ack_rows(session, parent, parent_public_id)
         stored: int | None = None
+        notice_id: str | None = None
         if parent is not None and lines:
             await _restart_parent_link(session, parent_public_id)
             if delivery.durable(parent):
                 stored = await delivery.stage_notice(session, parent, _notice(lines))
+            else:
+                notice_id = await delivery.stage_agent_notice(session, parent, _notice(lines))
         await session.commit()
         if parent is None or not lines:
             return "none"
         runner.start_turn(
-            parent, _notice(lines), message_kind=MESSAGE_KIND_SUB_SESSION, user_message_id=stored
+            parent,
+            _notice(lines),
+            message_kind=MESSAGE_KIND_SUB_SESSION,
+            user_message_id=stored,
+            notice_id=notice_id,
         )
     if stored is not None:
         await durable_turns.announce(parent.kind, parent.id)  # type: ignore[arg-type]
@@ -275,10 +286,26 @@ async def _deliver(parent_public_id: str) -> Literal["started", "none"] | Rest:
     return "started"
 
 
+async def _resend_to_agent(
+    session: AsyncSession, parent: Conversation, owed: delivery.AgentNotice
+) -> Literal["started", "none"]:
+    """Its last notice first: on its way, it waits; cut by a stop, it goes again."""
+    state, row = owed
+    if state == "sending":
+        return "none"
+    # Working again, as on the first delivery: its own parent waits for it.
+    await _restart_parent_link(session, parent.public_id)
+    await session.commit()
+    started = runner.start_turn(parent, row.prompt or "", notice_id=row.message_public_id)
+    return "started" if started else "none"
+
+
 async def _recover(
     session: AsyncSession, parent: Conversation | None, parent_public_id: str
 ) -> delivery.Recovery:
-    row = await delivery.in_flight(session, parent) if parent is not None else None
+    if parent is None or not delivery.durable(parent):
+        return delivery.Recovery()
+    row = await delivery.in_flight(session, parent)
     if row is None:
         return delivery.Recovery()
     return await delivery.recover(session, row)

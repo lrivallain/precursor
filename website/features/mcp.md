@@ -299,7 +299,9 @@ child's id. Children that finish together report in one turn. A parent that is
 busy gets it once it rests, never as a second turn alongside; each report is
 delivered once, even across a restart: the report is saved in the parent's
 conversation before its turn starts, and a turn the restart cut short runs
-again from it if nothing answered it yet. A child waiting for a tool approval
+again from it if nothing answered it yet. An agent parent's notice is stored
+until the agent accepts it; one a restart caught before that is sent again, so
+it may arrive twice but is never lost. A child waiting for a tool approval
 tells its parent once, with a link: **you** approve in the child, the parent
 can't. Once you answer and the child's turn ends, the parent gets its result. `notify_parent=false` (or `notify=false`) turns the report off.
 

@@ -1,0 +1,1 @@
+- **Sub-session reports to an agent survive a restart.** The notice to an agent parent is stored until the agent accepts it; one a restart caught before that is sent again.

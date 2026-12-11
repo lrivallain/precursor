@@ -12,7 +12,6 @@ from sqlalchemy import select
 
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import (
-    AgentSession,
     Chat,
     SubSession,
     ToolApproval,
@@ -32,6 +31,7 @@ from precursor.backend.services.turn import SESSION_TOOLS, TurnResult, _headless
 from tests.sub_session_helpers import (  # noqa: F401 (fixtures)
     Turn,
     _agent_child,
+    _agent_parent,
     _clean,
     _drain,
     _hold_turns,
@@ -388,8 +388,6 @@ async def test_cancelling_an_agent_child_frees_its_slot_at_once(
 async def test_an_agent_parent_gets_one_notice_until_its_run_rests(
     turns: list[Turn], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.test_agents import _make_agent
-
     sent: list[str] = []
 
     def start_turn(conv: Any, prompt: str, **_kw: Any) -> None:
@@ -397,35 +395,7 @@ async def test_an_agent_parent_gets_one_notice_until_its_run_rests(
         sent.append(prompt)
 
     monkeypatch.setattr(runner, "start_turn", start_turn)
-    monkeypatch.setattr(common, "_AGENT_DISPATCH", {})
-
-    class Ready:
-        ready = True
-
-    monkeypatch.setattr(
-        "precursor.backend.services.agents.manager.get_agent_manager", lambda: Ready()
-    )
-    agent_id = await _make_agent(task_prompt="lead", status="idle")
-    async with SessionLocal() as session:
-        agent = await session.get(AgentSession, agent_id)
-        assert agent is not None
-        lead = agent.public_id
-        for name in ("a", "b"):
-            _cid, child = await _parent_chat(name)
-            session.add(
-                SubSession(
-                    child_public_id=child,
-                    child_kind="chat",
-                    parent_public_id=lead,
-                    parent_kind="agent",
-                    root_public_id=lead,
-                    state="started",
-                    notify_parent=True,
-                )
-            )
-        await session.commit()
-        rows = (await session.execute(select(SubSession))).scalars().all()
-        children = [r.child_public_id for r in rows]
+    _agent_id, _lead, children = await _agent_parent(monkeypatch, "a", "b")
 
     await handback.child_rested(children[0], "idle")
     await handback.child_rested(children[1], "idle")

@@ -170,3 +170,33 @@ async def _agent_child(parent: str, **agent: Any) -> tuple[int, str]:
         session.add(_link(row.public_id, parent, kind="agent"))
         await session.commit()
         return agent_id, row.public_id
+
+
+async def _agent_parent(monkeypatch: pytest.MonkeyPatch, *names: str) -> tuple[int, str, list[str]]:
+    """An idle agent heading a started chat child per name, with a ready agent
+    manager: the agent's id, its public id and its children's public ids."""
+    from precursor.backend.services.sub_sessions import common
+    from tests.test_agents import _make_agent
+
+    monkeypatch.setattr(common, "_AGENT_DISPATCH", {})
+
+    class Ready:
+        ready = True
+
+    monkeypatch.setattr(
+        "precursor.backend.services.agents.manager.get_agent_manager", lambda: Ready()
+    )
+    agent_id = await _make_agent(task_prompt="lead", status="idle")
+    children: list[str] = []
+    async with SessionLocal() as session:
+        agent = await session.get(AgentSession, agent_id)
+        assert agent is not None
+        lead = agent.public_id
+        for name in names:
+            _cid, child = await _parent_chat(name)
+            children.append(child)
+            link = _link(child, lead, notify_parent=True)
+            link.parent_kind = "agent"
+            session.add(link)
+        await session.commit()
+    return agent_id, lead, children
