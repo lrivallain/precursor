@@ -138,22 +138,17 @@ async def test_a_deleted_child_keeps_its_turns_on_the_books() -> None:
     _root_id, root = await _parent_chat()
     _started_id, started = await _parent_chat("Started")
     _queued_id, queued = await _parent_chat("Queued")
-    _sent_id, sent = await _parent_chat("Delivering")
     async with SessionLocal() as session:
         session.add(_link(started, root, turns=1))
-        session.add(_link(queued, root, state="queued", prompt="later", turns=1))
-        # Sent again while its parent answers its report: the hand-back is in flight.
-        session.add(_link(sent, root, turns=1, handback_status="delivering"))
-        await session.execute(delete(Chat).where(Chat.public_id.in_((started, queued, sent))))
+        session.add(_link(queued, root, state="queued", prompt="later", turns=2))
+        await session.execute(delete(Chat).where(Chat.public_id.in_((started, queued))))
         await session.commit()
     await queue.settle_orphans()
     await queue.start_queued()
     # Ended, not dropped: the tree's turns stay spent.
-    for child in (started, queued, sent):
+    for child in (started, queued):
         row = await _row(child)
-        assert (row.state, row.outcome) == ("done", "cancelled")
-    assert (await _row(started)).handback_status == "skipped"
-    assert (await _row(sent)).handback_status == "delivering"
+        assert (row.state, row.outcome, row.handback_status) == ("done", "cancelled", "skipped")
     assert await _used(root) == 3
     with pytest.raises(SubSessionError, match="sub_sessions_max_tree_turns"):
         await _spawn(root, "more")

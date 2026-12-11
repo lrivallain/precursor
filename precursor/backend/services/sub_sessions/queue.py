@@ -128,7 +128,7 @@ async def _orphan_outcome(
     if conv.kind != "agent":
         if is_turn_running(conv.kind, conv.id) or await has_pending_approval(session, conv):
             return None
-        if await delivery.in_flight(session, conv.public_id):
+        if await delivery.in_flight(session, conv) is not None:
             # Its turn on its children's reports was cut short: the hand-back
             # runs it again (``delivery.recover``), and that turn reports.
             return None

@@ -1,9 +1,10 @@
 """A chat or topic parent's hand-back survives a restart (#579).
 
-The notice is stored in the parent's transcript in the commit that marks the
-reports ``delivering``; the parent's turn runs from it and settles them. Reports
-left ``delivering`` by a stop are recovered once: the turn runs again from the
-stored notice if nothing answered it, otherwise they are settled.
+The notice is stored in the parent's transcript, with a pending turn
+(``durable_turns``), in the commit that marks the reports delivered; the parent's
+turn runs from it and clears the pending turn. One left by a stop is recovered
+once: the turn runs again from the stored notice if nothing answered it,
+otherwise it is dropped.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import pytest
 from sqlalchemy import delete, select
 
 from precursor.backend.db import SessionLocal
-from precursor.backend.models import Message, MessageRole
+from precursor.backend.models import Message, MessageRole, PendingTurn
 from precursor.backend.services.sub_session_ticker import SubSessionTicker
 from precursor.backend.services.sub_sessions import handback, runner
 from precursor.backend.services.sub_sessions.common import MESSAGE_KIND_SUB_SESSION
@@ -83,6 +84,17 @@ async def _crashed_delivery(
     return await _chat_id(parent), parent, child
 
 
+async def _owed(chat_id: int) -> list[int]:
+    """The stored messages of the chat's pending turns."""
+    async with SessionLocal() as session:
+        found = await session.execute(
+            select(PendingTurn.user_message_id).where(
+                PendingTurn.kind == "chat", PendingTurn.container_id == chat_id
+            )
+        )
+        return list(found.scalars())
+
+
 async def _chat_id(public_id: str) -> int:
     from precursor.backend.models import Chat
 
@@ -98,19 +110,20 @@ async def test_the_notice_is_stored_with_the_acknowledgement(
     notices = await _notices(chat_id)
     assert len(notices) == 1 and notices[0].role == MessageRole.USER
     assert "Sub-session report" in notices[0].content
-    assert (await _row(child)).handback_status == "delivering"
+    assert (await _row(child)).handback_status == "delivered"
+    assert await _owed(chat_id) == [notices[0].id]
     assert runs == []
 
 
 async def test_a_delivery_cut_short_runs_again_from_its_stored_notice(
     runs: list[Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    chat_id, _parent, child = await _crashed_delivery(monkeypatch)
+    chat_id, _parent, _child = await _crashed_delivery(monkeypatch)
     await SubSessionTicker().run_once()
     await _drain()
     (notice,) = await _notices(chat_id)
     assert runs == [(chat_id, notice.id)]
-    assert (await _row(child)).handback_status == "delivered"
+    assert await _owed(chat_id) == []
     # Recovered once: a further tick starts nothing.
     await SubSessionTicker().run_once()
     await _drain()
@@ -207,13 +220,14 @@ async def test_a_shutdown_leaves_the_delivery_to_recover(
     with monkeypatch.context() as patch:
         parent, child = await _in_its_report_turn(monkeypatch, patch)
         await runner.shutdown()
-    assert (await _row(child)).handback_status == "delivering"
+    chat_id = await _chat_id(parent)
+    assert len(await _owed(chat_id)) == 1
     runner.resume()
     await SubSessionTicker().run_once()
     await _drain()
-    chat_id = await _chat_id(parent)
     (notice,) = await _notices(chat_id)
     assert runs == [(chat_id, notice.id)]
+    assert await _owed(chat_id) == []
     assert (await _row(child)).handback_status == "delivered"
 
 
@@ -336,24 +350,48 @@ async def test_a_recovered_tool_call_without_its_answer_is_not_a_rest(
     assert (await _row(parent)).state == "started"
 
 
-async def test_a_parent_working_again_keeps_its_own_report_in_flight(
+async def test_a_child_sent_again_during_the_report_turn_leaves_it_owed(
     runs: list[Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.sub_session_helpers import _link
+    from precursor.backend.services.sub_sessions import spawn as svc
+
+    chat_id, _parent, child = await _crashed_delivery(monkeypatch)
+    (notice,) = await _notices(chat_id)
+    # The parent sends its child a follow-up, which rests again: its report
+    # no longer erases the delivery the app stopped in.
+    async with SessionLocal() as session:
+        await svc.send(session, child, "and also")
+    await _drain()
+    assert (chat_id, notice.id) in runs
+    assert await _owed(chat_id) == []
+
+
+async def test_stopping_runs_down_only_the_delivery_it_cut_short(
+    runs: list[Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from precursor.backend.services import durable_turns, turn_lifecycle
+    from precursor.backend.services.sub_sessions.common import load
 
     _grand_id, grand = await _parent_chat("Grandparent")
-    _parent_id, parent = await _parent_chat("Parent")
-    _child_id, child = await _parent_chat("Child")
+    chat_id, parent, _child = await _crashed_delivery(monkeypatch, link_to=grand)
+    newer: list[int] = []
+
+    async def cancel(_kind: str, _cid: int) -> bool:
+        # A newer delivery staged while the stop unwinds.
+        async with SessionLocal() as session:
+            row = await durable_turns.stage(
+                session, "chat", chat_id, "newer", message_kind="sub_session", source="sub_session"
+            )
+            await session.commit()
+            newer.append(row.user_message_id)
+        return False
+
+    monkeypatch.setattr(turn_lifecycle, "cancel_running_turns", cancel)
     async with SessionLocal() as session:
-        session.add(
-            _link(parent, grand, state="done", outcome="idle", handback_status="delivering")
-        )
-        session.add(_link(child, parent, state="done", outcome="idle", handback_status="pending"))
-        await session.commit()
-    monkeypatch.setattr("precursor.backend.services.events._live_streams", {})
-    with monkeypatch.context() as patch:
-        patch.setattr(runner, "start_turn", lambda *_a, **_kw: True)
-        assert await handback.deliver(parent)
+        conv = await load(session, parent)
+    assert conv is not None
+    await runner.stop(conv)
+    assert await _owed(chat_id) == newer
+    # Nothing ran to record the stop: the grandparent hears "cancelled", not "failed".
     link = await _row(parent)
-    # Working again, but the grandparent's turn on its report is still in flight.
-    assert (link.state, link.handback_status) == ("started", "delivering")
+    assert (link.state, link.outcome) == ("done", "cancelled")

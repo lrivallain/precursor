@@ -51,6 +51,7 @@ from precursor.backend.models.memory import Memory
 from precursor.backend.models.message import MESSAGE_KIND_COMPACTION, Message, MessageRole
 from precursor.backend.models.note_draft import NoteDraft
 from precursor.backend.models.note_draft_attachment import NoteDraftAttachment
+from precursor.backend.models.pending_turn import PendingTurn
 from precursor.backend.models.reminder import Reminder
 from precursor.backend.models.role import Role
 from precursor.backend.models.settings import AppSetting
@@ -134,6 +135,7 @@ __all__ = [
     "MessageRole",
     "NoteDraft",
     "NoteDraftAttachment",
+    "PendingTurn",
     "Reminder",
     "Role",
     "Skill",
