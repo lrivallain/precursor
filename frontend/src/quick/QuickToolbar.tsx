@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, Hash, Loader2, MessageSquare, Send } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, Hash, Loader2, MessageSquare, Send } from "lucide-react";
 import { sendingLabel } from "./quickState";
 import type { QuickPrompt } from "./useQuickPrompt";
 
@@ -8,7 +8,7 @@ const PILL = "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text
 export function QuickToolbar({ q, accent, mac }: { q: QuickPrompt; accent: string; mac: boolean }) {
   return (
     <div className="flex items-center gap-1 px-1.5 pb-2 pt-1">
-      <InstanceName q={q} />
+      <InstancePicker q={q} mac={mac} />
       <ModePill q={q} accent={accent} />
       {q.mode === "agent" && <TopicPill q={q} />}
       <span className="flex-1" />
@@ -23,12 +23,23 @@ export function QuickToolbar({ q, accent, mac }: { q: QuickPrompt; accent: strin
   );
 }
 
-function InstanceName({ q }: { q: QuickPrompt }) {
+/** The instance's name: opens the instance menu. */
+function InstancePicker({ q, mac }: { q: QuickPrompt; mac: boolean }) {
+  const open = q.menu === "instance";
   return (
-    <span className="px-1 text-xs font-medium text-text">
-      {q.instance?.name}
-      {q.instance?.state === "stopped" && <span className="font-normal text-muted"> · stopped</span>}
-    </span>
+    <button
+      type="button"
+      className={`${PILL} ${open ? "bg-bg" : ""}`}
+      onClick={() => q.toggleMenu("instance")}
+      aria-expanded={open}
+      aria-haspopup="listbox"
+      aria-label={`Instance: ${q.instance?.name ?? "none"}${q.instance?.state === "stopped" ? " (stopped)" : ""}`}
+      data-tooltip={`Instance (${mac ? "⌘" : "Ctrl+"}1-9)`}
+    >
+      <span className="font-medium text-text">{q.instance?.name}</span>
+      {q.instance?.state === "stopped" && <span>· stopped</span>}
+      {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+    </button>
   );
 }
 
@@ -70,10 +81,10 @@ function SendButton({ q, accent, mac }: { q: QuickPrompt; accent: string; mac: b
   return (
     <button
       type="button"
-      onClick={() => void q.send(false)}
+      onClick={() => void q.send(true)}
       disabled={!ready}
       aria-label="Send"
-      data-tooltip={`Send (Enter) · and open (${mac ? "⌘" : "Ctrl+"}Enter)`}
+      data-tooltip={`Send and open (Enter) · in the background (${mac ? "⌘" : "Ctrl+"}Enter)`}
       className="rounded-lg p-2 text-white hover:opacity-90 disabled:opacity-40"
       style={{ backgroundColor: accent }}
     >

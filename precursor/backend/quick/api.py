@@ -16,7 +16,7 @@ from precursor.backend.manager.api import State, state_of
 from precursor.backend.quick import prefs, send, shortcut
 from precursor.backend.quick.prefs import Mode
 
-WIDTH = 680
+WIDTH = 760
 _MIN_HEIGHT = 80
 _MAX_HEIGHT = 640
 

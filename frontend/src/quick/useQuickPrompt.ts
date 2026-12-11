@@ -3,6 +3,7 @@
 // reused (hidden, then shown again by the tray), so a `precursor:quick-show`
 // event starts it over.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { insertAtCaret } from "../lib/caretInsert";
 import { errorMessage } from "../lib/pywebviewBridge";
 import type { InstanceContext, Mode, QuickBridge, QuickInstance, QuickSnapshot } from "./bridge";
 import { agentBlocker, composing, initialInstance, keyAction, pressOf } from "./quickState";
@@ -158,6 +159,9 @@ export function useQuickPrompt(bridge: QuickBridge, mac: boolean) {
     if (!action) return;
     e.preventDefault();
     if (action.type === "send") void send(action.open);
+    else if (action.type === "newline") {
+      if (!busy) insertAtCaret(e.currentTarget, "\n", setText);
+    }
     else if (action.type === "toggle-mode") setMode((m) => (m === "chat" ? "agent" : "chat"));
     else if (action.type === "instance") {
       const target = instances[action.index];

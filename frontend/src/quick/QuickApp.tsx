@@ -46,10 +46,13 @@ function Quick({ bridge }: { bridge: QuickBridge }) {
       )}
       <div className="flex flex-wrap gap-x-3 gap-y-1 px-2 pb-0.5 pt-1.5 text-[11px] text-muted">
         <span>
-          <kbd className={KBD}>↵</kbd> send
+          <kbd className={KBD}>↵</kbd> send and open
         </span>
         <span>
-          <kbd className={KBD}>{cmd}↵</kbd> send and open
+          <kbd className={KBD}>{cmd}↵</kbd> in the background
+        </span>
+        <span>
+          <kbd className={KBD}>⇧↵</kbd> new line
         </span>
         <span>
           <kbd className={KBD}>{cmd}1–9</kbd> instance
