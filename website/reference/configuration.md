@@ -159,7 +159,8 @@ reminders. Each schedule's recurrence is stored in the database.
 
 The per-run timeout is **Settings → System → Scheduled run timeout** (default `600` s).
 It also bounds how long a run waits for a [busy topic](/features/scheduler#when-the-topic-is-busy);
-a waiting run holds one of the `PRECURSOR_SCHEDULER_CONCURRENCY` workers.
+a waiting run holds none of the `PRECURSOR_SCHEDULER_CONCURRENCY` workers, which go on to other
+due schedules; the run gets its full timeout once the topic is free.
 
 ## Retention
 
