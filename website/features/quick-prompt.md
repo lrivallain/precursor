@@ -17,10 +17,11 @@ menu. A bar opens near the top of the screen, over whatever you were doing.
 The bar looks like the message box in the app, with two choices instead of the
 model and role pickers:
 
-- **The instance.** The Precursor logo at the start of the bar takes the
-  instance's colour; click it (or press **⌘1**…**⌘9**, **Ctrl+1**…**Ctrl+9** on
-  Windows and Linux) to pick another one. The bar's border, cursor and send
-  button take the same colour, so you see where the prompt goes before sending.
+- **The instance.** Its name, under the prompt, picks another one (or
+  press **⌘1**…**⌘9**, **Ctrl+1**…**Ctrl+9** on Windows and Linux); the
+  Precursor logo at the start of the bar takes the instance's colour, and so
+  do the bar's border, cursor and send button: you see where the prompt goes
+  before sending.
   A stopped instance is dimmed: it starts when you send. An instance run in a
   terminal (`precursor` in the foreground) can't be reached from the bar: stop
   it there, and the bar starts it in the background when you send. One still
@@ -33,14 +34,14 @@ It opens on the instance and mode you used last.
 
 | Key | Does |
 | --- | --- |
-| **Enter** | sends, and closes the bar |
-| **⌘Enter** (**Ctrl+Enter**) | sends, then opens the new chat or the agent's cockpit in the browser |
-| **Shift+Enter** | adds a line |
+| **Enter** | sends, closes the bar and opens the new chat or the agent's cockpit in the browser |
+| **⌘Enter** (**Ctrl+Enter**) | sends and leaves it in the background |
+| **Shift+Enter** or **Alt+Enter** | adds a line, as in the main composer |
 | **Esc** | closes the bar (or the open menu) |
 
 Once sent, the menu-bar icon posts a notification saying what went where (*New
-chat on work*). The chat's first reply, or the agent's run, goes on in the
-instance: open it from there whenever you like.
+chat on work*). Sent in the background, the chat's first reply or the agent's
+run goes on in the instance: open it from there whenever you like.
 
 ## Changing the shortcut
 

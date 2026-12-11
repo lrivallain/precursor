@@ -17,6 +17,7 @@ import { useRefine } from "../lib/useRefine";
 import { ComposerCompactProvider, useIsCompactWidth } from "../lib/composerCompact";
 import type { SlashCommand } from "../lib/commands";
 import type { Attachment } from "../lib/types";
+import { insertAtCaret } from "../lib/caretInsert";
 import { SlashCommandPicker } from "./SlashCommandPicker";
 import { AttachmentPreview } from "./AttachmentPreview";
 
@@ -342,14 +343,7 @@ export function Composer({
               if (e.altKey) {
                 // Option/Alt+Enter inserts a newline at the caret.
                 e.preventDefault();
-                const ta = e.currentTarget;
-                const start = ta.selectionStart;
-                const end = ta.selectionEnd;
-                const next = ta.value.slice(0, start) + "\n" + ta.value.slice(end);
-                onChange(next);
-                requestAnimationFrame(() => {
-                  ta.selectionStart = ta.selectionEnd = start + 1;
-                });
+                insertAtCaret(e.currentTarget, "\n", onChange);
                 historyIndexRef.current = null;
                 return;
               }

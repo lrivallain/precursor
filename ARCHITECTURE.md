@@ -127,6 +127,7 @@ Conventions that keep this reusable:
 | The logo in any colour, as a data URL (one fetch per colour) | `useTintedLogo(color)`, `instanceLogoStore`; the colour the app shows for an instance: `instanceColor(name, color)` | `lib/instanceLogoStore.ts`, `lib/instanceIdentity.ts` |
 | A page in a pywebview window (Precursor Manager, the quick prompt): wait for its bridge, try it with `?fake` | `watchPywebview`, `bridgeSource`, `errorMessage` | `lib/pywebviewBridge.ts` |
 | A global shortcut as text: record it from a key press, write it the OS's way | `recordShortcut`, `shortcutLabel` | `lib/globalShortcut.ts` |
+| Insert text at the caret of a controlled text area (Alt+Enter's newline) | `insertAtCaret`, `spliceText` | `lib/caretInsert.ts` |
 | Close a modal on Escape | `useEscapeKey(onClose)` | `lib/useEscapeKey.ts` |
 | A confirmation dialog | `useConfirm()` | `components/ConfirmDialog.tsx` |
 | A dropdown | `Select` | `components/Select.tsx` |

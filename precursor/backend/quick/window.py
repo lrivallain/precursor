@@ -24,7 +24,7 @@ from precursor.backend.quick import api, placement, send
 
 PAGE = "quick.html"
 SHOW = "show"
-_HEIGHT = 128
+_HEIGHT = 200
 _ACCESSORY = 1  # NSApplicationActivationPolicyAccessory: no Dock icon, no menu bar
 
 
