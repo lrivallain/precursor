@@ -29,7 +29,8 @@ logger = logging.getLogger(__name__)
 TunnelState = Literal["missing_cli", "signed_out", "stopped", "starting", "active", "error"]
 SETTING_KEY = "remote_access_tunnel"
 HEALTH_PATH = "/api/remote/health"
-_URL_RE = re.compile(r"Connect via browser:\s*(https://\S+)")
+_BROWSER_LINE = "Connect via browser:"
+_URL_RE = re.compile(r"https://[^\s,]+")
 _READY = "Ready to accept connections"
 _FAILURES_BEFORE_RESTART = 2
 _TOKEN_TTL = timedelta(hours=12)
@@ -55,6 +56,18 @@ async def _save(**changes: object) -> None:
     async with SessionLocal() as db:
         await store_setting(db, SETTING_KEY, saved)
         await db.commit()
+
+
+def browser_url(line: str, port: int) -> str | None:
+    """The port's ``https://<id>-<port>.<region>.devtunnels.ms`` address, if ``line`` gives it.
+
+    Newer CLIs list two addresses on that line, the ``:<port>`` form first,
+    so pick the one carrying the port in its host name.
+    """
+    if _BROWSER_LINE not in line:
+        return None
+    suffix = f"-{port}."
+    return next((url.rstrip("/") for url in _URL_RE.findall(line) if suffix in url), None)
 
 
 class TunnelManager(BackgroundPoll):
@@ -156,12 +169,11 @@ class TunnelManager(BackgroundPoll):
 
     async def _read_output(self, proc: asyncio.subprocess.Process) -> None:
         assert proc.stdout is not None
-        port_suffix = f"-{self._settings.port}."
         async for raw in proc.stdout:
             line = raw.decode(errors="replace").strip()
-            match = _URL_RE.search(line)
-            if match and port_suffix in match.group(1):
-                self._url = match.group(1).rstrip("/")
+            url = browser_url(line, self._settings.port)
+            if url is not None:
+                self._url = url
             if _READY in line:
                 self._ready = True
         code = await proc.wait()

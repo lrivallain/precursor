@@ -1,0 +1,1 @@
+- **Mobile access no longer stays on "Starting the tunnel…".** Recent `devtunnel` CLIs list two browser addresses on one line (the `:<port>` form first). Precursor read only the first, so the tunnel never became active even though it was up. It now picks the address with the port in its host name.
