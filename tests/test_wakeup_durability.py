@@ -294,3 +294,21 @@ async def test_recovery_does_not_restart_a_wake_turn_stopped_meanwhile(
     assert await turn_lifecycle.cancel_running_turns("topic", first)
     await _settle(ticker)
     assert await _owed(second) == []
+
+
+async def test_a_wake_turn_stopped_just_before_shutdown_stays_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    topic_id = await _due_topic()
+    started = _endless(monkeypatch)
+    ticker = WakeupTicker()
+    await ticker.run_once()
+    await asyncio.sleep(0)
+    assert started == [topic_id]
+    (task,) = ticker._turns
+    task.cancel()  # the user's Stop
+    await asyncio.sleep(0)
+    # The task ended; its done callbacks are still queued when shutdown begins.
+    assert task.done() and not ticker._settling
+    await ticker.stop()
+    assert await _owed(topic_id) == []

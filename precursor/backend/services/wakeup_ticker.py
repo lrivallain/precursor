@@ -49,8 +49,8 @@ class WakeupTicker(BackgroundPoll):
         # A Wake now nudge can land during a periodic tick: one scan at a time,
         # so a due wakeup is consumed (and dispatched) exactly once.
         self._scan = asyncio.Lock()
-        # Set by ``stop``: a turn cancelled then stays owed, to run after the restart.
-        self._stopping = False
+        # The turns ``stop`` cancels: they stay owed, to run after the restart.
+        self._cut_by_shutdown: set[asyncio.Task[object]] = set()
         # Pending turns whose turn ended, being cleared: not owed any more.
         self._settling: dict[tuple[str, int, int], asyncio.Task[object]] = {}
 
@@ -140,7 +140,7 @@ class WakeupTicker(BackgroundPoll):
             # On the task, not in the turn: a Stop can cancel it before it starts.
             # Registered before ``track``, so it is settling before the
             # conversation is free again.
-            task.add_done_callback(lambda _done: self._settle(kind, target_id, message_id))
+            task.add_done_callback(lambda done: self._settle(done, kind, target_id, message_id))
         # Registered as the conversation's running turn, so Stop and clear-history
         # cancel it like any other; also kept here for shutdown.
         turn_lifecycle.track(kind, target_id, task)  # type: ignore[arg-type]
@@ -158,10 +158,13 @@ class WakeupTicker(BackgroundPoll):
             user_message_id=message_id,
         )
 
-    def _settle(self, kind: str, target_id: int, message_id: int) -> None:
-        """Ended, failed or stopped by the user: owed no more. Not on shutdown,
-        so the next start runs it again."""
-        if self._stopping:
+    def _settle(
+        self, done: asyncio.Task[object], kind: str, target_id: int, message_id: int
+    ) -> None:
+        """Ended, failed or stopped by the user: owed no more. Not when shutdown
+        cut it, so the next start runs it again."""
+        if done in self._cut_by_shutdown:
+            self._cut_by_shutdown.discard(done)
             return
         key = (kind, target_id, message_id)
         task = asyncio.create_task(durable_turns.clear(kind, target_id, message_id))
@@ -169,20 +172,23 @@ class WakeupTicker(BackgroundPoll):
         task.add_done_callback(lambda _done: self._settling.pop(key, None))
 
     async def start(self) -> None:
-        self._stopping = False
+        self._cut_by_shutdown.clear()
         await super().start()
 
     async def stop(self) -> None:
         """Stop polling, then cancel the turns still running: the MCP clients and
         agent services they use are closed right after."""
-        self._stopping = True
         await super().stop()
+        # Only those still running: one that ended (a Stop) just before is settled.
         turns = [t for t in self._turns if not t.done()]
+        # One the user's Stop is already cancelling is theirs: settled, not owed.
+        self._cut_by_shutdown.update(t for t in turns if not t.cancelling())
         for task in turns:
             task.cancel()
         if turns:
             await asyncio.wait(turns, timeout=10)
-        # A turn the user stopped just before: its clear lands before the app stops.
+        # Callbacks still queued for turns that ended just before, then their clears.
+        await asyncio.sleep(0)
         settling = list(self._settling.values())
         if settling:
             await asyncio.wait(settling, timeout=10)
