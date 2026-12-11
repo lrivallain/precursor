@@ -31,6 +31,7 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from precursor.backend.config import get_settings
+from precursor.backend.services.mcp.server_worker import ServerWorker as _ServerWorker
 from precursor.backend.services.mcp.transport import streamable_http_session
 
 if TYPE_CHECKING:
@@ -1225,126 +1226,6 @@ class MCPClientManager:
             "oauth": (entry.name == "workiq" and self._workiq_preview)
             or is_agent365_server(entry.name),
         }
-
-
-@dataclass(slots=True)
-class _ToolCall:
-    raw_name: str
-    args: dict[str, Any]
-    future: asyncio.Future[Any]
-
-
-@dataclass(slots=True)
-class _ListTools:
-    """Ask the worker's session to re-list its tools (cache refresh)."""
-
-    future: asyncio.Future[list[MCPToolDef]]
-
-
-_WorkerItem = _ToolCall | _ListTools
-
-
-class _ServerWorker:
-    """Owns a long-lived MCP session inside a dedicated task.
-
-    The session is opened *and* closed in the same task (an anyio requirement —
-    the SDK's transports bind cancel scopes to their owning task), so callers on
-    other tasks reach it only by enqueueing tool calls. The session is held warm
-    until idle for ``mcp_idle_ttl_seconds`` or until :meth:`aclose`.
-    """
-
-    def __init__(self, manager: MCPClientManager, name: str, github_token: str) -> None:
-        self._manager = manager
-        self.name = name
-        self.github_token = github_token
-        self._queue: asyncio.Queue[_WorkerItem | None] = asyncio.Queue()
-        self._ready: asyncio.Future[list[MCPToolDef]] = asyncio.get_running_loop().create_future()
-        self._task = asyncio.create_task(self._run())
-
-    @property
-    def alive(self) -> bool:
-        return not self._task.done()
-
-    async def wait_ready(self) -> list[MCPToolDef]:
-        """Block until the session has initialized; returns its tools or raises."""
-        return await self._ready
-
-    async def call(self, raw_name: str, args: dict[str, Any]) -> Any:
-        if self._task.done():
-            raise RuntimeError(f"MCP server '{self.name}' session is not running")
-        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        await self._queue.put(_ToolCall(raw_name=raw_name, args=args, future=future))
-        return await future
-
-    async def list_tools(self) -> list[MCPToolDef]:
-        """Re-list the live session's tools (runs inside the session's own task)."""
-        if self._task.done():
-            raise RuntimeError(f"MCP server '{self.name}' session is not running")
-        future: asyncio.Future[list[MCPToolDef]] = asyncio.get_running_loop().create_future()
-        await self._queue.put(_ListTools(future=future))
-        return await future
-
-    async def aclose(self) -> None:
-        if self._task.done():
-            return
-        await self._queue.put(None)  # graceful-shutdown sentinel
-        try:
-            await asyncio.wait_for(asyncio.shield(self._task), timeout=10)
-        except (TimeoutError, asyncio.CancelledError):
-            self._task.cancel()
-            with contextlib.suppress(BaseException):
-                await self._task
-
-    async def _run(self) -> None:
-        idle_ttl = get_settings().mcp_idle_ttl_seconds
-        timeout = idle_ttl if idle_ttl > 0 else None
-        try:
-            async with self._manager._open_transport(self.name, github_token=self.github_token) as (
-                session,
-                tools,
-            ):
-                if not self._ready.done():
-                    self._ready.set_result(tools)
-                while True:
-                    try:
-                        item = await asyncio.wait_for(self._queue.get(), timeout=timeout)
-                    except TimeoutError:
-                        break  # idle → release the warm session
-                    if item is None:
-                        break  # shutdown sentinel
-                    if item.future.done():
-                        continue  # caller already gave up
-                    if isinstance(item, _ListTools):
-                        try:
-                            listed = await self._manager._fetch_tools(self.name, session)
-                        except Exception as exc:
-                            item.future.set_exception(exc)
-                        else:
-                            item.future.set_result(listed)
-                        continue
-                    try:
-                        result = await session.call_tool(item.raw_name, item.args)
-                    except Exception as exc:
-                        if not item.future.done():
-                            item.future.set_exception(exc)
-                    else:
-                        if not item.future.done():
-                            item.future.set_result(result)
-        except BaseException as exc:
-            if not self._ready.done():
-                self._ready.set_exception(exc)
-        finally:
-            self._fail_pending(RuntimeError(f"MCP server '{self.name}' session closed"))
-
-    def _fail_pending(self, exc: Exception) -> None:
-        """Reject any still-queued calls so callers don't hang after teardown."""
-        while True:
-            try:
-                item = self._queue.get_nowait()
-            except asyncio.QueueEmpty:
-                break
-            if item is not None and not item.future.done():
-                item.future.set_exception(exc)
 
 
 _UNKNOWN_TOOL_MARKERS = (
