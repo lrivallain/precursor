@@ -42,15 +42,11 @@ from precursor.backend.models.step_plan import (
     StepPlanFinalVersion,
 )
 from precursor.backend.schemas.step_plan import Assessment, StepPlanUpdate
-from precursor.backend.services import approvals as approval_service
 from precursor.backend.services import step_plan_llm as llm
 from precursor.backend.services import step_plans as svc
-from precursor.backend.services.events import (
-    get_bus,
-    is_streaming,
-    publish_step_plan_changed,
-    set_current_client_id,
-)
+from precursor.backend.services import turn_lifecycle
+from precursor.backend.services.conversation_idle import busy, wait_until_free
+from precursor.backend.services.events import publish_step_plan_changed, set_current_client_id
 from precursor.backend.services.step_plan_repair_prompts import (
     FIX_FILE,
     FIX_FINAL_GAPS,
@@ -74,11 +70,15 @@ async def _retried(
 ) -> Any:
     """Run a model call, retrying transient failures (a timeout, a 5xx) so one
     flaky request doesn't stop an unattended run."""
-    for attempt in range(1, _ATTEMPTS + 1):
+    attempt = 1
+    while attempt <= _ATTEMPTS:
         try:
             return await call(session, *args, **kwargs)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, turn_lifecycle.TurnStopped):
             raise
+        except turn_lifecycle.TurnBusy as busy_now:  # not a failed call: wait, then again
+            await wait_until_free(busy_now.kind, busy_now.container_id, approvals_wait=False)
+            continue
         except HTTPException as exc:
             if exc.status_code < 500 or attempt == _ATTEMPTS:
                 raise
@@ -92,6 +92,7 @@ async def _retried(
             plan_id, f"The model call failed ({detail}). Retrying ({attempt}/{_ATTEMPTS - 1})…"
         )
         await asyncio.sleep(_RETRY_DELAY * attempt)
+        attempt += 1
 
 
 def _live(plan: StepPlan) -> bool:
@@ -454,23 +455,6 @@ async def _source_reviewed_final(
     return False
 
 
-async def _source_busy(source_kind: Literal["topic", "chat"], source_id: int) -> bool:
-    if is_streaming(source_kind, source_id):
-        return True
-    async with SessionLocal() as session:
-        approvals = await approval_service.list_approvals(session, source_kind, source_id)
-    return bool(approvals) or is_streaming(source_kind, source_id)
-
-
-async def _wait_for_source_idle(source_kind: Literal["topic", "chat"], source_id: int) -> None:
-    async with get_bus().subscribe() as events:
-        while await _source_busy(source_kind, source_id):
-            try:
-                await asyncio.wait_for(events.get(), timeout=2)
-            except TimeoutError:
-                continue
-
-
 async def _hand_back_context(
     source_kind: Literal["topic", "chat"],
     source_id: int,
@@ -551,7 +535,7 @@ def hand_back(
     async def _go() -> None:
         try:
             while True:
-                await _wait_for_source_idle(source_kind, source_id)
+                await wait_until_free(source_kind, source_id)
                 already_reviewed = (
                     plan_id is not None
                     and posted_message_id is not None
@@ -563,23 +547,26 @@ def hand_back(
                 current, score = await _hand_back_context(
                     source_kind, source_id, plan_id, posted_message_id, final_version
                 )
-                if await _source_busy(source_kind, source_id):
+                if await busy(source_kind, source_id):
                     continue
                 if already_reviewed:
                     return
                 if not current:
                     log.info("Skipping superseded hand-back for plan %s", plan_id)
                     return
-                break
-            score_context = (
-                f" The current final-output model assessment is {score}/100."
-                if score is not None
-                else " No current final-output score is available; do not report one."
-            )
-            if source_kind == "topic":
-                await run_topic_turn(source_id, prompt + score_context)
-            else:
-                await run_chat_turn(source_id, prompt + score_context)
+                score_context = (
+                    f" The current final-output model assessment is {score}/100."
+                    if score is not None
+                    else " No current final-output score is available; do not report one."
+                )
+                run = run_topic_turn if source_kind == "topic" else run_chat_turn
+                try:
+                    await run(source_id, prompt + score_context)
+                except turn_lifecycle.TurnBusy:
+                    continue  # another starter took the conversation since: wait again
+                return
+        except turn_lifecycle.TurnStopped:
+            log.info("Hand-back to %s %s stopped by the user", source_kind, source_id)
         except Exception:
             log.exception("Hand-back to %s %s failed", source_kind, source_id)
 

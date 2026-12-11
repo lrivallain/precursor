@@ -55,11 +55,19 @@ def turn_slot(kind: turn_lifecycle.ContainerKind, container_id: int) -> Iterator
 
     Entered before anything is persisted, so a refused send leaves nothing behind.
     """
+    with turn_refusals(), turn_lifecycle.reserved(kind, container_id):
+        yield
+
+
+@contextmanager
+def turn_refusals() -> Iterator[None]:
+    """Answer 409 for a turn the route runs that could not start or was stopped."""
     try:
-        with turn_lifecycle.reserved(kind, container_id):
-            yield
+        yield
     except turn_lifecycle.TurnBusy as exc:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "A turn is already running in this conversation; wait for it to finish.",
         ) from exc
+    except turn_lifecycle.TurnStopped as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "The turn was stopped.") from exc

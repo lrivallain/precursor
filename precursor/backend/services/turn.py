@@ -26,7 +26,7 @@ from precursor.backend.db import SessionLocal
 from precursor.backend.models import Chat, Message, MessageRole, Topic
 from precursor.backend.services import approvals as approval_service
 from precursor.backend.services import skills as skills_service
-from precursor.backend.services import wakeup_tools
+from precursor.backend.services import turn_lifecycle, wakeup_tools
 from precursor.backend.services.conversation_turn import (
     clear_container_messages,
     persist_user_message,
@@ -98,9 +98,19 @@ async def run_topic_turn(
     the user turn while sending the expanded instructions to the LLM for this
     turn only (the same ``prompt_override`` patch the stream routers apply, via
     :func:`~precursor.backend.services.conversation_turn.snapshot_history`).
+
+    The turn reserves the topic and runs as its tracked turn (``run_tracked``):
+    ``TurnBusy`` if another one runs there, ``TurnStopped`` if the user stops it.
     """
-    await run_container_turn(
-        "topic", topic_id, prompt, clear_context=clear_context, llm_prompt=llm_prompt
+    await turn_lifecycle.run_tracked(
+        "topic",
+        topic_id,
+        run_container_turn,
+        "topic",
+        topic_id,
+        prompt,
+        clear_context=clear_context,
+        llm_prompt=llm_prompt,
     )
 
 
@@ -112,8 +122,15 @@ async def run_chat_turn(
     message_kind: str | None = None,
 ) -> TurnResult:
     """The same headless turn for a chat (a step's or a plan's discussion)."""
-    return await run_container_turn(
-        "chat", chat_id, prompt, llm_prompt=llm_prompt, message_kind=message_kind
+    return await turn_lifecycle.run_tracked(
+        "chat",
+        chat_id,
+        run_container_turn,
+        "chat",
+        chat_id,
+        prompt,
+        llm_prompt=llm_prompt,
+        message_kind=message_kind,
     )
 
 

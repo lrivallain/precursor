@@ -1,0 +1,1 @@
+- **Step-by-step turns and unattended resumes run one at a time.** A step draft, the plan's consolidation and its hand-back to the source conversation never run alongside another turn there, and **Stop** stops them. An approval deadline in an unattended run waits while another turn runs in its topic.

@@ -7,6 +7,7 @@ and holds the queue of messages the user sends while it runs
 One turn at a time per conversation: a starter reserves the conversation
 (``reserved``) before its first await, and the task it then tracks takes the
 reservation over until it ends. A second starter meanwhile gets ``TurnBusy``.
+A starter that waits for its turn's result runs it with ``run_tracked``.
 """
 
 from __future__ import annotations
@@ -15,9 +16,11 @@ import asyncio
 import contextvars
 import json
 import logging
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from contextlib import contextmanager
 from typing import Any, Literal
+
+import anyio
 
 from precursor.backend.services import turn_steering
 from precursor.backend.services.events import (
@@ -44,6 +47,14 @@ _END_OF_TURN: dict[str, str] = {"event": "__end__"}
 
 class TurnBusy(Exception):
     """The conversation already runs a turn, or another starter reserved it."""
+
+    def __init__(self, kind: ContainerKind, container_id: int) -> None:
+        super().__init__(f"A turn is already running in {kind} {container_id}.")
+        self.kind, self.container_id = kind, container_id
+
+
+class TurnStopped(Exception):
+    """The turn was stopped (Stop, clear history); the code waiting for it was not."""
 
 
 class Reservation:
@@ -92,7 +103,7 @@ def reserved(kind: ContainerKind, container_id: int) -> Iterator[Reservation]:
     """
     key = (kind, container_id)
     if is_busy(kind, container_id):
-        raise TurnBusy(f"A turn is already running in {kind} {container_id}.")
+        raise TurnBusy(kind, container_id)
     reservation = _RESERVED[key] = Reservation(key)
     token = _HELD.set({**(_HELD.get() or {}), key: reservation})
     try:
@@ -122,7 +133,9 @@ async def cancel_running_turns(kind: ContainerKind, container_id: int) -> bool:
     return bool(tasks)
 
 
-def track(kind: ContainerKind, container_id: int, task: asyncio.Task[Any]) -> None:
+def track(
+    kind: ContainerKind, container_id: int, task: asyncio.Task[Any], *, log_errors: bool = True
+) -> None:
     """Count ``task`` as a turn running in this conversation until it ends.
 
     Stop and clear-history cancel what is tracked here (``cancel_running_turns``),
@@ -141,10 +154,67 @@ def track(kind: ContainerKind, container_id: int, task: asyncio.Task[Any]) -> No
             tasks.discard(done)
             if not tasks:
                 _RUNNING_TURNS.pop(key, None)
-        if not done.cancelled() and done.exception() is not None:
+        if log_errors and not done.cancelled() and done.exception() is not None:
             logger.error("Turn in %s %s failed", kind, container_id, exc_info=done.exception())
 
     task.add_done_callback(forget)
+
+
+def start_tracked[T](
+    kind: ContainerKind,
+    container_id: int,
+    turn: Callable[..., Coroutine[Any, Any, T]],
+    *args: Any,
+    **kwargs: Any,
+) -> asyncio.Task[T]:
+    """Start ``turn(*args, **kwargs)`` as the conversation's turn, in a task of its
+    own that Stop cancels; ``TurnBusy`` (and nothing started) if it is taken.
+
+    Reserves the conversation, or takes over the caller's own reservation.
+    Never the caller's task: a Stop would cancel the code waiting for the turn.
+    """
+
+    def start() -> asyncio.Task[T]:
+        task = asyncio.create_task(turn(*args, **kwargs), name=f"turn-{kind}-{container_id}")
+        # Its caller gets its error and reports it.
+        track(kind, container_id, task, log_errors=False)
+        return task
+
+    if holds(kind, container_id):
+        return start()
+    with reserved(kind, container_id):
+        return start()
+
+
+async def run_tracked[T](
+    kind: ContainerKind,
+    container_id: int,
+    turn: Callable[..., Coroutine[Any, Any, T]],
+    *args: Any,
+    **kwargs: Any,
+) -> T:
+    """Run ``turn(*args, **kwargs)`` as the conversation's turn and wait for it
+    (``start_tracked``).
+
+    ``TurnBusy``: it never started. ``TurnStopped``: Stop cancelled it. The
+    turn's own error is raised as is. Cancelling the caller (a timeout, a
+    shutdown) cancels the turn too.
+    """
+    task = start_tracked(kind, container_id, turn, *args, **kwargs)
+    try:
+        # Not ``await task``: a Stop would look like the caller was cancelled.
+        await asyncio.wait({task})
+    except asyncio.CancelledError:
+        task.cancel()
+        # anyio's scopes cancel again on every step: let the turn unwind first.
+        with anyio.CancelScope(shield=True):
+            await asyncio.wait({task}, timeout=10)
+        if task.done() and not task.cancelled() and task.exception() is not None:
+            logger.error("Turn %s %s failed", kind, container_id, exc_info=task.exception())
+        raise
+    if task.cancelled():
+        raise TurnStopped(f"The turn in {kind} {container_id} was stopped.")
+    return task.result()
 
 
 def untrack(kind: ContainerKind, container_id: int, task: asyncio.Task[Any]) -> None:
