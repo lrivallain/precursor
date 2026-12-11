@@ -19,8 +19,17 @@ def write_text(path: Path, text: str) -> None:
 
 
 def isolated_git_env(config: Path) -> dict[str, str]:
-    """An empty global config and a fixed identity, so no developer setting leaks in."""
-    config.write_text("", encoding="utf-8", newline="\n")
+    """A fresh global config and a fixed identity, so no developer setting leaks in.
+
+    The config only turns off automatic maintenance: a push would otherwise start
+    a detached ``git maintenance`` in the remote, whose lock file can vanish while
+    ``shutil.copytree`` copies the remote template.
+    """
+    config.write_text(
+        "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     env = {"GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
     for who in ("AUTHOR", "COMMITTER"):
         env[f"GIT_{who}_NAME"] = "Test"
