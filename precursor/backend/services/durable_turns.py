@@ -46,6 +46,7 @@ async def stage(
         kind=kind,
         container_id=container_id,
         user_message_id=message.id,
+        message_public_id=message.public_id,
         source=source,
         ref=ref,
     )
@@ -89,15 +90,25 @@ async def clear(kind: str, container_id: int, user_message_id: int) -> bool:
     return rowcount(done) > 0
 
 
-async def drop(session: AsyncSession, *, row_id: int | None = None, ref: str | None = None) -> None:
-    """Forget one pending turn, or every one of ``ref``, in the caller's transaction."""
+async def drop(
+    session: AsyncSession, *, row: PendingTurn | None = None, ref: str | None = None
+) -> None:
+    """Forget one pending turn, or every one of ``ref``, in the caller's transaction.
+
+    One turn is matched by what it runs from, not its row id: a row deleted
+    meanwhile may have handed its id to a newer one (SQLite reuses them).
+    """
     query = delete(PendingTurn)
-    if row_id is not None:
-        query = query.where(PendingTurn.id == row_id)
+    if row is not None:
+        query = query.where(
+            PendingTurn.kind == row.kind,
+            PendingTurn.container_id == row.container_id,
+            PendingTurn.message_public_id == row.message_public_id,
+        )
     elif ref is not None:
         query = query.where(PendingTurn.ref == ref)
     else:
-        raise ValueError("drop needs row_id or ref")
+        raise ValueError("drop needs row or ref")
     await session.execute(query)
 
 
@@ -105,7 +116,12 @@ async def outcome(session: AsyncSession, row: PendingTurn) -> tuple[Outcome, Mes
     """What a pending turn the app stopped in left to do, with its stored message."""
     message = await session.get(Message, row.user_message_id)
     column = Message.topic_id if row.kind == "topic" else Message.chat_id
-    if message is None or getattr(message, column.key) != row.container_id:
+    if (
+        message is None
+        # Deleted, and its id reused by another message: not the one owed.
+        or message.public_id != row.message_public_id
+        or getattr(message, column.key) != row.container_id
+    ):
         return "gone", None
     last = (
         await session.execute(

@@ -80,13 +80,26 @@ async def test_the_outcome_reads_what_followed_the_stored_message() -> None:
     assert await _outcome(row) == "gone"
 
 
+async def test_a_reused_message_id_is_not_the_message_owed() -> None:
+    chat_id = await _chat()
+    row = await _stage(chat_id)
+    async with SessionLocal() as session:
+        await session.execute(delete(Message).where(Message.id == row.user_message_id))
+        # Another prompt, given the deleted notice's id.
+        session.add(
+            Message(id=row.user_message_id, chat_id=chat_id, role=MessageRole.USER, content="mine")
+        )
+        await session.commit()
+    assert await _outcome(row) == "gone"
+
+
 async def test_drop_forgets_one_turn_or_every_turn_of_a_ref() -> None:
     first, second = await _chat(), await _chat()
     a = await _stage(first, ref="p1")
     await _stage(second, ref="p1")
     kept = await _stage(second, ref="p2")
     async with SessionLocal() as session:
-        await durable_turns.drop(session, row_id=a.id)
+        await durable_turns.drop(session, row=a)
         await durable_turns.drop(session, ref="p1")
         await session.commit()
         assert await durable_turns.refs(session, "test") == {"p2"}

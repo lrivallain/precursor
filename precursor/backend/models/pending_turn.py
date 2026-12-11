@@ -28,6 +28,8 @@ class PendingTurn(Base, TimestampMixin):
     container_id: Mapped[int] = mapped_column(Integer, nullable=False)
     # The stored user message the turn runs from.
     user_message_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Its public id: a deleted message's id can be reused by another one.
+    message_public_id: Mapped[str] = mapped_column(String(64), nullable=False)
     # Who owes it: "sub_session" (a parent's turn on its children's reports).
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     # The source's own key (the parent's public id for "sub_session").

@@ -68,7 +68,7 @@ async def recover(session: AsyncSession, row: PendingTurn) -> Recovery:
     outcome, message = await durable_turns.outcome(session, row)
     if outcome == "rerun" and message is not None:
         return Recovery(notice=(message.content, message.id))
-    await durable_turns.drop(session, row_id=row.id)
+    await durable_turns.drop(session, row=row)
     return Recovery(answered=outcome == "answered")
 
 

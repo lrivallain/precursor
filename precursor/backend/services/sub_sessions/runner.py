@@ -240,7 +240,7 @@ async def stop(conv: Conversation) -> None:
         # The turn a stop cut short is never run again now; only that one: a
         # delivery started while the cancel unwound is still owed.
         async with SessionLocal() as session:
-            await durable_turns.drop(session, row_id=owed.id)
+            await durable_turns.drop(session, row=owed)
             await session.commit()
     if not ran:
         # Nothing was running to record the stop (the app stopped in its turn):

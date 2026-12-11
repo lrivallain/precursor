@@ -377,7 +377,10 @@ async def test_stopping_runs_down_only_the_delivery_it_cut_short(
     newer: list[int] = []
 
     async def cancel(_kind: str, _cid: int) -> bool:
-        # A newer delivery staged while the stop unwinds.
+        # The cut-short turn settles as it unwinds, and a newer delivery is
+        # staged, which SQLite may hand the freed row id.
+        (owed,) = await _owed(chat_id)
+        await durable_turns.clear("chat", chat_id, owed)
         async with SessionLocal() as session:
             row = await durable_turns.stage(
                 session, "chat", chat_id, "newer", message_kind="sub_session", source="sub_session"

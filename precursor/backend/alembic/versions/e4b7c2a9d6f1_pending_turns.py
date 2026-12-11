@@ -21,14 +21,18 @@ depends_on = None
 
 # A parent's latest stored report, for each kind of parent with a delivery in flight.
 _CARRY = """
-INSERT INTO pending_turns (kind, container_id, user_message_id, source, ref)
-SELECT '{kind}', c.id, MAX(m.id), 'sub_session', c.public_id
+INSERT INTO pending_turns (kind, container_id, user_message_id, message_public_id, source, ref)
+SELECT '{kind}', c.id, m.id, m.public_id, 'sub_session', c.public_id
 FROM {table} c
-JOIN messages m ON m.{column} = c.id AND m.kind = 'sub_session' AND lower(m.role) = 'user'
+JOIN messages m ON m.id = (
+    SELECT MAX(n.id) FROM messages n
+    -- The role is a native enum on PostgreSQL: compared as text.
+    WHERE n.{column} = c.id AND n.kind = 'sub_session'
+    AND lower(CAST(n.role AS TEXT)) = 'user'
+)
 WHERE c.public_id IN (
     SELECT parent_public_id FROM sub_sessions WHERE handback_status = 'delivering'
 )
-GROUP BY c.id, c.public_id
 """
 
 
@@ -39,6 +43,7 @@ def upgrade() -> None:
         sa.Column("kind", sa.String(length=8), nullable=False),
         sa.Column("container_id", sa.Integer(), nullable=False),
         sa.Column("user_message_id", sa.Integer(), nullable=False),
+        sa.Column("message_public_id", sa.String(length=64), nullable=False),
         sa.Column("source", sa.String(length=16), nullable=False),
         sa.Column("ref", sa.String(length=36), nullable=True),
         sa.Column(

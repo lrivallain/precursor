@@ -75,7 +75,8 @@ def test_a_delivery_in_flight_becomes_a_pending_turn() -> None:
             owed = set(
                 conn.execute(
                     sa.text(
-                        "SELECT kind, container_id, user_message_id, source, ref FROM pending_turns"
+                        "SELECT kind, container_id, user_message_id, message_public_id, source, ref"
+                        " FROM pending_turns"
                     )
                 ).all()
             )
@@ -85,8 +86,8 @@ def test_a_delivery_in_flight_becomes_a_pending_turn() -> None:
                 ).all()
             )
         assert owed == {
-            ("chat", 1, ids["m3"], "sub_session", "C1"),
-            ("topic", 1, ids["m5"], "sub_session", "T1"),
+            ("chat", 1, ids["m3"], "m3", "sub_session", "C1"),
+            ("topic", 1, ids["m5"], "m5", "sub_session", "T1"),
         }
         assert statuses == {
             "K1": "delivered",
