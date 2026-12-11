@@ -18,11 +18,12 @@ import asyncio
 import contextlib
 from typing import Literal
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.config import Settings
 from precursor.backend.db import SessionLocal
-from precursor.backend.models import AgentRun, AgentSession, Wakeup
+from precursor.backend.models import AgentRun, AgentSession, PendingTurn, Wakeup
 from precursor.backend.services import durable_turns, turn_lifecycle, wakeups
 from precursor.backend.services.background_poll import BackgroundPoll
 from precursor.backend.services.events import (
@@ -50,6 +51,8 @@ class WakeupTicker(BackgroundPoll):
         self._scan = asyncio.Lock()
         # Set by ``stop``: a turn cancelled then stays owed, to run after the restart.
         self._stopping = False
+        # Pending turns whose turn ended, being cleared: not owed any more.
+        self._settling: dict[tuple[str, int, int], asyncio.Task[object]] = {}
 
     @property
     def poll_seconds(self) -> int:
@@ -72,6 +75,8 @@ class WakeupTicker(BackgroundPoll):
                     held.enter_context(turn_lifecycle.reserved(row.kind, row.container_id))  # type: ignore[arg-type]
                 except turn_lifecycle.TurnBusy:
                     continue
+                if not await self._still_owed(session, row):
+                    continue
                 outcome, message = await durable_turns.outcome(session, row)
                 if outcome == "rerun" and message is not None:
                     woken.append((row.kind, row.container_id, message.content, message.id))
@@ -81,6 +86,18 @@ class WakeupTicker(BackgroundPoll):
         with broadcast_events():
             for kind, target_id, text, message_id in woken:
                 self._wake(kind, target_id, text, message_id)
+
+    async def _still_owed(self, session: AsyncSession, row: PendingTurn) -> bool:
+        """Its turn may have run and ended (a Stop) while the rows before it were
+        checked: owed only if it is neither being cleared nor gone."""
+        if (row.kind, row.container_id, row.user_message_id) in self._settling:
+            return False
+        current = await session.execute(
+            select(PendingTurn.id).where(
+                PendingTurn.id == row.id, PendingTurn.message_public_id == row.message_public_id
+            )
+        )
+        return current.scalar_one_or_none() is not None
 
     async def _scan_due(self, held: contextlib.ExitStack) -> None:
         async with SessionLocal() as session:
@@ -119,6 +136,11 @@ class WakeupTicker(BackgroundPoll):
             self._turn(kind, target_id, message, message_id),
             name=f"wakeup-{kind}-{target_id}",
         )
+        if message_id is not None:
+            # On the task, not in the turn: a Stop can cancel it before it starts.
+            # Registered before ``track``, so it is settling before the
+            # conversation is free again.
+            task.add_done_callback(lambda _done: self._settle(kind, target_id, message_id))
         # Registered as the conversation's running turn, so Stop and clear-history
         # cancel it like any other; also kept here for shutdown.
         turn_lifecycle.track(kind, target_id, task)  # type: ignore[arg-type]
@@ -128,19 +150,23 @@ class WakeupTicker(BackgroundPoll):
     async def _turn(self, kind: str, target_id: int, message: str, message_id: int | None) -> None:
         from precursor.backend.services.turn import run_container_turn
 
-        try:
-            await run_container_turn(
-                kind,  # type: ignore[arg-type]
-                target_id,
-                message,
-                message_kind=wakeups.MESSAGE_KIND_WAKEUP,
-                user_message_id=message_id,
-            )
-        finally:
-            # Ended, failed or stopped by the user: owed no more. Not on
-            # shutdown, so the next start runs it again.
-            if message_id is not None and not self._stopping:
-                await durable_turns.clear(kind, target_id, message_id)
+        await run_container_turn(
+            kind,  # type: ignore[arg-type]
+            target_id,
+            message,
+            message_kind=wakeups.MESSAGE_KIND_WAKEUP,
+            user_message_id=message_id,
+        )
+
+    def _settle(self, kind: str, target_id: int, message_id: int) -> None:
+        """Ended, failed or stopped by the user: owed no more. Not on shutdown,
+        so the next start runs it again."""
+        if self._stopping:
+            return
+        key = (kind, target_id, message_id)
+        task = asyncio.create_task(durable_turns.clear(kind, target_id, message_id))
+        self._settling[key] = task
+        task.add_done_callback(lambda _done: self._settling.pop(key, None))
 
     async def start(self) -> None:
         self._stopping = False
@@ -156,6 +182,10 @@ class WakeupTicker(BackgroundPoll):
             task.cancel()
         if turns:
             await asyncio.wait(turns, timeout=10)
+        # A turn the user stopped just before: its clear lands before the app stops.
+        settling = list(self._settling.values())
+        if settling:
+            await asyncio.wait(settling, timeout=10)
 
 
 async def _verdict(

@@ -80,6 +80,20 @@ async def _wake_messages(topic_id: int) -> list[Message]:
 
 async def _settle(ticker: WakeupTicker) -> None:
     await asyncio.gather(*ticker._turns, return_exceptions=True)
+    await asyncio.sleep(0)
+    await asyncio.gather(*ticker._settling.values())
+
+
+def _endless(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Wake turns that run until stopped: the topics they started in."""
+    started: list[int] = []
+
+    async def endless(_kind: str, topic_id: int, *_a: Any, **_kw: Any) -> None:
+        started.append(topic_id)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("precursor.backend.services.turn.run_container_turn", endless)
+    return started
 
 
 async def test_the_wake_message_is_stored_with_the_wakeup_consumed(runs: list[Run]) -> None:
@@ -223,3 +237,60 @@ async def test_a_chat_parked_on_an_approval_is_moved_on_from_first(
     assert [r.role for r in rows] == [MessageRole.TOOL, MessageRole.USER]
     assert rows[-1].id == row.user_message_id
     assert published == [f"approval:{chat_id}"]
+
+
+async def test_a_wake_turn_stopped_before_it_starts_owes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    topic_id = await _due_topic()
+    started = _endless(monkeypatch)
+    ticker = WakeupTicker()
+    await ticker.run_once()
+    # Stopped before the task ran a step: its turn never began.
+    assert await turn_lifecycle.cancel_running_turns("topic", topic_id)
+    await _settle(ticker)
+    assert started == []
+    assert await _owed(topic_id) == []
+    await ticker.run_once()
+    await asyncio.sleep(0)
+    assert started == []
+
+
+async def test_recovery_does_not_restart_a_wake_turn_stopped_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = await _topic()
+    async with SessionLocal() as session:
+        await durable_turns.stage(
+            session, "topic", first, "wake", message_kind="wakeup", source=SOURCE
+        )
+        await session.commit()
+    second = await _due_topic()
+    started = _endless(monkeypatch)
+    ticker = WakeupTicker()
+    with turn_lifecycle.reserved("topic", first):
+        await ticker.run_once()  # wakes the second; the first is busy
+    await asyncio.sleep(0)
+    assert started == [second]
+
+    checking, resume = asyncio.Event(), asyncio.Event()
+    real_outcome = durable_turns.outcome
+
+    async def slow_outcome(session: Any, row: PendingTurn) -> Any:
+        if row.container_id == first:
+            checking.set()
+            await resume.wait()
+        return await real_outcome(session, row)
+
+    monkeypatch.setattr(durable_turns, "outcome", slow_outcome)
+    tick = asyncio.create_task(ticker.run_once())
+    await asyncio.wait_for(checking.wait(), 5)
+    # The user stops the second while the tick checks the first.
+    assert await turn_lifecycle.cancel_running_turns("topic", second)
+    resume.set()
+    await tick
+    await asyncio.sleep(0)
+    assert started == [second, first]
+    assert await turn_lifecycle.cancel_running_turns("topic", first)
+    await _settle(ticker)
+    assert await _owed(second) == []
