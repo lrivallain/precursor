@@ -7,6 +7,9 @@ import type { QuickPrompt } from "./useQuickPrompt";
 
 const MIN_PX = 92; // three lines
 const MAX_PX = 320; // about twelve, then it scrolls
+// With a menu open below it: the bar stays within the space under it on a
+// small screen (the window can't be moved, and only grows downwards).
+const MENU_MAX_PX = 120;
 
 /** The bar: the instance's logo, the prompt, then the instance, mode, topic and send. */
 export function QuickBar({ q, mac }: { q: QuickPrompt; mac: boolean }) {
@@ -44,12 +47,13 @@ function InstanceMark({ q }: { q: QuickPrompt }) {
 /** The prompt: a few lines from the start, growing with its text, then scrolling. */
 function PromptInput({ q, accent }: { q: QuickPrompt; accent: string }) {
   const { input, text } = q;
+  const max = q.menu ? MENU_MAX_PX : MAX_PX;
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, MIN_PX), MAX_PX)}px`;
-  }, [text, input]);
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, MIN_PX), max)}px`;
+  }, [text, input, max]);
   return (
     <textarea
       ref={input}
