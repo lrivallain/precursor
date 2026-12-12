@@ -137,6 +137,9 @@ def save(**changes: Any) -> UpdatePrefs:
     path = _path()
     with file_lock.held(path.with_suffix(".lock")):
         saved = {**_saved(), **changes}
+        # Computed here, not re-read after the lock: on Windows a read while
+        # another save renames over the file makes that rename fail.
+        prefs = replace(_env_defaults(), **saved)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(saved), encoding="utf-8")
         try:
@@ -144,4 +147,4 @@ def save(**changes: Any) -> UpdatePrefs:
         finally:
             with contextlib.suppress(OSError):
                 tmp.unlink()
-    return load()
+    return prefs
