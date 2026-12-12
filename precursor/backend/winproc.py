@@ -37,6 +37,7 @@ _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _WAIT_TIMEOUT = 0x00000102
 _ERROR_ACCESS_DENIED = 5
 _ERROR_ALREADY_EXISTS = 183
+_ERROR_NO_MORE_FILES = 18
 _TH32CS_SNAPPROCESS = 0x00000002
 _INVALID_HANDLE = ctypes.c_void_p(-1).value
 
@@ -280,7 +281,9 @@ def processes() -> list[ProcessInfo]:  # pragma: no cover - Windows-only path
     )
     snapshot = k.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
     if not snapshot or snapshot == _INVALID_HANDLE:
-        return []
+        # Not an empty list: a caller that stops what it finds would go on as if
+        # nothing ran.
+        raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined]
     found: list[ProcessInfo] = []
     try:
         entry = Entry()
@@ -290,6 +293,10 @@ def processes() -> list[ProcessInfo]:  # pragma: no cover - Windows-only path
             pid = int(entry.th32ProcessID)
             found.append(ProcessInfo(pid, int(entry.th32ParentProcessID), _image_path(k, pid)))
             more = k.Process32NextW(snapshot, ctypes.byref(entry))
+        # Only running out of entries is a complete list.
+        error = ctypes.get_last_error()  # type: ignore[attr-defined]
+        if error != _ERROR_NO_MORE_FILES:
+            raise ctypes.WinError(error)  # type: ignore[attr-defined]
     finally:
         k.CloseHandle(snapshot)
     return found

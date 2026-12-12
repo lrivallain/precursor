@@ -555,7 +555,7 @@ def _default_scoped(command: list[str]) -> list[str]:
     return [*command[:at], "--instance", "default", *command[at:]]
 
 
-def _stop_environment_users() -> None:  # pragma: no cover - Windows-only path
+def _stop_environment_users() -> None:
     """Stop every other process running from this environment, or refuse.
 
     The app and the tray are stopped by their own owners; what is left is what
