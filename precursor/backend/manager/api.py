@@ -24,6 +24,7 @@ from precursor import __version__
 from precursor.backend import desktop, instances, supervisor, supervisor_fleet, tray_instances
 from precursor.backend.instances import Instance
 from precursor.backend.manager import login_item
+from precursor.backend.manager import update_settings as manager_updates
 from precursor.backend.quick import settings as quick_settings
 
 State = Literal["running", "stopped", "error"]
@@ -171,6 +172,15 @@ class ManagerApi:
     @_serialised
     def set_quick_prompt(self, enabled: bool, shortcut: str) -> quick_settings.QuickPromptInfo:
         return quick_settings.update(bool(enabled), str(shortcut))
+
+    def update_settings(self) -> manager_updates.UpdateSettingsInfo:
+        return manager_updates.describe()
+
+    @_serialised
+    def set_update_settings(
+        self, channel: str, checks_enabled: bool, notifications_enabled: bool
+    ) -> manager_updates.UpdateSettingsInfo:
+        return manager_updates.update(str(channel), checks_enabled, notifications_enabled)
 
     def log_tail(self, name: str, lines: int) -> LogTail:
         path = tray_instances.log_file(tray_instances.row_of(_find(name)))

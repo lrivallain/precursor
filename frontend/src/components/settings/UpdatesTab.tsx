@@ -1,59 +1,23 @@
-import { Select } from "../Select";
-import { SettingToggle as Toggle } from "./SettingToggle";
+import { describeUpdates } from "./updateSettings";
 import type { UpdateSettingsState } from "./useUpdateSettings";
 
-const CHANNELS = [
-  { value: "stable", label: "Releases" },
-  { value: "nightly", label: "Nightly" },
-] as const;
-
 export function UpdatesTab({ s }: { s: UpdateSettingsState }) {
-  const { prefs, setPrefs } = s;
+  const { prefs } = s;
   if (!prefs) return null;
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <p className="text-[11px] text-muted">
-        Used by the menu-bar app (<code>precursor tray</code>) and{" "}
-        <code>precursor service update</code>. Updates are never installed on
-        their own: you take them from the menu.
+        One install serves every instance, and an update replaces it for all of
+        them, so these are set once in <strong>Precursor Manager</strong>: open
+        it from the tray menu (Manage instances…) or run{" "}
+        <code>precursor manager</code>. Updates are never installed on their
+        own: you take them from the tray menu.
       </p>
-
-      <section className="space-y-1">
-        <h3 className="text-sm font-medium mb-2">Update channel</h3>
-        <Select
-          value={prefs.update_channel}
-          onChange={(value) => setPrefs({ ...prefs, update_channel: value as typeof prefs.update_channel })}
-          ariaLabel="Update channel"
-          fullWidth
-          options={CHANNELS}
-        />
-        <p className="text-[11px] text-muted">
-          Releases are the tagged versions. Nightly is rebuilt from every change
-          to <code>main</code>: newest features, least tested.
-        </p>
-      </section>
-
-      <section className="space-y-3">
-        <h3 className="text-sm font-medium">Background checks</h3>
-        <Toggle
-          label="Check for updates automatically"
-          checked={prefs.update_checks_enabled}
-          onChange={(next) => setPrefs({ ...prefs, update_checks_enabled: next })}
-        >
-          Looks for a new build every half hour. When off, use “Check for
-          updates” in the menu.
-        </Toggle>
-        <Toggle
-          label="Notify me when an update is available"
-          checked={prefs.update_notifications_enabled}
-          disabled={!prefs.update_checks_enabled}
-          onChange={(next) => setPrefs({ ...prefs, update_notifications_enabled: next })}
-        >
-          A system notification, so Focus and Do Not Disturb apply and you can
-          manage it in your system's notification settings. When off, the menu
-          still shows the update.
-        </Toggle>
-      </section>
+      <ul className="space-y-1 text-sm">
+        {describeUpdates(prefs).map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -55,6 +55,14 @@ export interface QuickPromptInfo {
   error: string | null;
 }
 
+/** What the tray checks for, shared by every instance (one install serves them all). */
+export interface UpdateSettingsInfo {
+  /** In effect: the saved one, else the one the running build follows. */
+  channel: "stable" | "nightly";
+  checks_enabled: boolean;
+  notifications_enabled: boolean;
+}
+
 export interface ManagerBridge {
   snapshot(): Promise<Snapshot>;
   add(name: string, port: number | null, color: string): Promise<Snapshot>;
@@ -75,6 +83,12 @@ export interface ManagerBridge {
   log_tail(name: string, lines: number): Promise<LogTail>;
   quick_prompt(): Promise<QuickPromptInfo>;
   set_quick_prompt(enabled: boolean, shortcut: string): Promise<QuickPromptInfo>;
+  update_settings(): Promise<UpdateSettingsInfo>;
+  set_update_settings(
+    channel: UpdateSettingsInfo["channel"],
+    checks_enabled: boolean,
+    notifications_enabled: boolean,
+  ): Promise<UpdateSettingsInfo>;
 }
 
 /** Where pywebview injects its bridge (the window, or a stand-in in tests). */

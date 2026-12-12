@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { recordShortcut, shortcutLabel } from "../lib/globalShortcut";
-import { errorMessage, type QuickPromptInfo } from "./bridge";
-import { Sheet } from "./Sheet";
-import { BUTTON, ERROR, FIELD, FIELD_BAD, PRIMARY } from "./ui";
+import type { QuickPromptInfo } from "./bridge";
+import { SaveButtons, Sheet } from "./Sheet";
+import { ERROR, FIELD, FIELD_BAD } from "./ui";
+import { useSheetSave } from "./useSheetSave";
 import { shortcutStatus } from "./useQuickPromptInfo";
 
 const MAC = /Mac/i.test(navigator.platform);
@@ -24,22 +25,9 @@ function QuickPromptForm({ info, onSave, onClose }: Props) {
   const [spec, setSpec] = useState(info.shortcut);
   // Focused and no key pressed yet: the field asks for one.
   const [waiting, setWaiting] = useState(false);
-  const [problem, setProblem] = useState("");
-  const [saving, setSaving] = useState(false);
+  const { saving, problem, setProblem, submit } = useSheetSave(() => onSave(enabled, spec), onClose);
   const status = shortcutStatus(info);
   const bad = info.state === "failed" || info.state === "unsupported";
-
-  const submit = async () => {
-    setSaving(true);
-    try {
-      await onSave(enabled, spec);
-      onClose();
-    } catch (e) {
-      setProblem(errorMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <Sheet title="Quick prompt" busy={saving} onClose={onClose} onSubmit={() => void submit()}>
@@ -83,14 +71,7 @@ function QuickPromptForm({ info, onSave, onClose }: Props) {
         )}
       </div>
       {status && <p className={bad ? ERROR : "text-xs text-muted"}>{status}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" className={BUTTON} disabled={saving} onClick={onClose}>
-          Cancel
-        </button>
-        <button type="submit" className={PRIMARY} disabled={saving}>
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
+      <SaveButtons saving={saving} onClose={onClose} />
     </Sheet>
   );
 }

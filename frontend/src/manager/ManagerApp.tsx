@@ -7,8 +7,10 @@ import { QuickPromptDialog } from "./QuickPromptDialog";
 import { RemoveInstanceDialog } from "./RemoveInstanceDialog";
 import { liveSheet, quickPromptOpen, removeTarget, type SheetState } from "./sheetState";
 import { Sidebar } from "./Sidebar";
+import { UpdatesDialog } from "./UpdatesDialog";
 import { useManager } from "./useManager";
 import { useQuickPromptInfo } from "./useQuickPromptInfo";
+import { useManagerUpdates } from "./useManagerUpdates";
 import { ICON } from "./ui";
 
 /**
@@ -48,6 +50,7 @@ function Manager({ bridge }: { bridge: ManagerBridge }) {
   const manager = useManager(bridge);
   const quick = useQuickPromptInfo(bridge);
   const { snapshot, selected, error, notice } = manager;
+  const updates = useManagerUpdates(bridge, manager.showError);
   const [opened, setSheet] = useState<SheetState>(null);
   // The Remove dialog closes when its instance goes (removed elsewhere).
   const sheet = liveSheet(opened, snapshot?.instances ?? null);
@@ -90,8 +93,13 @@ function Manager({ bridge }: { bridge: ManagerBridge }) {
       <Sidebar
         manager={manager}
         quickPrompt={quick.info}
+        updates={updates.info}
         onAdd={() => setSheet({ kind: "add" })}
         onQuickPrompt={() => setSheet({ kind: "quick" })}
+        onUpdates={() => {
+          updates.refresh();
+          setSheet({ kind: "updates" });
+        }}
       />
       <div className="flex min-h-0 min-w-0 flex-col">
         {error && (
@@ -115,6 +123,12 @@ function Manager({ bridge }: { bridge: ManagerBridge }) {
         open={quickPromptOpen(sheet)}
         info={quick.info}
         onSave={quick.save}
+        onClose={() => setSheet(null)}
+      />
+      <UpdatesDialog
+        open={sheet?.kind === "updates"}
+        info={updates.info}
+        onSave={updates.save}
         onClose={() => setSheet(null)}
       />
       {removing && (

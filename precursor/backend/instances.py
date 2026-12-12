@@ -368,11 +368,13 @@ def find(name: str) -> Instance | None:
     return next((i for i in named() if i.name == name), None)
 
 
-def env_file_value(path: Path, name: str) -> str | None:
+def env_file_value(path: Path, name: str, *, keep_empty: bool = False) -> str | None:
     """``name``'s value in a ``.env``, parsed as the settings parse it.
 
     Same parser as pydantic-settings (python-dotenv: ``export``, quotes, inline
     comments, last assignment wins) and case-insensitive like ``Settings``.
+    An empty value reads as unset, unless ``keep_empty`` (where ``""`` means
+    something, like ``PRECURSOR_UPDATE_CHANNEL=``).
     """
     if not path.is_file():
         return None
@@ -382,9 +384,9 @@ def env_file_value(path: Path, name: str) -> str | None:
         return None
     found = None
     for key, value in values.items():
-        if key.upper() == name and value:
+        if key.upper() == name and (value or (keep_empty and value is not None)):
             found = value.strip()
-    return found or None
+    return found if keep_empty else (found or None)
 
 
 def _as_port(raw: str | None) -> int | None:

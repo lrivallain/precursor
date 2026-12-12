@@ -62,10 +62,10 @@ Used by the [background app](/features/background-app) (supervisor, tray, update
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PRECURSOR_UPDATE_REPO` | `lrivallain/precursor` | Repository whose releases the update check reads. |
-| `PRECURSOR_UPDATE_CHANNEL` | `stable` | `stable` or `nightly`. Empty = match the running build (dev → nightly). **Settings → Updates** wins. |
+| `PRECURSOR_UPDATE_CHANNEL` | `stable` | `stable` or `nightly`. Empty = match the running build (dev → nightly). Read from the `default` instance's `.env`, never a named one's. Precursor Manager's **Updates** wins. |
 | `PRECURSOR_UPDATE_EXTRAS` | `kanban` | Extras kept across `precursor service update`, unioned with uv's install receipt. Add `tray` if you use the icon; `-name` drops one. |
 | `PRECURSOR_UPDATE_CHECK_TTL_SECONDS` | `900` | Cache lifetime of an update-check result. |
-| `PRECURSOR_UPDATE_NOTIFY` | `off` | `notify` posts a system notification when a background check finds a build. **Settings → Updates** wins. |
+| `PRECURSOR_UPDATE_NOTIFY` | `off` | `notify` posts a system notification when a background check finds a build. Read like `PRECURSOR_UPDATE_CHANNEL`. Precursor Manager's **Updates** wins. |
 
 ## Anonymous usage data
 

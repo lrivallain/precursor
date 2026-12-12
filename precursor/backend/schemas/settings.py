@@ -115,11 +115,6 @@ class SettingsPayload(BaseModel):
     # Browser channel the built-in 'playwright' server drives (--browser).
     # "default" omits the flag entirely (escape hatch for builds without it).
     playwright_browser: str | None = None
-    # Update preferences, read by the tray: saved to a file in the data dir,
-    # not the DB (services/update_prefs.py).
-    update_channel: UpdateChannel | None = None
-    update_checks_enabled: bool | None = None
-    update_notifications_enabled: bool | None = None
     # Anonymous usage data (services/telemetry/): the daily heartbeat, and error
     # reports on top of it. Saving either records that the user has answered.
     telemetry_enabled: bool | None = None
@@ -272,7 +267,9 @@ class SettingsRead(BaseModel):
     # Effective browser channel the built-in 'playwright' server drives. "default"
     # means --browser is omitted so @playwright/mcp picks its own default.
     playwright_browser: str = "msedge"
-    # Effective update channel: the saved one, else the running build's.
+    # Update preferences, shared by every instance and set in Precursor Manager
+    # (services/update_prefs.py): read-only here. The channel is the saved one,
+    # else the running build's.
     update_channel: UpdateChannel = "stable"
     update_checks_enabled: bool = True
     update_notifications_enabled: bool = False

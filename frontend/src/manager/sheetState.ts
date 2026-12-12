@@ -2,7 +2,12 @@
 // by name: a change of selection never retargets it.
 import type { InstanceRow } from "./bridge";
 
-export type SheetState = { kind: "add" } | { kind: "quick" } | { kind: "remove"; name: string } | null;
+export type SheetState =
+  | { kind: "add" }
+  | { kind: "quick" }
+  | { kind: "updates" }
+  | { kind: "remove"; name: string }
+  | null;
 
 /** The row the Remove dialog is about, or null (no such dialog, or the row is gone). */
 export function removeTarget(sheet: SheetState, rows: readonly InstanceRow[]): InstanceRow | null {

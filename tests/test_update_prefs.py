@@ -76,31 +76,65 @@ def test_the_update_check_follows_the_saved_channel(monkeypatch: pytest.MonkeyPa
     assert updates.default_channel() == "nightly"
 
 
-def test_settings_api_saves_update_prefs_to_the_file(_data_dir: Path) -> None:
+def test_the_update_check_cache_follows_a_switch_made_elsewhere(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(updates, "__version__", "2026.7.0")
+    monkeypatch.setattr(updates, "_check_stable", lambda *_: ("2026.7.0", None, None, []))
+    monkeypatch.setattr(updates, "_check_nightly", lambda *_: ("2026.7.1.dev1", "abc", None, []))
+    updates.invalidate()
+    try:
+        assert updates.check().channel == "stable"
+        update_prefs.save(channel="nightly")
+        assert updates.check().channel == "nightly"
+    finally:
+        updates.invalidate()
+
+
+def test_the_settings_api_reports_them_and_saves_none(_data_dir: Path) -> None:
     from fastapi.testclient import TestClient
 
     from precursor.backend.main import create_app
 
+    update_prefs.save(channel="nightly", checks_enabled=False)
     with TestClient(create_app()) as client:
         before = client.get("/api/settings").json()
-        assert before["update_checks_enabled"] is True
-        assert before["update_notifications_enabled"] is False
-        assert before["update_channel"] == "stable"
+        assert before["update_channel"] == "nightly"
+        assert before["update_checks_enabled"] is False
+        client.put("/api/settings", json={"update_channel": "stable"})
 
-        saved = client.put(
-            "/api/settings",
-            json={
-                "update_channel": "nightly",
-                "update_checks_enabled": False,
-                "update_notifications_enabled": False,
-            },
-        ).json()
-        assert saved["update_channel"] == "nightly"
-        assert saved["update_checks_enabled"] is False
-        assert saved["update_notifications_enabled"] is False
-        assert client.put("/api/settings", json={"update_channel": "beta"}).status_code == 422
+    assert update_prefs.load().channel == "nightly"
 
-    # Where the tray will look for them.
-    assert update_prefs.load() == update_prefs.UpdatePrefs(
-        channel="nightly", checks_enabled=False, notifications_enabled=False
-    )
+
+def test_manager_saves_them_for_every_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    from precursor.backend.manager import update_settings
+
+    monkeypatch.setattr(updates, "__version__", "2026.7.0")
+    info = update_settings.update("nightly", checks_enabled=False, notifications_enabled=True)
+    assert info == {"channel": "nightly", "checks_enabled": False, "notifications_enabled": True}
+    assert update_prefs.load().channel == "nightly"
+    with pytest.raises(ValueError, match="stable or nightly"):
+        update_settings.update("beta", True, False)
+
+
+def test_manager_does_not_pin_the_channel_a_build_follows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from precursor.backend.manager import update_settings
+
+    monkeypatch.setenv("PRECURSOR_UPDATE_CHANNEL", "")
+    monkeypatch.setattr(updates, "__version__", "2026.7.1.dev3")
+    assert update_settings.update("nightly", True, True)["channel"] == "nightly"
+    # Still following the build: a later tagged install goes back to releases.
+    assert update_prefs.load().channel is None
+
+
+def test_manager_keeps_the_environment_defaults_it_did_not_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from precursor.backend.manager import update_settings
+
+    monkeypatch.setenv("PRECURSOR_UPDATE_NOTIFY", "notify")
+    monkeypatch.setattr(updates, "__version__", "2026.7.0")
+    update_settings.update("nightly", checks_enabled=True, notifications_enabled=True)
+    monkeypatch.setenv("PRECURSOR_UPDATE_NOTIFY", "off")
+    # Only the channel was saved: the environment still decides notifications.
+    assert update_prefs.load() == update_prefs.UpdatePrefs(channel="nightly")

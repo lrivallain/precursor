@@ -1,6 +1,9 @@
-import type { Settings, SettingsUpdate } from "../../lib/types";
+import type { Settings } from "../../lib/types";
 
-/** The Updates tab's fields: what the menu-bar app checks for, and how loudly. */
+/**
+ * The Updates tab's fields: what the menu-bar app checks for, and how loudly.
+ * Shared by every instance and set in Precursor Manager, so read-only here.
+ */
 export interface UpdateSettings {
   update_channel: Settings["update_channel"];
   update_checks_enabled: boolean;
@@ -15,20 +18,13 @@ export function pickUpdates(s: Settings): UpdateSettings {
   };
 }
 
-/**
- * Only the fields the user changed. The channel shown before any choice is the
- * one the running build follows; sending it back unchanged would pin it, and a
- * later nightly install would keep tracking releases.
- */
-export function changedUpdates(saved: UpdateSettings | null, current: UpdateSettings | null): SettingsUpdate {
-  if (!saved || !current) return {};
-  const changed: SettingsUpdate = {};
-  if (current.update_channel !== saved.update_channel) changed.update_channel = current.update_channel;
-  if (current.update_checks_enabled !== saved.update_checks_enabled) {
-    changed.update_checks_enabled = current.update_checks_enabled;
-  }
-  if (current.update_notifications_enabled !== saved.update_notifications_enabled) {
-    changed.update_notifications_enabled = current.update_notifications_enabled;
-  }
-  return changed;
+/** The tab's summary, one line per preference. */
+export function describeUpdates(u: UpdateSettings): string[] {
+  return [
+    u.update_channel === "nightly" ? "Channel: Nightly" : "Channel: Releases",
+    u.update_checks_enabled ? "Checks for updates every half hour" : "Background checks are off",
+    u.update_checks_enabled && u.update_notifications_enabled
+      ? "Notifies when an update is available"
+      : "No notification: the tray menu shows the update",
+  ];
 }

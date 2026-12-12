@@ -425,8 +425,8 @@ class Settings(BaseSettings):
     # Update checks (services/updates.py). "stable" tracks tagged releases;
     # "nightly" tracks the rolling prerelease built from main. Empty means
     # "match the running build" — a dev version follows nightly, a tagged one
-    # follows stable. Only a default: a channel picked in Settings wins
-    # (services/update_prefs.py).
+    # follows stable. Only a default, read from `default`'s environment for every
+    # instance: a channel picked in Precursor Manager wins (services/update_prefs.py).
     update_repo: str = "lrivallain/precursor"
     update_channel: str = "stable"
     # Extras carried across a self-update, so `precursor service update` doesn't
