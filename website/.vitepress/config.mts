@@ -139,6 +139,7 @@ export default withMermaid(
             { text: "Context compression", link: "/features/context-compression" },
             { text: "Timeline & rewind", link: "/features/rewind" },
             { text: "Storage & retention", link: "/features/storage" },
+            { text: "Restore a backup", link: "/features/restore" },
             { text: "Tabs", link: "/features/tabs" },
             { text: "Phone & tablet layout", link: "/features/mobile" },
             { text: "Keyboard shortcuts", link: "/features/keyboard-shortcuts" },
