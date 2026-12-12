@@ -76,7 +76,9 @@ def stop(items: Iterable[Instance] | None = None) -> list[Outcome]:
     outcomes: list[Outcome] = []
     for instance in instances.all_instances() if items is None else items:
         try:
-            outcomes.append(Outcome(instance, stopped=supervisor.stop(cfg=instance.stop_settings())))
+            outcomes.append(
+                Outcome(instance, stopped=supervisor.stop(cfg=instance.stop_settings()))
+            )
         except _LIFECYCLE_ERRORS as exc:
             outcomes.append(Outcome(instance, error=str(exc)))
     return outcomes
