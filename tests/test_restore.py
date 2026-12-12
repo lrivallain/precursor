@@ -22,6 +22,7 @@ from precursor.backend.services import restore
 def _make_db(path: Path, *, revision: str | None = None, marker: str = "x") -> None:
     rev = revision or sorted(_known_revisions())[0]
     path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
     con = sqlite3.connect(path)
     con.execute("CREATE TABLE alembic_version (version_num TEXT)")
     con.execute("INSERT INTO alembic_version VALUES (?)", (rev,))
@@ -206,16 +207,20 @@ def test_data_dir_held_by_another_process_refused(
     plan = restore.build_plan(backup, cfg)
     from precursor.backend import file_lock
 
-    with file_lock.held(dst / "in-use.lock", blocking=False):
-        with pytest.raises(restore.RestoreError, match="Another Precursor"):
-            restore.apply(plan)
+    with (
+        file_lock.held(dst / "in-use.lock", blocking=False),
+        pytest.raises(restore.RestoreError, match="Another Precursor"),
+    ):
+        restore.apply(plan)
     assert _marker(dst / "precursor.db") == "current"
     assert not (dst / restore.SAFETY_DIR).exists()
     assert not instances.data_dir_in_use(str(dst))
 
 
 def test_dry_run_writes_nothing(
-    tmp_path: Path, source: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    source: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     backup, _ = source
@@ -229,7 +234,9 @@ def test_dry_run_writes_nothing(
 
 
 def test_cli_restores_and_reports_errors(
-    tmp_path: Path, source: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    source: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     backup, _ = source

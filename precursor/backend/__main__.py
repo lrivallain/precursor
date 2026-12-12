@@ -757,8 +757,7 @@ _SUBCOMMANDS = {
 def main() -> None:
     sys.argv[1:] = instances.select_or_exit(sys.argv[1:])
     _ensure_stdio()
-    module = _SUBCOMMANDS.get(sys.argv[1] if len(sys.argv) > 1 else "")
-    if module:
+    if module := _SUBCOMMANDS.get(sys.argv[1] if len(sys.argv) > 1 else ""):
         raise SystemExit(importlib.import_module(module).main(sys.argv[2:]))
 
     cfg = get_settings()
