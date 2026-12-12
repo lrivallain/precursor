@@ -33,6 +33,7 @@ import { useResizableWidth } from "../lib/useResizableWidth";
 import { useIsNarrow } from "../lib/useMediaQuery";
 import { useConfirm } from "./ConfirmDialog";
 import { useRemoveWorkspace } from "./useRemoveWorkspace";
+import { WorkspaceBackupToggle } from "./WorkspaceBackupToggle";
 import { WorkspaceFilePreview } from "./WorkspaceFilePreview";
 import { isBuiltinWorkspace, LocalWorkspaceLabel } from "./WorkspaceIcon";
 import {
@@ -1322,6 +1323,7 @@ function LocalWorkspaceBar({
   return (
     <div className="flex items-center gap-3 px-4 h-10 border-b border-border bg-surface/40 text-sm">
       <LocalWorkspaceLabel workspace={area} />
+      {area.path && <WorkspaceBackupToggle workspace={area} onError={onError} />}
       <button
         className="p-1 rounded hover:bg-surface text-muted hover:text-text"
         aria-label="Copy local path"

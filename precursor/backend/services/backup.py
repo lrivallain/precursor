@@ -1,4 +1,4 @@
-"""Folder backup of the SQLite database, blob store and definitions folder.
+"""Folder backup of the SQLite database, blob store, definitions, canvases and local workspaces.
 
 The user points Settings → Backup at a plain directory — typically one synced by
 a cloud client such as OneDrive, Dropbox or iCloud Drive — and the app copies a
@@ -12,6 +12,8 @@ contained snapshot the client can safely upload. Layout under ``<backup_dir>``::
     blobs/<sha[0:2]>/<sha[2:4]>/<sha256>   # incremental mirror of the blob store
     db/precursor-YYYYMMDD-HHMMSS.db        # dated consistent DB snapshots
     definitions/definitions-YYYYMMDD-HHMMSS.zip  # dated archives of the definitions
+    canvas/canvas-YYYYMMDD-HHMMSS.zip            # dated archives of the conversation canvases
+    workspaces/<slug>/workspace-<slug>-YYYYMMDD-HHMMSS.zip  # one set per local workspace
 
 Blobs are content-addressed and immutable, so the mirror only ever *adds* files
 (a repeat run skips everything already there) and is never pruned — keeping
@@ -23,6 +25,11 @@ The definitions folder (the built-in **Definitions** workspace by default) is
 plain mutable files that live outside the DB, so each run zips it into one dated
 archive — a single file is friendlier to sync clients than thousands of small
 ones — and the same retention applies.
+
+Canvases and local-folder workspaces are zipped the same way (``backup_archive``),
+with a size cap per file and ``.gitignore`` honoured. Git workspaces are left out:
+their remote is the backup. An attached folder is zipped only when its workspace
+asks for it.
 """
 
 from __future__ import annotations
@@ -31,18 +38,24 @@ import asyncio
 import logging
 import shutil
 import sqlite3
-import zipfile
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
-from precursor.backend.config import get_settings
+from precursor.backend.config import CANVAS_WORKSPACE_SLUG, get_settings
 from precursor.backend.db import SessionLocal
+from precursor.backend.models import Workspace
+from precursor.backend.services import backup_archive
 from precursor.backend.services.app_settings import _get_db_value
+from precursor.backend.services.canvases import canvas_root
+from precursor.backend.services.definitions.home import holds_definitions
+from precursor.backend.services.workspace_paths import workspace_root
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +68,12 @@ _MIN_RETENTION, _MAX_RETENTION = 1, 3650
 DEFAULT_ENABLED = False
 DEFAULT_DIR = ""
 DEFAULT_RETENTION = 7
+# On for a new install. A migration stores `false` for installs that already
+# back up, so an upgrade doesn't make their backups bigger.
+DEFAULT_CANVASES = True
+DEFAULT_LOCAL_WORKSPACES = True
+DEFAULT_MAX_FILE_MB = 50
+_MIN_FILE_MB, _MAX_FILE_MB = 1, 10240
 
 # AppSetting keys tracking the outcome of the last run (surfaced read-only in
 # the Settings UI so the user can confirm backups are actually happening).
@@ -68,6 +87,9 @@ class BackupConfig:
     enabled: bool
     dir: str
     retention: int
+    canvases: bool = DEFAULT_CANVASES
+    local_workspaces: bool = DEFAULT_LOCAL_WORKSPACES
+    max_file_mb: int = DEFAULT_MAX_FILE_MB
 
 
 @dataclass(frozen=True)
@@ -83,6 +105,8 @@ class BackupResult:
     # superset of ``blobs_copied`` — it counts everything already there too).
     blobs_total: int = 0
     definitions_archive: str | None = None
+    canvas_archive: str | None = None
+    workspace_archives: list[str] = field(default_factory=list)
 
 
 async def resolve_backup_enabled(session: AsyncSession) -> bool:
@@ -108,11 +132,31 @@ async def resolve_backup_retention(session: AsyncSession) -> int:
     return max(_MIN_RETENTION, min(value, _MAX_RETENTION))
 
 
+async def resolve_backup_canvases(session: AsyncSession) -> bool:
+    db_value = await _get_db_value(session, "backup_canvases")
+    return db_value if isinstance(db_value, bool) else DEFAULT_CANVASES
+
+
+async def resolve_backup_local_workspaces(session: AsyncSession) -> bool:
+    db_value = await _get_db_value(session, "backup_local_workspaces")
+    return db_value if isinstance(db_value, bool) else DEFAULT_LOCAL_WORKSPACES
+
+
+async def resolve_backup_max_file_mb(session: AsyncSession) -> int:
+    db_value = await _get_db_value(session, "backup_max_file_mb")
+    if isinstance(db_value, bool) or not isinstance(db_value, (int, float)):
+        return DEFAULT_MAX_FILE_MB
+    return max(_MIN_FILE_MB, min(int(db_value), _MAX_FILE_MB))
+
+
 async def resolve_backup_config(session: AsyncSession) -> BackupConfig:
     return BackupConfig(
         enabled=await resolve_backup_enabled(session),
         dir=await resolve_backup_dir(session),
         retention=await resolve_backup_retention(session),
+        canvases=await resolve_backup_canvases(session),
+        local_workspaces=await resolve_backup_local_workspaces(session),
+        max_file_mb=await resolve_backup_max_file_mb(session),
     )
 
 
@@ -123,6 +167,9 @@ async def resolve_backup_status(session: AsyncSession) -> dict[str, Any]:
         "backup_enabled": cfg.enabled,
         "backup_dir": cfg.dir,
         "backup_retention": cfg.retention,
+        "backup_canvases": cfg.canvases,
+        "backup_local_workspaces": cfg.local_workspaces,
+        "backup_max_file_mb": cfg.max_file_mb,
         "backup_last_run_at": await _get_db_value(session, _LAST_RUN_KEY),
         "backup_last_status": await _get_db_value(session, _LAST_STATUS_KEY),
         "backup_last_error": await _get_db_value(session, _LAST_ERROR_KEY),
@@ -211,39 +258,38 @@ def _prune_snapshots(db_dir: Path, retention: int) -> None:
             logger.warning("Failed to prune old backup snapshot %s", stale, exc_info=True)
 
 
-def _archive_definitions(src: Path, dest: Path) -> int:
-    """Zip the ``src`` folder into ``dest``; returns the number of files stored.
+@dataclass(frozen=True)
+class FolderJob:
+    """One folder to zip: ``<dest>/<subdir>/<prefix>-<stamp>.zip``."""
 
-    Written to a ``.tmp`` sibling and renamed so a sync client or a crash never
-    leaves a half-written ``.zip`` that retention would count as a good archive.
+    label: str
+    src: Path
+    subdir: str
+    prefix: str
+
+
+def _run_folder_job(
+    job: FolderJob, dest_dir: Path, stamp: str, retention: int, max_file_bytes: int
+) -> tuple[str | None, str]:
+    """Archive one folder; returns (archive path, detail sentence).
+
+    A folder that is gone or fails is reported, never fatal: one bad workspace
+    must not stop the other archives or the DB snapshot's success.
     """
-    tmp = dest.with_name(dest.name + ".tmp")
-    count = 0
+    if not job.src.is_dir():
+        return None, f"{job.label} skipped: folder not found."
+    out = dest_dir / job.subdir
     try:
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
-            for path in sorted(src.rglob("*")):
-                if not path.is_file() or path.is_symlink():
-                    continue
-                zf.write(path, path.relative_to(src).as_posix())
-                count += 1
-        tmp.replace(dest)
-    finally:
-        tmp.unlink(missing_ok=True)
-    return count
-
-
-def _prune_definitions(dir_: Path, retention: int) -> None:
-    """Keep the newest ``retention`` definitions archives, delete the rest."""
-    archives = sorted(
-        (p for p in dir_.glob("definitions-*.zip") if p.is_file()),
-        key=lambda p: p.name,
-        reverse=True,
-    )
-    for stale in archives[retention:]:
-        try:
-            stale.unlink()
-        except OSError:  # pragma: no cover - defensive
-            logger.warning("Failed to prune old definitions archive %s", stale, exc_info=True)
+        out.mkdir(parents=True, exist_ok=True)
+        archive = out / f"{job.prefix}-{stamp}.zip"
+        stats = backup_archive.archive_folder(
+            job.src, archive, max_file_bytes=max_file_bytes, honour_gitignore=True
+        )
+        backup_archive.prune_archives(out, job.prefix, retention)
+    except Exception as exc:
+        logger.exception("Backup of %s failed", job.label)
+        return None, f"{job.label} failed: {exc}."
+    return str(archive), backup_archive.describe(job.label, stats)
 
 
 def _run_backup_sync(
@@ -252,6 +298,9 @@ def _run_backup_sync(
     dest_dir: Path,
     retention: int,
     definitions_dir: Path | None = None,
+    canvas_job: FolderJob | None = None,
+    workspace_jobs: Sequence[FolderJob] = (),
+    max_file_mb: int = DEFAULT_MAX_FILE_MB,
 ) -> BackupResult:
     """Blocking backup body — executed off the event loop via ``to_thread``."""
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -268,15 +317,15 @@ def _run_backup_sync(
 
     copied, total = _mirror_blobs(blobs_dir, dest_dir / "blobs")
 
+    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
     definitions_archive: str | None = None
     definitions_files = 0
     if definitions_dir is not None and definitions_dir.is_dir():
         defs_out = dest_dir / "definitions"
         defs_out.mkdir(parents=True, exist_ok=True)
-        stamp = utcnow().strftime("%Y%m%d-%H%M%S")
         archive = defs_out / f"definitions-{stamp}.zip"
-        definitions_files = _archive_definitions(definitions_dir, archive)
-        _prune_definitions(defs_out, retention)
+        definitions_files = backup_archive.archive_folder(definitions_dir, archive).files
+        backup_archive.prune_archives(defs_out, "definitions", retention)
         definitions_archive = str(archive)
 
     blobs_summary = f"blobs: {total} mirrored ({copied} new)"
@@ -286,6 +335,20 @@ def _run_backup_sync(
         detail = f"DB snapshot written; {blobs_summary}."
     if definitions_archive is not None:
         detail += f" Definitions archived ({definitions_files} files)."
+
+    max_file_bytes = max_file_mb * 1024 * 1024
+    canvas_archive: str | None = None
+    if canvas_job is not None:
+        canvas_archive, sentence = _run_folder_job(
+            canvas_job, dest_dir, stamp, retention, max_file_bytes
+        )
+        detail += " " + sentence
+    workspace_archives: list[str] = []
+    for job in workspace_jobs:
+        archive_path, sentence = _run_folder_job(job, dest_dir, stamp, retention, max_file_bytes)
+        if archive_path is not None:
+            workspace_archives.append(archive_path)
+        detail += " " + sentence
     return BackupResult(
         ok=True,
         status="ok",
@@ -294,7 +357,43 @@ def _run_backup_sync(
         blobs_copied=copied,
         blobs_total=total,
         definitions_archive=definitions_archive,
+        canvas_archive=canvas_archive,
+        workspace_archives=workspace_archives,
     )
+
+
+async def _folder_jobs(session: AsyncSession, cfg: BackupConfig) -> tuple[
+    FolderJob | None, list[FolderJob]
+]:
+    """The canvas and local-workspace folders this run should zip.
+
+    Git workspaces are left out (their remote is the backup), as are the
+    built-in canvas workspace (zipped on its own) and the workspace holding the
+    definitions (zipped by the definitions archive). An attached folder is
+    Precursor's to read only when the user ticked it.
+    """
+    canvas_job = None
+    if cfg.canvases:
+        canvas_job = FolderJob("Canvases", canvas_root(), "canvas", "canvas")
+    jobs: list[FolderJob] = []
+    if cfg.local_workspaces:
+        rows = (
+            await session.execute(
+                select(Workspace).where(Workspace.kind == "local").order_by(Workspace.slug)
+            )
+        ).scalars()
+        for ws in rows:
+            root = workspace_root(ws)
+            if ws.slug == CANVAS_WORKSPACE_SLUG or holds_definitions(root):
+                continue
+            if ws.path and not ws.backup_enabled:
+                continue
+            jobs.append(
+                FolderJob(
+                    f"Workspace {ws.name}", root, f"workspaces/{ws.slug}", f"workspace-{ws.slug}"
+                )
+            )
+    return canvas_job, jobs
 
 
 async def _record_state(status: str, error: str | None) -> None:
@@ -329,6 +428,9 @@ async def run_backup(*, record: bool = True) -> BackupResult:
     """
     async with SessionLocal() as session:
         cfg = await resolve_backup_config(session)
+        canvas_job, workspace_jobs = (
+            await _folder_jobs(session, cfg) if cfg.enabled and cfg.dir else (None, [])
+        )
 
     if not cfg.enabled:
         return BackupResult(ok=False, status="skipped", detail="Backup is disabled.")
@@ -348,6 +450,9 @@ async def run_backup(*, record: bool = True) -> BackupResult:
             dest_dir,
             cfg.retention,
             Path(settings.definitions_dir),
+            canvas_job,
+            workspace_jobs,
+            cfg.max_file_mb,
         )
     except Exception as exc:
         logger.exception("Backup run failed")

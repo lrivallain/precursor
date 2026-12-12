@@ -43,6 +43,8 @@ class WorkspaceRead(BaseModel):
     # An attached existing folder (removing the workspace leaves it on disk);
     # null for a folder Precursor created.
     path: str | None = None
+    # Attached folders only: whether the folder backup zips it.
+    backup_enabled: bool = False
     cloned_at: datetime | None = None
     last_synced_at: datetime | None = None
     # Holds the agent and workflow definition files (the built-in "Agents &
@@ -52,6 +54,10 @@ class WorkspaceRead(BaseModel):
     hosts_canvases: bool = False
     created_at: datetime
     updated_at: datetime
+
+
+class WorkspaceUpdate(BaseModel):
+    backup_enabled: bool | None = None
 
 
 class FolderConversation(BaseModel):

@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from precursor.backend.models.base import Base, TimestampMixin
@@ -46,6 +46,11 @@ class Workspace(Base, TimestampMixin):
     # doesn't own: it is never deleted from disk. Null for the folders Precursor
     # creates under ``workspaces_dir/<slug>``.
     path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Whether the folder backup zips an attached folder (``path`` set). Off by
+    # default: Precursor doesn't own that tree, which may be large or hold secrets.
+    backup_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     # Set once the initial clone succeeds; null while a clone is pending or
     # has failed (the row exists so the user can retry).

@@ -8,6 +8,12 @@ export function BackupTab({
   setDir,
   retention,
   setRetention,
+  canvases,
+  setCanvases,
+  localWorkspaces,
+  setLocalWorkspaces,
+  maxFileMb,
+  setMaxFileMb,
   lastRunAt,
   lastStatus,
   lastError,
@@ -21,6 +27,12 @@ export function BackupTab({
   setDir: (v: string) => void;
   retention: number;
   setRetention: (v: number) => void;
+  canvases: boolean;
+  setCanvases: (v: boolean) => void;
+  localWorkspaces: boolean;
+  setLocalWorkspaces: (v: boolean) => void;
+  maxFileMb: number;
+  setMaxFileMb: (v: number) => void;
   lastRunAt: string | null;
   lastStatus: string | null;
   lastError: string | null;
@@ -67,7 +79,9 @@ export function BackupTab({
             Absolute path to an existing, writable directory. Snapshots go under{" "}
             <code className="font-mono">db/</code>, attachment files under{" "}
             <code className="font-mono">blobs/</code> and zipped definitions under{" "}
-            <code className="font-mono">definitions/</code>.
+            <code className="font-mono">definitions/</code>, canvases under{" "}
+            <code className="font-mono">canvas/</code> and local workspaces under{" "}
+            <code className="font-mono">workspaces/</code>.
           </p>
         </div>
 
@@ -84,6 +98,49 @@ export function BackupTab({
           <p className="text-[11px] text-muted mt-1">
             Older dated database snapshots are pruned. Attachment files are kept
             indefinitely (they are de-duplicated, so this is cheap).
+          </p>
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-sm font-medium">Files</h3>
+        <label className="flex items-start gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={canvases}
+            onChange={(e) => setCanvases(e.target.checked)}
+            className="mt-0.5 accent-accent"
+          />
+          <span>
+            <span className="block text-sm">Back up canvases</span>
+            <span className="block text-[11px] text-muted">
+              Zips the files of every conversation canvas.
+            </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={localWorkspaces}
+            onChange={(e) => setLocalWorkspaces(e.target.checked)}
+            className="mt-0.5 accent-accent"
+          />
+          <span>
+            <span className="block text-sm">Back up local workspaces</span>
+            <span className="block text-[11px] text-muted">
+              Workspaces Precursor created without git. A folder you attached is
+              included only when you tick "Include in backups" on that workspace.
+              Git workspaces are not backed up here: their remote is the backup, so
+              uncommitted or unpushed work isn't covered.
+            </span>
+          </span>
+        </label>
+        <div>
+          <label className="block text-xs text-muted mb-1">Largest file to back up (MB)</label>
+          <NumberInput value={maxFileMb} min={1} max={10240} onCommit={setMaxFileMb} />
+          <p className="text-[11px] text-muted mt-1">
+            Bigger files are skipped, and so are files a <code className="font-mono">.gitignore</code>{" "}
+            excludes. The last run lists what was skipped.
           </p>
         </div>
       </section>
