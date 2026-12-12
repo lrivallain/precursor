@@ -142,3 +142,47 @@ def test_a_held_claim_is_visible_to_others() -> None:  # pragma: no cover - Wind
     finally:
         winproc.release(handle)
     assert winproc.single_instance_held(name) is False
+
+
+def _table(root: Path) -> list[winproc.ProcessInfo]:
+    inside = str(root / "Scripts" / "pythonw.exe")
+    base = str(root.parent / "base" / "pythonw.exe")
+    return [
+        # The caller runs the base interpreter, started by the venv's launcher.
+        winproc.ProcessInfo(10, 1, inside),  # launcher: the caller's parent
+        winproc.ProcessInfo(11, 10, base),  # the caller
+        # The Manager window: a launcher and its pywebview child.
+        winproc.ProcessInfo(20, 1, inside),
+        winproc.ProcessInfo(21, 20, base),
+        # Unrelated, and one we may not inspect.
+        winproc.ProcessInfo(30, 1, str(root.parent / "other" / "python.exe")),
+        winproc.ProcessInfo(31, 1, ""),
+        # Shares a prefix with the environment's name, but is not inside it.
+        winproc.ProcessInfo(40, 1, str(root) + "-old" + os.sep + "python.exe"),
+    ]
+
+
+def test_running_from_finds_what_runs_from_the_environment(tmp_path: Path) -> None:
+    root = tmp_path / "tools" / "precursor-ai"
+    found = winproc.running_from(root, _table(root), keep=11)
+    # Only the Manager's launcher: its child is reached through the tree kill,
+    # and the caller's own launcher is spared.
+    assert [p.pid for p in found] == [20]
+
+
+def test_running_from_spares_the_caller_when_it_is_inside(tmp_path: Path) -> None:
+    root = tmp_path / "tools" / "precursor-ai"
+    found = winproc.running_from(root, _table(root), keep=10)
+    assert [p.pid for p in found] == [20]
+
+
+def test_running_from_is_empty_when_nothing_runs_there(tmp_path: Path) -> None:
+    assert winproc.running_from(tmp_path / "elsewhere", _table(tmp_path / "tools"), keep=1) == []
+
+
+@windows_only
+def test_processes_lists_the_caller_with_its_executable() -> None:  # pragma: no cover
+    mine = {p.pid: p for p in winproc.processes()}[os.getpid()]
+    # A venv's launcher runs the base interpreter, so only the name is stable.
+    assert Path(mine.exe).name.lower() == Path(sys.executable).name.lower()
+    assert mine.parent == os.getppid()

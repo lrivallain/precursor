@@ -25,7 +25,7 @@ import subprocess
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NamedTuple, TypedDict
 
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_NO_WINDOW = 0x08000000
@@ -37,6 +37,8 @@ _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _WAIT_TIMEOUT = 0x00000102
 _ERROR_ACCESS_DENIED = 5
 _ERROR_ALREADY_EXISTS = 183
+_TH32CS_SNAPPROCESS = 0x00000002
+_INVALID_HANDLE = ctypes.c_void_p(-1).value
 
 # Run by a throwaway interpreter, because delivering a console control event
 # means *joining* the target's console — which the caller must not do to its
@@ -135,6 +137,17 @@ def _kernel32() -> Any:  # pragma: no cover - Windows-only path
     k.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
     k.CloseHandle.restype = wintypes.BOOL
     k.CloseHandle.argtypes = (wintypes.HANDLE,)
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    k.Process32FirstW.restype = wintypes.BOOL
+    k.Process32NextW.restype = wintypes.BOOL
+    k.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    k.QueryFullProcessImageNameW.argtypes = (
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    )
     k.CreateMutexW.restype = wintypes.HANDLE
     k.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
     k.OpenMutexW.restype = wintypes.HANDLE
@@ -216,3 +229,84 @@ def single_instance_held(name: str) -> bool:  # pragma: no cover - Windows-only 
 def release(handle: Any) -> None:  # pragma: no cover - Windows-only path
     """Give up a claim made with :func:`acquire_single_instance`."""
     _kernel32().CloseHandle(handle)
+
+
+class ProcessInfo(NamedTuple):
+    pid: int
+    parent: int
+    exe: str
+
+
+def _image_path(k: Any, pid: int) -> str:  # pragma: no cover - Windows-only path
+    from ctypes import wintypes
+
+    handle = k.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return ""
+    try:
+        size = wintypes.DWORD(32768)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        ok = k.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size))
+        return buffer.value if ok else ""
+    finally:
+        k.CloseHandle(handle)
+
+
+def processes() -> list[ProcessInfo]:  # pragma: no cover - Windows-only path
+    """Every process with its parent and executable path, without spawning anything.
+
+    The path is empty for a process we may not inspect (another session's).
+    """
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = (
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        )
+
+    k = _kernel32()
+    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = (
+        wintypes.HANDLE,
+        ctypes.POINTER(Entry),
+    )
+    snapshot = k.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+    if not snapshot or snapshot == _INVALID_HANDLE:
+        return []
+    found: list[ProcessInfo] = []
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        more = k.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            pid = int(entry.th32ProcessID)
+            found.append(ProcessInfo(pid, int(entry.th32ParentProcessID), _image_path(k, pid)))
+            more = k.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        k.CloseHandle(snapshot)
+    return found
+
+
+def running_from(root: Path | str, table: list[ProcessInfo], *, keep: int) -> list[ProcessInfo]:
+    """The processes whose executable lives under ``root``, bar ``keep`` and its ancestors.
+
+    A venv's ``pythonw.exe`` is a launcher that starts the base interpreter as a
+    child, so the process that runs the app can have a parent inside the
+    environment: killing that parent's tree would take the caller with it.
+    """
+    prefix = os.path.normcase(os.path.normpath(str(root))) + os.sep
+    parents = {p.pid: p.parent for p in table}
+    spared = {keep}
+    pid = keep
+    while pid in parents and parents[pid] not in spared:
+        pid = parents[pid]
+        spared.add(pid)
+    return [p for p in table if p.pid not in spared and os.path.normcase(p.exe).startswith(prefix)]
