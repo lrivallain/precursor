@@ -2368,6 +2368,9 @@ export interface SettingsPayload {
   backup_enabled?: boolean | null;
   backup_dir?: string | null;
   backup_retention?: number | null;
+  backup_canvases?: boolean | null;
+  backup_local_workspaces?: boolean | null;
+  backup_max_file_mb?: number | null;
 }
 
 export interface SettingsRead {
@@ -2478,9 +2481,13 @@ export interface SettingsRead {
   backup_enabled: boolean;
   backup_dir: string;
   backup_retention: number;
+  backup_canvases: boolean;
+  backup_local_workspaces: boolean;
+  backup_max_file_mb: number;
   backup_last_run_at: string | null;
   backup_last_status: string | null;
   backup_last_error: string | null;
+  backup_last_detail: string | null;
 }
 
 /**
@@ -3646,6 +3653,7 @@ export interface WorkspaceRead {
   branch: string;
   subdir: string | null;
   path: string | null;
+  backup_enabled: boolean;
   cloned_at: string | null;
   last_synced_at: string | null;
   hosts_definitions: boolean;
@@ -3658,6 +3666,10 @@ export interface WorkspaceRead {
 export interface WorkspaceTurnContext {
   workspace_id: number;
   path?: string | null;
+}
+
+export interface WorkspaceUpdate {
+  backup_enabled?: boolean | null;
 }
 
 /** What cleaning up the database would clear, and whether it can now. */
@@ -6117,6 +6129,13 @@ export interface Operations {
       path: string;
     };
     response: ResolvedPath;
+  };
+  "PATCH /api/workspaces/{workspace_id}": {
+    path: {
+      workspace_id: number;
+    };
+    body: WorkspaceUpdate;
+    response: WorkspaceRead;
   };
   "DELETE /api/workspaces/{workspace_id}": {
     path: {
