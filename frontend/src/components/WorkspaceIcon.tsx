@@ -41,9 +41,12 @@ export function WorkspaceIcon({ workspace: w }: { workspace: Workspace }) {
 export function LocalWorkspaceLabel({ workspace: w }: { workspace: Workspace }) {
   if (w.hosts_definitions) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-muted" data-tooltip={DEFINITIONS_HINT}>
-        <FileCode2 size={14} />
-        Definition files
+      <span className="inline-flex items-center gap-3 text-muted">
+        <span className="inline-flex items-center gap-1.5" data-tooltip={DEFINITIONS_HINT}>
+          <FileCode2 size={14} />
+          Definition files
+        </span>
+        {w.path && <WorkspaceBackupToggle workspace={w} />}
       </span>
     );
   }

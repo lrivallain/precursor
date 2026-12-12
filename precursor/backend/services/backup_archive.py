@@ -8,9 +8,9 @@ archive does not hold.
 
 from __future__ import annotations
 
-import fnmatch
 import logging
 import os
+import re
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,26 +37,72 @@ class ArchiveStats:
 @dataclass(frozen=True)
 class _Rule:
     base: str  # posix dir of the .gitignore holding the rule, "" for the root
-    pattern: str
+    regex: re.Pattern[str]
     negate: bool
     dir_only: bool
-    anchored: bool
+
+
+def _translate(pattern: str) -> str:
+    """A gitignore glob as a regex over a ``/``-separated path.
+
+    ``*`` and ``?`` stay inside one path segment; ``**`` crosses them.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+            continue
+        if pattern.startswith("/**", i) and i + 3 == len(pattern):
+            out.append("/.*")
+            break
+        if c == "*":
+            j = i
+            while j < len(pattern) and pattern[j] == "*":
+                j += 1
+            out.append(".*" if j - i > 1 else "[^/]*")
+            i = j
+            continue
+        if c == "?":
+            out.append("[^/]")
+        elif c == "[":
+            end = pattern.find("]", i + 2)
+            if end == -1:
+                out.append(re.escape(c))
+            else:
+                body = pattern[i + 1 : end]
+                body = "^" + body[1:] if body[:1] == "!" else body
+                out.append("[" + body.replace("\\", "\\\\") + "]")
+                i = end
+        elif c == "\\" and i + 1 < len(pattern):
+            i += 1
+            out.append(re.escape(pattern[i]))
+        else:
+            out.append(re.escape(c))
+        i += 1
+    return "".join(out)
 
 
 def _parse_gitignore(text: str, base: str) -> list[_Rule]:
     rules = []
     for raw in text.splitlines():
-        line = raw.strip()
+        line = raw.rstrip()
         if not line or line.startswith("#"):
             continue
         negate = line.startswith("!")
         line = line[1:] if negate else line
         dir_only = line.endswith("/")
         line = line.rstrip("/")
+        # A slash at the start or inside the pattern anchors it to the .gitignore's folder.
         anchored = "/" in line
         line = line.lstrip("/")
-        if line:
-            rules.append(_Rule(base, line, negate, dir_only, anchored))
+        if not line:
+            continue
+        body = _translate(line)
+        regex = re.compile(("^" if anchored else "^(?:.*/)?") + body + "$")
+        rules.append(_Rule(base, regex, negate, dir_only))
     return rules
 
 
@@ -67,10 +113,7 @@ def _matches(rule: _Rule, rel: str, is_dir: bool) -> bool:
         if not rel.startswith(rule.base + "/"):
             return False
         rel = rel[len(rule.base) + 1 :]
-    pattern = rule.pattern.replace("**/", "*").replace("/**", "/*")
-    if rule.anchored:
-        return fnmatch.fnmatchcase(rel, pattern)
-    return any(fnmatch.fnmatchcase(part, pattern) for part in rel.split("/"))
+    return rule.regex.match(rel) is not None
 
 
 def _is_ignored(rules: list[_Rule], rel: str, is_dir: bool) -> bool:
@@ -96,11 +139,10 @@ def _collect(
     def walk(folder: Path, rel_dir: str) -> None:
         if honour_gitignore:
             gi = folder / ".gitignore"
-            try:
-                if gi.is_file() and not gi.is_symlink():
-                    rules.extend(_parse_gitignore(gi.read_text("utf-8", "replace"), rel_dir))
-            except OSError:
-                logger.warning("Cannot read %s", gi, exc_info=True)
+            # Unreadable: raise (the folder's archive fails and is reported)
+            # rather than copy files its exclusions would have kept out.
+            if gi.is_file() and not gi.is_symlink():
+                rules.extend(_parse_gitignore(gi.read_text("utf-8", "replace"), rel_dir))
         try:
             entries = sorted(folder.iterdir(), key=lambda p: p.name)
         except OSError:

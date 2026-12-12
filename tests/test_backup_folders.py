@@ -247,3 +247,105 @@ def test_last_run_detail_is_recorded(tmp_path) -> None:
         await _reset()
 
     asyncio.run(_run())
+
+
+def test_gitignore_negation_does_not_cross_directories(tmp_path) -> None:
+    src = tmp_path / "src"
+    _tree(
+        src,
+        {
+            ".gitignore": b"*.env\n!examples/*.env\n",
+            "root.env": b"s",
+            "examples/ok.env": b"o",
+            "examples/private/secret.env": b"s",
+        },
+    )
+    backup_archive.archive_folder(src, tmp_path / "o.zip", honour_gitignore=True)
+    assert _names(tmp_path / "o.zip") == [".gitignore", "examples/ok.env"]
+
+
+def test_gitignore_star_stays_in_one_segment_and_double_star_crosses(tmp_path) -> None:
+    src = tmp_path / "src"
+    _tree(
+        src,
+        {
+            ".gitignore": b"/docs/*.md\n**/cache/\nlogs/**\n",
+            "docs/a.md": b"a",
+            "docs/sub/b.md": b"b",
+            "x/y/cache/f": b"c",
+            "logs/1/2.txt": b"l",
+            "keep.txt": b"k",
+        },
+    )
+    backup_archive.archive_folder(src, tmp_path / "o.zip", honour_gitignore=True)
+    assert _names(tmp_path / "o.zip") == [".gitignore", "docs/sub/b.md", "keep.txt"]
+
+
+def test_unreadable_gitignore_fails_the_folder_not_the_run(tmp_path, monkeypatch) -> None:
+    src = tmp_path / "ws"
+    _tree(src, {".gitignore": b"secret\n", "secret": b"s", "a.txt": b"a"})
+    good = tmp_path / "good"
+    _tree(good, {"b.txt": b"b"})
+    real = Path.read_text
+
+    def _read(self, *args, **kwargs):
+        if self.name == ".gitignore" and self.parent == src:
+            raise PermissionError("locked")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _read)
+    dest = tmp_path / "dest"
+    result = backup_svc._run_backup_sync(
+        None,
+        tmp_path / "no-blobs",
+        dest,
+        3,
+        None,
+        None,
+        [
+            backup_svc.FolderJob("Workspace Bad", src, "workspaces/bad", "workspace-bad"),
+            backup_svc.FolderJob("Workspace Good", good, "workspaces/good", "workspace-good"),
+        ],
+    )
+    assert result.ok
+    assert "Workspace Bad failed" in result.detail
+    assert len(result.workspace_archives) == 1
+    assert not list((dest / "workspaces" / "bad").glob("*.zip"))
+    assert not list((dest / "workspaces" / "bad").glob("*.tmp"))
+
+
+def test_a_folder_that_is_or_sits_inside_the_backup_folder_is_skipped(tmp_path) -> None:
+    dest = tmp_path / "dest"
+    _tree(dest, {"x.txt": b"x", "inner/y.txt": b"y"})
+    jobs = [
+        backup_svc.FolderJob("Workspace Same", dest, "workspaces/same", "workspace-same"),
+        backup_svc.FolderJob(
+            "Workspace Inner", dest / "inner", "workspaces/inner", "workspace-inner"
+        ),
+    ]
+    result = backup_svc._run_backup_sync(None, tmp_path / "no-blobs", dest, 3, None, None, jobs)
+    assert result.workspace_archives == []
+    assert result.detail.count("skipped: it is the backup folder or inside it") == 2
+    assert not (dest / "workspaces").exists()
+
+
+def test_a_source_containing_the_backup_folder_leaves_it_out(tmp_path) -> None:
+    src = tmp_path / "ws"
+    _tree(src, {"a.txt": b"a"})
+    dest = src / "backups"
+    job = backup_svc.FolderJob("Workspace Outer", src, "workspaces/outer", "workspace-outer")
+    first = backup_svc._run_backup_sync(None, tmp_path / "nb", dest, 3, None, None, [job])
+    second = backup_svc._run_backup_sync(None, tmp_path / "nb", dest, 3, None, None, [job])
+    assert _names(Path(second.workspace_archives[0])) == ["a.txt"]
+    assert first.ok
+
+
+def test_definitions_coverage_is_only_for_the_folder_or_inside_it(tmp_path, monkeypatch) -> None:
+    defs = tmp_path / "notes" / "defs"
+    defs.mkdir(parents=True)
+    monkeypatch.setattr(get_settings(), "definitions_dir", str(defs))
+    assert backup_svc._covered_by_definitions(defs)
+    assert backup_svc._covered_by_definitions(defs / "agents")
+    # A workspace that merely contains the definitions has other files to back up.
+    assert not backup_svc._covered_by_definitions(tmp_path / "notes")
+    assert not backup_svc._covered_by_definitions(tmp_path / "elsewhere")

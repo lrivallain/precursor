@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "../lib/apiClient";
 import type { Workspace } from "../lib/types";
 
@@ -9,15 +9,18 @@ import type { Workspace } from "../lib/types";
 export function WorkspaceBackupToggle({ workspace }: { workspace: Workspace }) {
   const [checked, setChecked] = useState(workspace.backup_enabled);
   const [failed, setFailed] = useState(false);
+  // Bumped when the user edits, so a read that started earlier can't overwrite it.
+  const edits = useRef(0);
 
   // The workspace list isn't refreshed after a change made here, so read the
   // saved value when the workspace is opened.
   useEffect(() => {
     let live = true;
+    const seen = edits.current;
     void call("GET /api/workspaces")
       .then((list) => {
         const fresh = list.find((w) => w.id === workspace.id);
-        if (live && fresh) setChecked(fresh.backup_enabled);
+        if (live && fresh && edits.current === seen) setChecked(fresh.backup_enabled);
       })
       .catch(() => undefined);
     return () => {
@@ -26,6 +29,7 @@ export function WorkspaceBackupToggle({ workspace }: { workspace: Workspace }) {
   }, [workspace.id]);
 
   async function change(next: boolean): Promise<void> {
+    edits.current += 1;
     setFailed(false);
     setChecked(next);
     try {

@@ -54,7 +54,6 @@ from precursor.backend.models import Workspace
 from precursor.backend.services import backup_archive
 from precursor.backend.services.app_settings import _get_db_value
 from precursor.backend.services.canvases import canvas_root
-from precursor.backend.services.definitions.home import holds_definitions
 from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.workspace_paths import workspace_root
 
@@ -284,6 +283,10 @@ def _run_folder_job(
     """
     if not job.src.is_dir():
         return None, f"{job.label} skipped: folder not found."
+    src, dest = job.src.resolve(), dest_dir.resolve()
+    if src == dest or dest in src.parents:
+        # Its archives and open .tmp would be zipped into themselves.
+        return None, f"{job.label} skipped: it is the backup folder or inside it."
     out = dest_dir / job.subdir
     try:
         out.mkdir(parents=True, exist_ok=True)
@@ -368,6 +371,18 @@ def _run_backup_sync(
     )
 
 
+def _covered_by_definitions(root: Path) -> bool:
+    """Whether the definitions archive already holds all of this workspace's files.
+
+    True for the definitions folder itself, or a folder inside it. A workspace
+    that only contains the definitions folder holds other files too, so it is
+    backed up (the definitions are then in both archives).
+    """
+    defs = Path(get_settings().definitions_dir).resolve()
+    here = root.resolve()
+    return here == defs or defs in here.parents
+
+
 async def _folder_jobs(
     session: AsyncSession, cfg: BackupConfig
 ) -> tuple[FolderJob | None, list[FolderJob]]:
@@ -390,7 +405,7 @@ async def _folder_jobs(
         ).scalars()
         for ws in rows:
             root = workspace_root(ws)
-            if ws.slug == CANVAS_WORKSPACE_SLUG or holds_definitions(root):
+            if ws.slug == CANVAS_WORKSPACE_SLUG or _covered_by_definitions(root):
                 continue
             if ws.path and not ws.backup_enabled:
                 continue
