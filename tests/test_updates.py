@@ -513,10 +513,10 @@ def test_the_updaters_result_is_read_once(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert updates.take_windows_update_result() is None
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows update hand-off")
-def test_a_windows_update_stops_everything_and_hands_off(
+def _windows_hand_off(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:  # pragma: no cover - Windows-only path
+) -> tuple[list[str], list[list[str]]]:  # pragma: no cover - Windows-only path
+    """A running app and tray under a Windows hand-off: what was stopped, what was spawned."""
     from precursor.backend import supervisor, tray, winproc
 
     monkeypatch.setattr(updates, "applies_out_of_process", _applies_out_of_process)
@@ -540,6 +540,14 @@ def test_a_windows_update_stops_everything_and_hands_off(
     monkeypatch.setattr(tray, "stop_running", lambda: stopped.append("tray") or True)
     spawned: list[list[str]] = []
     monkeypatch.setattr(winproc, "spawn_detached", lambda argv, **_kw: spawned.append(argv))
+    return stopped, spawned
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows update hand-off")
+def test_a_windows_update_stops_everything_and_hands_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:  # pragma: no cover - Windows-only path
+    stopped, spawned = _windows_hand_off(monkeypatch, tmp_path)
 
     message = updates.apply(_uv_tool_info())
 
@@ -643,26 +651,9 @@ def test_stopping_nothing_is_fine_when_nothing_runs_there(
 def test_a_holder_that_stays_aborts_the_update_and_restores_what_stopped(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:  # pragma: no cover - Windows-only path
-    from precursor.backend import autostart, supervisor, supervisor_fleet, tray, winproc
+    from precursor.backend import autostart, supervisor_fleet
 
-    monkeypatch.setattr(updates, "applies_out_of_process", _applies_out_of_process)
-    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path / "data"))
-    _install_extras(monkeypatch, tmp_path, ["tray", "kanban"])
-    monkeypatch.setattr(updates.shutil, "which", lambda _name: "C:/uv/uv.exe")
-    ran = supervisor.RuntimeState(
-        pid=1,
-        host="127.0.0.1",
-        port=8123,
-        url="http://127.0.0.1:8123/",
-        version="2026.9.1",
-        started_at="",
-        log_file="",
-    )
-    monkeypatch.setattr(
-        supervisor, "status", lambda *_a, **_k: supervisor.Status(running=True, state=ran)
-    )
-    monkeypatch.setattr(supervisor, "stop", lambda **_k: True)
-    monkeypatch.setattr(tray, "stop_running", lambda: True)
+    _, spawned = _windows_hand_off(monkeypatch, tmp_path)
     restarted: list[str] = []
     monkeypatch.setattr(
         supervisor_fleet, "start_as_before", lambda stopped: restarted.append("app") or []
@@ -670,8 +661,6 @@ def test_a_holder_that_stays_aborts_the_update_and_restores_what_stopped(
     monkeypatch.setattr(autostart, "launch", lambda unit: restarted.append("tray"))
     # Held until the process exits, so an earlier hand-off test may own it.
     monkeypatch.setattr(supervisor_fleet, "hold_update_until_exit", lambda: lambda: None)
-    spawned: list[list[str]] = []
-    monkeypatch.setattr(winproc, "spawn_detached", lambda argv, **_kw: spawned.append(argv))
     _holders(monkeypatch, tmp_path, [[20]])
 
     with pytest.raises(updates.UpdateError, match="pid 20"):
