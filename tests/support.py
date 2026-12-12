@@ -101,6 +101,24 @@ def isolate_instances(monkeypatch: Any, tmp_path: Path) -> Path:
     return root
 
 
+def isolate_with_default(monkeypatch: Any, tmp_path: Path) -> Path:
+    """:func:`isolate_instances`, with ``default``'s data in ``tmp_path/default``."""
+    from precursor.backend import config
+
+    root = isolate_instances(monkeypatch, tmp_path)
+    monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path / "default"))
+    config.get_settings.cache_clear()
+    return root
+
+
+def add_work() -> Any:
+    """A named instance ``work`` on port 9100."""
+    from precursor.backend import instances
+
+    work, _ = instances.add("work", port=9100)
+    return work
+
+
 def runtime_state(port: int, *, pid: int = 1, log_file: str = "") -> Any:
     """A supervisor ``RuntimeState`` for an instance on ``port``."""
     from precursor.backend import supervisor
