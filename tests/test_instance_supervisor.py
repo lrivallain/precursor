@@ -8,6 +8,7 @@ import os
 import plistlib
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -16,6 +17,7 @@ from precursor.backend import (
     autostart,
     config,
     instances,
+    scoped_settings,
     service_cli,
     supervisor,
     supervisor_fleet,
@@ -80,6 +82,59 @@ def test_an_instances_settings_ignore_what_this_process_selected(tmp_path: Path)
     # …and the selection is still in place afterwards.
     assert os.environ["PRECURSOR_INSTANCE"] == "work"
     assert default_before  # the default resolved before any selection, too
+
+
+def test_defaults_settings_leave_this_processs_environment_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another thread spawning a child meanwhile must still hand it `work`'s variables."""
+    _work()
+    instances.select(["--instance", "work"])
+    monkeypatch.setenv("PRECURSOR_PORT", "9100")
+    before = dict(os.environ)
+    seen: list[dict[str, str]] = []
+    real = scoped_settings._DotEnvSource._read_env_file
+
+    def watching(self: Any, file_path: Path) -> Any:
+        seen.append(dict(os.environ))
+        return real(self, file_path)
+
+    monkeypatch.setattr(scoped_settings._DotEnvSource, "_read_env_file", watching)
+    env_file = instances.env_file_of(instances.default_instance())
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text("", encoding="utf-8")
+    default = instances.default_instance().settings()
+    assert seen == [before]
+    assert (default.instance, default.port) == ("default", 8000)
+
+
+def test_default_still_reads_its_own_env_for_what_work_exported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _work()
+    env_file = instances.env_file_of(instances.default_instance())
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text(
+        "PRECURSOR_PORT=8123\nPRECURSOR_DATABASE_URL=sqlite+aiosqlite:///elsewhere.db\n",
+        encoding="utf-8",
+    )
+    instances.select(["--instance", "work"])
+    monkeypatch.setenv("PRECURSOR_PORT", "9100")  # the port `work` bound
+    default = instances.default_instance().settings()
+    assert default.port == 8123
+    assert default.database_url == "sqlite+aiosqlite:///elsewhere.db"
+
+
+def test_defaults_env_references_skip_what_work_exported() -> None:
+    _work()
+    env_file = instances.env_file_of(instances.default_instance())
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text(
+        "PRECURSOR_DATABASE_URL=${PRECURSOR_DATABASE_URL:-sqlite+aiosqlite:///fallback.db}\n",
+        encoding="utf-8",
+    )
+    instances.select(["--instance", "work"])
+    assert instances.default_instance().settings().database_url == "sqlite+aiosqlite:///fallback.db"
 
 
 def test_the_child_gets_its_instances_variables_explicitly() -> None:

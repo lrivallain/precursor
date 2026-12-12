@@ -29,7 +29,7 @@ from typing import IO, Any
 from dotenv import dotenv_values
 from pydantic import ValidationError
 
-from precursor.backend import file_lock
+from precursor.backend import file_lock, scoped_settings
 from precursor.backend.config import Settings, get_settings, is_source_checkout, user_data_dir
 
 DEFAULT = "default"
@@ -110,8 +110,14 @@ class Instance:
                 instance_color=self.color,
                 **port,
             )
-        with _default_environ():
-            return Settings(_env_file=_runtime_env_file(self), data_dir=self.data_dir)
+        env_file = _runtime_env_file(self)
+        if not os.environ.get(INSTANCE_ENV_VAR):
+            return Settings(_env_file=env_file, data_dir=self.data_dir)
+        # This process runs as a named instance: what it exported for itself
+        # (location, and the port it bound) is not `default`'s, in its
+        # environment or in its `.env`'s ${VAR} references.
+        environ = {k: v for k, v in os.environ.items() if k not in _LIFTED_VARS}
+        return scoped_settings.settings_in(environ, _env_file=env_file, data_dir=self.data_dir)
 
 
 def _first_error(exc: ValidationError) -> str:
@@ -142,24 +148,9 @@ def _default_env_file() -> Path:
     return root().parent / ".env" if is_source_checkout() else root() / ".env"
 
 
-@contextlib.contextmanager
-def _default_environ() -> Iterator[None]:
-    """The environment as the ``default`` instance sees it.
-
-    A process that selected a named instance exported that instance's data
-    directory and database, and may carry the port it bound; ``default`` must
-    not read them. Only that case touches ``os.environ`` (briefly, while
-    settings are built): otherwise the variables are the default instance's own.
-    """
-    if not os.environ.get(INSTANCE_ENV_VAR):
-        yield
-        return
-    keys = (*EXPORTED_VARS, _PORT_ENV_VAR)
-    saved = {key: os.environ.pop(key) for key in keys if key in os.environ}
-    try:
-        yield
-    finally:
-        os.environ.update(saved)
+# What a process running as a named instance exports for itself, which
+# `default` must not read: `select`'s variables and the port it bound.
+_LIFTED_VARS = frozenset((*EXPORTED_VARS, _PORT_ENV_VAR))
 
 
 def validate_name(name: str) -> str:
