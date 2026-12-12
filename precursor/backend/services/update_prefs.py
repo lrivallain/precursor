@@ -78,7 +78,8 @@ def _install_value(field: str) -> str:
     from precursor.backend import instances
 
     key = f"PRECURSOR_{field.upper()}"
-    value = os.environ.get(key)
+    # Case-insensitive, like `Settings`.
+    value = next((v for k, v in os.environ.items() if k.upper() == key), None)
     if value is None:
         env_file = instances.env_file_of(instances.default_instance())
         value = instances.env_file_value(env_file, key, keep_empty=True)

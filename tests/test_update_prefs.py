@@ -138,3 +138,8 @@ def test_manager_keeps_the_environment_defaults_it_did_not_change(
     monkeypatch.setenv("PRECURSOR_UPDATE_NOTIFY", "off")
     # Only the channel was saved: the environment still decides notifications.
     assert update_prefs.load() == update_prefs.UpdatePrefs(channel="nightly")
+
+
+def test_a_lowercase_environment_default_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("precursor_update_channel", "nightly")
+    assert update_prefs.load().channel == "nightly"
