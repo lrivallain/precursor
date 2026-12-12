@@ -14,6 +14,8 @@ export interface InstanceRow {
   /** "error": its settings or `.env` can't be read. */
   state: InstanceState;
   error: string | null;
+  /** Its process is up, whatever its `.env` says now: what Stop needs. */
+  running: boolean;
   /** When running. */
   url: string | null;
   /** The running build; "" when unknown or stopped. */

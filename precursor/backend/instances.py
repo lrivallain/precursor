@@ -98,6 +98,19 @@ class Instance:
         except UnicodeDecodeError as exc:
             raise InstanceError(f"{self.name}: {env_file_of(self)} is not UTF-8 text") from exc
 
+    def stop_settings(self) -> Settings:
+        """Settings enough to find and stop this instance, valid ``.env`` or not.
+
+        Stopping needs only what the registry knows (its name, for the login
+        item, and its data directory, for ``runtime.json``). So a ``.env`` that
+        broke while the instance ran must not leave it unstoppable: fall back
+        to those two values, unvalidated.
+        """
+        try:
+            return self.settings()
+        except (InstanceError, OSError):
+            return Settings.model_construct(data_dir=self.data_dir, instance=self.name)
+
     def _settings(self) -> Settings:
         if self.name != DEFAULT:
             own = os.environ.get(INSTANCE_ENV_VAR, "").strip() == self.name

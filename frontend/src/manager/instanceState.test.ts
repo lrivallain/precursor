@@ -10,6 +10,7 @@ function row(extra: Partial<InstanceRow> = {}): InstanceRow {
     color: "#8b5cf6",
     state: "stopped",
     error: null,
+    running: false,
     url: null,
     version: "",
     data_dir: "/d",
@@ -36,8 +37,8 @@ describe("instanceState", () => {
   it("renames and removes a stopped named instance only", () => {
     expect(renameBlocker(row(), false)).toBe("");
     expect(removeBlocker(row({ state: "error" }), false)).toBe("");
-    expect(renameBlocker(row({ state: "running" }), false)).toMatch(/Stop/);
-    expect(removeBlocker(row({ state: "running" }), false)).toMatch(/Stop/);
+    expect(renameBlocker(row({ state: "running", running: true }), false)).toMatch(/Stop/);
+    expect(removeBlocker(row({ state: "running", running: true }), false)).toMatch(/Stop/);
     expect(renameBlocker(row(), true)).toMatch(/Wait/);
     expect(renameBlocker(row({ name: "default", is_default: true }), false)).toMatch(/default/);
     expect(removeBlocker(row({ name: "default", is_default: true }), false)).toMatch(/default/);

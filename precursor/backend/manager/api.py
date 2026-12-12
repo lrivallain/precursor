@@ -42,6 +42,8 @@ class InstanceRow(TypedDict):
     color: str
     state: State
     error: str | None
+    # Its process is up, whatever its `.env` says now: what Stop needs.
+    running: bool
     url: str | None
     version: str
     data_dir: str
@@ -126,7 +128,7 @@ class ManagerApi:
 
     @_serialised
     def stop(self, name: str) -> Snapshot:
-        supervisor.stop(cfg=_find(name).settings())
+        supervisor.stop(cfg=_find(name).stop_settings())
         return self.snapshot()
 
     @_serialised
@@ -202,12 +204,16 @@ def _settings_error(instance: Instance) -> str | None:
     return None
 
 
+def _is_running(row: tray_instances.Row) -> bool:
+    # Also one run in a terminal: no runtime state, but it holds its data.
+    return row.running or instances.data_dir_in_use(row.instance.data_dir)
+
+
 def state_of(row: tray_instances.Row) -> tuple[State, str | None]:
     """How the window shows an instance's state, and why it is in error."""
     # A stopped instance whose `.env` is broken polls as plainly stopped.
     error = row.error or _settings_error(row.instance)
-    # Also one run in a terminal: no runtime state, but it holds its data.
-    running = row.running or instances.data_dir_in_use(row.instance.data_dir)
+    running = _is_running(row)
     return ("error" if error else "running" if running else "stopped"), error
 
 
@@ -222,6 +228,7 @@ def _describe(row: tray_instances.Row) -> InstanceRow:
         "color": "" if instance.name == instances.DEFAULT else instance.color,
         "state": state,
         "error": error,
+        "running": _is_running(row),
         "url": recorded.url if recorded else None,
         "version": recorded.version if recorded else "",
         "data_dir": instance.data_dir,

@@ -31,6 +31,7 @@ function row(name: string, port: number, color: string, extra: Partial<InstanceR
     color,
     state: "stopped",
     error: null,
+    running: false,
     url: null,
     version: "",
     data_dir: dir,
@@ -43,11 +44,11 @@ function row(name: string, port: number, color: string, extra: Partial<InstanceR
 }
 
 function running(r: InstanceRow): InstanceRow {
-  return { ...r, state: "running", url: `http://127.0.0.1:${r.port}`, version: VERSION };
+  return { ...r, state: "running", running: true, url: `http://127.0.0.1:${r.port}`, version: VERSION };
 }
 
 function stopped(r: InstanceRow): InstanceRow {
-  return { ...r, state: "stopped", url: null, version: "" };
+  return { ...r, state: r.state === "error" ? "error" : "stopped", running: false, url: null, version: "" };
 }
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, DELAY_MS));
@@ -59,6 +60,7 @@ export function fakeBridge(): ManagerBridge {
     row("personal", 9001, "#22c55e"),
     row("lab", 9200, "", {
       state: "error",
+      running: true,
       error: ".env line 3: PRECURSOR_PORT is not a number",
       log_file: null,
     }),
@@ -133,7 +135,7 @@ export function fakeBridge(): ManagerBridge {
     stop: (name) => changed(() => update(name, stopped)),
     restart: (name) => changed(() => update(name, running)),
     start_all: () => changed(() => (rows = rows.map((r) => (r.state === "stopped" ? running(r) : r)))),
-    stop_all: () => changed(() => (rows = rows.map((r) => (r.state === "running" ? stopped(r) : r)))),
+    stop_all: () => changed(() => (rows = rows.map((r) => (r.running ? stopped(r) : r)))),
     set_login_item: (name, enabled) => changed(() => update(name, (r) => ({ ...r, login_item: enabled }))),
     open: sideEffect,
     reveal: sideEffect,

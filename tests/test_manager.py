@@ -13,7 +13,14 @@ from typing import Any
 import pytest
 
 from precursor.backend import __main__ as entry
-from precursor.backend import autostart, config, file_lock, instances, supervisor
+from precursor.backend import (
+    autostart,
+    config,
+    file_lock,
+    instances,
+    supervisor,
+    supervisor_fleet,
+)
 from precursor.backend import tray_instances as ti
 from precursor.backend.manager import api, login_item, window
 from tests.support import (
@@ -70,6 +77,7 @@ def test_snapshot_describes_every_instance(monkeypatch: pytest.MonkeyPatch) -> N
         "color": "#8b5cf6",
         "state": "running",
         "error": None,
+        "running": True,
         "url": "http://127.0.0.1:9100/",
         "version": "2026.1.0",
         "data_dir": work.data_dir,
@@ -508,3 +516,40 @@ def test_precursor_manager_is_a_subcommand(monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(SystemExit) as exit_info:
         entry.main()
     assert exit_info.value.code == 1
+
+
+# --- an instance whose `.env` broke while it ran (#581) ----------------------------
+
+
+def _running_with_broken_env(monkeypatch: pytest.MonkeyPatch) -> instances.Instance:
+    """``work`` records a live process (this one) and its `.env` is unreadable."""
+    work, _ = instances.add("work", port=9100)
+    state = runtime_state(9100, pid=os.getpid())
+    (Path(work.data_dir) / "runtime.json").write_text(json.dumps(state.as_dict()), encoding="utf-8")
+    # What a live server holds: the data directory's claim.
+    claim = str(Path(work.data_dir).resolve() / "in-use.lock")
+    monkeypatch.setitem(instances._claimed, claim, None)  # type: ignore[arg-type]
+    work.env_file.write_bytes(b"PRECURSOR_PORT=9100\n\xff=x\n")
+    return work
+
+
+def test_a_running_instance_with_a_broken_env_offers_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    _running_with_broken_env(monkeypatch)
+    row = _rows(api.ManagerApi().snapshot())["work"]
+    assert row["state"] == "error"
+    assert row["running"] is True
+
+
+def test_stop_finds_the_process_without_valid_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    work = _running_with_broken_env(monkeypatch)
+    with pytest.raises(instances.InstanceError):
+        work.settings()
+    stopped: list[Any] = []
+    monkeypatch.setattr(supervisor, "stop", lambda *, cfg: stopped.append(cfg) or True)
+    api.ManagerApi().stop("work")
+    supervisor_fleet.stop([work])
+    assert len(stopped) == 2
+    for cfg in stopped:
+        assert cfg.instance == "work"
+        assert Path(cfg.runtime_state_file) == (Path(work.data_dir) / "runtime.json").resolve()
+        assert supervisor.status(cfg).running is True
