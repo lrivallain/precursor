@@ -21,6 +21,7 @@ import shutil
 import sqlite3
 import stat
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -127,7 +128,9 @@ def _read_snapshot(snapshot: Path) -> tuple[str, list[str]]:
     from precursor.backend import db
 
     try:
-        with contextlib.closing(sqlite3.connect(f"{snapshot.as_uri()}?mode=ro", uri=True)) as con:
+        with contextlib.closing(
+            sqlite3.connect(f"{snapshot.resolve().as_uri()}?mode=ro", uri=True)
+        ) as con:
             if con.execute("PRAGMA integrity_check").fetchone() != ("ok",):
                 raise RestoreError(f"{snapshot.name} failed SQLite's integrity check.")
             try:
@@ -174,33 +177,63 @@ def _check_target(dest: Path, name: str, archive: Path) -> None:
         reason = "a folder is already there"
     elif any(p.is_file() for p in target.parents if p != dest and dest in p.parents):
         reason = "a file is in the way of its folder"
-    elif dest.exists() and not target.resolve().is_relative_to(dest.resolve()):
-        reason = "it would leave the folder through a link"
+    elif not target.resolve().is_relative_to(dest.resolve()):
+        reason = "it would leave the folder"
     if reason:
         raise RestoreError(f"Cannot extract {name!r} from {archive.name}: {reason}.")
 
 
+def _check_name(info: zipfile.ZipInfo, archive: Path) -> None:
+    """Refuse names that are absolute, climb out, hold a drive, stream or backslash."""
+    name = info.filename
+    pure = PurePosixPath(name)
+    if (
+        "\\" in name
+        or pure.is_absolute()
+        or ".." in pure.parts
+        or not pure.parts
+        or any(":" in part for part in pure.parts)
+        or stat.S_ISLNK(info.external_attr >> 16)
+    ):
+        raise RestoreError(f"{archive.name} holds an unsafe entry {name!r}.")
+
+
+def _check_layout(names: list[str], archive: Path) -> None:
+    """Refuse two entries for one path, or a file that is another entry's folder."""
+    files: set[str] = set()
+    folders: set[str] = set()
+    for name in names:
+        pure = PurePosixPath(name)
+        key = pure.as_posix().casefold()
+        parents = {p.as_posix().casefold() for p in pure.parents if p.parts}
+        if key in files or key in folders or parents & files:
+            raise RestoreError(f"{archive.name} holds conflicting entries for {name!r}.")
+        files.add(key)
+        folders |= parents
+
+
+def _verify_members(zf: zipfile.ZipFile, names: list[str]) -> None:
+    """Read every member through (checking its CRC) before anything is written."""
+    for name in names:
+        with zf.open(name) as member:
+            while member.read(1 << 20):
+                pass
+
+
 def _safe_files(archive: Path, dest: Path) -> list[str]:
-    """The archive's file names, refusing any that would land outside ``dest``."""
+    """The archive's file names, refusing an archive that can't be extracted safely."""
     names: list[str] = []
     try:
         with zipfile.ZipFile(archive) as zf:
             for info in zf.infolist():
                 if info.is_dir():
                     continue
-                pure = PurePosixPath(info.filename)
-                mode = info.external_attr >> 16
-                if (
-                    pure.is_absolute()
-                    or ".." in pure.parts
-                    or not pure.parts
-                    or any(":" in part for part in pure.parts)
-                    or stat.S_ISLNK(mode)
-                ):
-                    raise RestoreError(f"{archive.name} holds an unsafe entry {info.filename!r}.")
+                _check_name(info, archive)
                 _check_target(dest, info.filename, archive)
                 names.append(info.filename)
-    except zipfile.BadZipFile as exc:
+            _check_layout(names, archive)
+            _verify_members(zf, names)
+    except (zipfile.BadZipFile, OSError, zlib.error) as exc:
         raise RestoreError(f"{archive.name} is not a valid zip ({exc}).") from exc
     return names
 
@@ -245,12 +278,21 @@ def _missing_blobs(src: Path, dest: Path) -> list[Path]:
     return [
         p
         for p in src.rglob("*")
-        if p.is_file() and not p.name.endswith(".tmp") and not (dest / p.relative_to(src)).exists()
+        if p.is_file()
+        and not p.name.endswith(".tmp")
+        and not _same_size(p, dest / p.relative_to(src))
     ]
+
+
+def _same_size(src: Path, dest: Path) -> bool:
+    """Whether ``dest`` already holds ``src``: blobs are content-addressed, so a
+    different size is a truncated copy from an interrupted run."""
+    return dest.is_file() and dest.stat().st_size == src.stat().st_size
 
 
 def build_plan(backup_dir: Path, cfg: Settings, snapshot: str = "latest") -> Plan:
     """Read ``backup_dir`` and decide what a restore into ``cfg``'s instance would do."""
+    backup_dir = backup_dir.resolve()
     if not backup_dir.is_dir():
         raise RestoreError(f"{backup_dir} is not a folder.")
     db_file = _sqlite_file_path(cfg.database_url)
@@ -309,8 +351,18 @@ def ensure_stopped(cfg: Settings, *, stop: bool) -> None:
 
 
 def _safety_copy(plan: Plan) -> Path:
-    target = plan.data_dir / SAFETY_DIR / utcnow().strftime("%Y%m%d-%H%M%S")
-    target.mkdir(parents=True, exist_ok=True)
+    base = plan.data_dir / SAFETY_DIR
+    base.mkdir(parents=True, exist_ok=True)
+    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
+    for attempt in range(1000):
+        target = base / (stamp if attempt == 0 else f"{stamp}-{attempt}")
+        try:
+            target.mkdir()
+        except FileExistsError:
+            continue  # never reuse (and overwrite) an earlier recovery copy
+        break
+    else:  # pragma: no cover - a thousand restores in one second
+        raise RestoreError(f"No free safety copy folder under {base}.")
     if plan.db_file.exists():
         _copy_current_db(plan.db_file, target)
     for item in plan.archives:
@@ -335,7 +387,13 @@ def _merge_blobs(plan: Plan) -> None:
     for path in _missing_blobs(plan.blobs_src, plan.blobs_dest):
         dest = plan.blobs_dest / path.relative_to(plan.blobs_src)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, dest)
+        # Staged and renamed: an interrupted copy never leaves a truncated blob in place.
+        staged = dest.with_name(dest.name + ".tmp")
+        try:
+            shutil.copy2(path, staged)
+            staged.replace(dest)
+        finally:
+            staged.unlink(missing_ok=True)
 
 
 def _extract(item: ArchivePlan) -> None:
@@ -367,22 +425,31 @@ def _swap_database(plan: Plan) -> None:
         staged.unlink(missing_ok=True)
 
 
+def _carry_out(plan: Plan) -> None:
+    _merge_blobs(plan)
+    for item in plan.archives:
+        _extract(item)
+    _swap_database(plan)
+
+
 def apply(plan: Plan, *, safety_copy: bool = True) -> list[str]:
     """Carry out ``plan`` while holding the data directory; returns lines to print."""
     lines: list[str] = []
+    saved: Path | None = None
     try:
         with instances.exclusive_data_dir(str(plan.data_dir)):
             if safety_copy:
-                lines.append(f"Safety copy of the current data: {_safety_copy(plan)}")
-            _merge_blobs(plan)
-            for item in plan.archives:
-                _extract(item)
-            _swap_database(plan)
+                saved = _safety_copy(plan)
+                lines.append(f"Safety copy of the current data: {saved}")
+            _carry_out(plan)
     except instances.DataDirInUseError as exc:
         raise RestoreError(f"{exc} Stop it first, or pass --stop.") from exc
-    except OSError as exc:
+    except (RestoreError, OSError, zipfile.BadZipFile) as exc:
+        where = f" The current data is saved in {saved}." if saved else ""
+        if isinstance(exc, RestoreError):
+            raise RestoreError(f"{exc}{where}") from exc
         raise RestoreError(
             f"Restore interrupted: {exc}. The database is replaced last, so it is unchanged "
-            "if it was not reached; run the command again to finish."
+            f"if it was not reached; run the command again to finish.{where}"
         ) from exc
     return [*lines, *describe(plan), "Restored. Start Precursor again when you are ready."]

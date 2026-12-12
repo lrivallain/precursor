@@ -50,14 +50,14 @@ def main(argv: Sequence[str]) -> int:
     args = build_parser().parse_args(list(argv))
     try:
         cfg = get_settings()
-        plan = restore.build_plan(args.backup_dir.expanduser(), cfg, args.snapshot)
+        plan = restore.build_plan(args.backup_dir.expanduser().resolve(), cfg, args.snapshot)
         if args.dry_run:
             print(f"Dry run for instance {cfg.instance or 'default'!r}: nothing is written.")
             print("\n".join(restore.describe(plan)))
             return 0
         restore.ensure_stopped(cfg, stop=args.stop)
         # What a live server wrote meanwhile counts: plan again, on the snapshot chosen.
-        plan = restore.build_plan(args.backup_dir.expanduser(), cfg, plan.snapshot.name)
+        plan = restore.build_plan(args.backup_dir.expanduser().resolve(), cfg, plan.snapshot.name)
         print("\n".join(restore.apply(plan, safety_copy=not args.no_safety_copy)))
     except (restore.RestoreError, ValidationError) as exc:
         print(f"error: {exc}", file=sys.stderr)

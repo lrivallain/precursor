@@ -303,3 +303,111 @@ def test_cli_stop_then_restore(
     assert restore_cli.main([str(backup), "--stop"]) == 0
     assert stopped == [cfg]
     assert _marker(dst / "precursor.db") == "from-backup"
+
+
+def _swap_archive(backup: Path, entries: dict[str, bytes], *, corrupt: bool = False) -> None:
+    archive = next((backup / "definitions").glob("definitions-*.zip"))
+    archive.unlink()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    if corrupt:
+        raw = bytearray(archive.read_bytes())
+        at = raw.index(b"payload-data")
+        raw[at] ^= 0xFF
+        archive.write_bytes(bytes(raw))
+
+
+@pytest.mark.parametrize("name", ["..\\outside.txt", "C:\\x.txt", "\\\\host\\share\\x"])
+def test_backslash_and_drive_entries_refused_even_without_a_destination(
+    tmp_path: Path, source: tuple[Path, Path], name: str
+) -> None:
+    backup, _ = source
+    _swap_archive(backup, {name: b"x"})
+    cfg, _ = _target(tmp_path)
+    import shutil
+
+    shutil.rmtree(cfg.definitions_dir)
+    with pytest.raises(restore.RestoreError, match="unsafe"):
+        restore.build_plan(backup, cfg)
+
+
+def test_corrupt_member_refused_before_any_write(tmp_path: Path, source: tuple[Path, Path]) -> None:
+    backup, _ = source
+    _swap_archive(backup, {"a.md": b"payload-data"}, corrupt=True)
+    cfg, _ = _target(tmp_path)
+    with pytest.raises(restore.RestoreError, match="not a valid zip"):
+        restore.build_plan(backup, cfg)
+    assert (Path(cfg.definitions_dir) / "a.md").read_text() == "current"
+
+
+def test_conflicting_entries_refused(tmp_path: Path, source: tuple[Path, Path]) -> None:
+    backup, _ = source
+    cfg, _ = _target(tmp_path)
+    for entries in ({"n": b"1", "n/b.md": b"2"}, {"n/b.md": b"2", "n": b"1"}):
+        _swap_archive(backup, entries)
+        with pytest.raises(restore.RestoreError, match="conflicting"):
+            restore.build_plan(backup, cfg)
+    with zipfile.ZipFile(next((backup / "definitions").glob("*.zip")), "a") as zf:
+        zf.writestr("n", b"3")
+    with pytest.raises(restore.RestoreError):
+        restore.build_plan(backup, cfg)
+
+
+def test_safety_copies_never_reuse_a_folder(
+    tmp_path: Path, source: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    backup, _ = source
+    cfg, dst = _target(tmp_path)
+    monkeypatch.setattr(restore, "utcnow", lambda: datetime(2026, 1, 1, tzinfo=UTC))
+    restore.apply(restore.build_plan(backup, cfg))
+    restore.apply(restore.build_plan(backup, cfg))
+    copies = sorted((dst / restore.SAFETY_DIR).iterdir())
+    assert len(copies) == 2
+    assert _marker(copies[0] / "precursor.db") == "current"
+    assert _marker(copies[1] / "precursor.db") == "from-backup"
+
+
+def test_truncated_blob_is_recopied_and_no_temp_left(
+    tmp_path: Path, source: tuple[Path, Path]
+) -> None:
+    backup, _ = source
+    cfg, _ = _target(tmp_path)
+    broken = Path(cfg.blobs_dir, "ab", "cd", "abcd1")
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b"bl")
+    restore.apply(restore.build_plan(backup, cfg))
+    assert broken.read_bytes() == b"blob1"
+    assert not list(Path(cfg.blobs_dir).rglob("*.tmp"))
+
+
+def test_relative_backup_path_works(
+    tmp_path: Path,
+    source: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    backup, _ = source
+    cfg, dst = _target(tmp_path)
+    monkeypatch.setattr(restore_cli, "get_settings", lambda: cfg)
+    monkeypatch.chdir(backup.parent)
+    assert restore_cli.main([backup.name, "--dry-run"]) == 0
+    assert restore_cli.main([backup.name]) == 0
+    assert _marker(dst / "precursor.db") == "from-backup"
+
+
+def test_failure_names_the_safety_copy(
+    tmp_path: Path, source: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backup, _ = source
+    cfg, dst = _target(tmp_path)
+
+    def boom(plan: restore.Plan) -> None:
+        raise restore.RestoreError("could not replace the database")
+
+    monkeypatch.setattr(restore, "_swap_database", boom)
+    with pytest.raises(restore.RestoreError, match=r"saved in .*restore-backups"):
+        restore.apply(restore.build_plan(backup, cfg))
+    assert _marker(dst / "precursor.db") == "current"
