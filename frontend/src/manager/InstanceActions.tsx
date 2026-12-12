@@ -27,6 +27,11 @@ export function InstanceActions({ row, manager }: { row: InstanceRow; manager: M
           </button>
         </>
       )}
+      {row.state === "error" && row.running && (
+        <button type="button" className={BUTTON} disabled={busy} onClick={() => void run(name, (b) => b.stop(name))}>
+          Stop
+        </button>
+      )}
       {row.state === "stopped" && (
         <button type="button" className={PRIMARY} disabled={busy} onClick={() => void run(name, (b) => b.start(name))}>
           {busy ? "Starting…" : "Start"}

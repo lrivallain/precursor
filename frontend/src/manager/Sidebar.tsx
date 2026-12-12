@@ -26,7 +26,7 @@ export function Sidebar({
   const { snapshot, selected, select, isBusy, anyBusy, run } = manager;
   const rows = snapshot?.instances ?? [];
   const anyStopped = rows.some((r) => r.state === "stopped");
-  const anyRunning = rows.some((r) => r.state === "running");
+  const anyRunning = rows.some((r) => r.running);
   return (
     <aside className="flex min-h-0 flex-col gap-0.5 border-r border-border bg-surface px-2 py-2.5">
       <div className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Instances</div>

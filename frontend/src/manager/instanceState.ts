@@ -24,7 +24,7 @@ export function logoColor(row: Pick<InstanceRow, "name" | "color" | "is_default"
 export function renameBlocker(row: InstanceRow, busy: boolean): string {
   if (row.is_default) return "“default” can’t be renamed";
   if (busy) return "Wait for it to finish";
-  if (row.state === "running") return "Stop it to rename it";
+  if (row.running) return "Stop it to rename it";
   return "";
 }
 
@@ -32,7 +32,7 @@ export function renameBlocker(row: InstanceRow, busy: boolean): string {
 export function removeBlocker(row: InstanceRow, busy: boolean): string {
   if (row.is_default) return "The default instance can’t be removed.";
   if (busy) return "Wait for it to finish.";
-  if (row.state === "running") return "Stop it to remove it.";
+  if (row.running) return "Stop it to remove it.";
   return "";
 }
 
