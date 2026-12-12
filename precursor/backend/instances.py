@@ -29,7 +29,7 @@ from typing import IO, Any
 from dotenv import dotenv_values
 from pydantic import ValidationError
 
-from precursor.backend import file_lock
+from precursor.backend import file_lock, scoped_settings
 from precursor.backend.config import Settings, get_settings, is_source_checkout, user_data_dir
 
 DEFAULT = "default"
@@ -111,7 +111,13 @@ class Instance:
                 **port,
             )
         env_file = _runtime_env_file(self)
-        return Settings(_env_file=env_file, data_dir=self.data_dir, **_default_overrides(env_file))
+        if not os.environ.get(INSTANCE_ENV_VAR):
+            return Settings(_env_file=env_file, data_dir=self.data_dir)
+        # This process runs as a named instance: what it exported for itself
+        # (location, and the port it bound) is not `default`'s, in its
+        # environment or in its `.env`'s ${VAR} references.
+        environ = {k: v for k, v in os.environ.items() if k not in _LIFTED_VARS}
+        return scoped_settings.settings_in(environ, _env_file=env_file, data_dir=self.data_dir)
 
 
 def _first_error(exc: ValidationError) -> str:
@@ -142,36 +148,9 @@ def _default_env_file() -> Path:
     return root().parent / ".env" if is_source_checkout() else root() / ".env"
 
 
-# The fields a named instance's process exports for itself (`select`, and the
-# port it bound), which `default` must not read from that environment.
-_EXPORTED_FIELDS = ("instance", "instance_color", "database_url", "port")
-
-
-def _default_overrides(env_file: Path) -> dict[str, Any]:
-    """The values ``default`` has for what this process exported as a named instance.
-
-    Its own ``.env``'s, else the field's default, passed to ``Settings``
-    explicitly (they win over the environment). Lifting the variables from
-    ``os.environ`` instead would hand them, for a moment, to any child process
-    another thread spawns: a stdio MCP server started then would open
-    ``default``'s database. Only that case differs: otherwise the environment
-    is ``default``'s own. An empty value in its ``.env`` reads as unset, as in
-    :func:`port_of`.
-    """
-    if not os.environ.get(INSTANCE_ENV_VAR):
-        return {}
-    overrides: dict[str, Any] = {}
-    for field in _EXPORTED_FIELDS:
-        key = f"PRECURSOR_{field.upper()}"
-        if key not in os.environ:
-            continue
-        value = env_file_value(env_file, key)
-        overrides[field] = (
-            value
-            if value is not None
-            else Settings.model_fields[field].get_default(call_default_factory=True)
-        )
-    return overrides
+# What a process running as a named instance exports for itself, which
+# `default` must not read: `select`'s variables and the port it bound.
+_LIFTED_VARS = frozenset((*EXPORTED_VARS, _PORT_ENV_VAR))
 
 
 def validate_name(name: str) -> str:
