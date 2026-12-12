@@ -43,8 +43,6 @@ export function useBackupSettings({ adopt }: Pick<LoadedSettings, "adopt">) {
         blobs_copied: 0,
         blobs_total: 0,
         definitions_archive: null,
-        canvas_archive: null,
-        workspace_archives: [],
       });
     } finally {
       setRunning(false);

@@ -47,5 +47,7 @@ def downgrade() -> None:
     with op.batch_alter_table("workspaces") as batch:
         batch.drop_column("backup_enabled")
     op.get_bind().execute(
-        sa.text("DELETE FROM app_settings WHERE key IN ('backup_canvases', 'backup_local_workspaces')")
+        sa.text(
+            "DELETE FROM app_settings WHERE key IN ('backup_canvases', 'backup_local_workspaces')"
+        )
     )

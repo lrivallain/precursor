@@ -1,26 +1,20 @@
 import { useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { call } from "../lib/apiClient";
 import type { Workspace } from "../lib/types";
 
 /**
  * Opt an attached folder in to the folder backup (Settings → Backup). Off by
  * default: Precursor doesn't own that tree, which may be large or hold secrets.
  */
-export function WorkspaceBackupToggle({
-  workspace,
-  onError,
-}: {
-  workspace: Workspace;
-  onError: (msg: string | null) => void;
-}) {
+export function WorkspaceBackupToggle({ workspace }: { workspace: Workspace }) {
   const [checked, setChecked] = useState(workspace.backup_enabled);
+  const [failed, setFailed] = useState(false);
 
   // The workspace list isn't refreshed after a change made here, so read the
   // saved value when the workspace is opened.
   useEffect(() => {
     let live = true;
-    void api.workspaces
-      .list()
+    void call("GET /api/workspaces")
       .then((list) => {
         const fresh = list.find((w) => w.id === workspace.id);
         if (live && fresh) setChecked(fresh.backup_enabled);
@@ -32,13 +26,16 @@ export function WorkspaceBackupToggle({
   }, [workspace.id]);
 
   async function change(next: boolean): Promise<void> {
-    onError(null);
+    setFailed(false);
     setChecked(next);
     try {
-      await api.workspaces.update(workspace.id, { backup_enabled: next });
-    } catch (e) {
+      await call("PATCH /api/workspaces/{workspace_id}", {
+        path: { workspace_id: workspace.id },
+        body: { backup_enabled: next },
+      });
+    } catch {
       setChecked(!next);
-      onError(e instanceof Error ? e.message : String(e));
+      setFailed(true);
     }
   }
 
@@ -54,6 +51,7 @@ export function WorkspaceBackupToggle({
         className="accent-accent"
       />
       Include in backups
+      {failed && <span className="text-red-500">Not saved</span>}
     </label>
   );
 }

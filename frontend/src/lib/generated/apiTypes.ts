@@ -1556,6 +1556,17 @@ export interface IssueSummary {
   cached: boolean;
 }
 
+export interface ItemStatusResult {
+  item_id: string;
+  option_id: string;
+}
+
+/** Move a card to a different Status option. */
+export interface ItemStatusUpdate {
+  field_id: string;
+  option_id: string;
+}
+
 export interface LLMModelRead {
   id: string;
   name: string;
@@ -2002,6 +2013,67 @@ export interface PluginUpgrade {
   version?: string | null;
 }
 
+export interface ProjectBoard {
+  id: string;
+  title: string;
+  url: string | null;
+  status_field: ProjectStatusField | null;
+  items: ProjectCard[];
+}
+
+/** An issue/PR item on the board. */
+export interface ProjectCard {
+  id: string;
+  type: "issue" | "pull_request";
+  number: number | null;
+  title: string;
+  url: string | null;
+  state: string | null;
+  repo: string | null;
+  status_option_id: string | null;
+  status_name: string | null;
+  labels: IssueLabel[];
+}
+
+/** A board column, derived from a Status single-select option. */
+export interface ProjectColumn {
+  id: string;
+  name: string;
+}
+
+/** Everything the picker needs: the boards, plus sources that produced none. */
+export interface ProjectListing {
+  projects: ProjectSummary[];
+  unresolved: UnresolvedSource[];
+}
+
+/** The project's Status single-select field, driving the columns. */
+export interface ProjectStatusField {
+  id: string;
+  name: string;
+  options: ProjectColumn[];
+}
+
+/**
+ * A ProjectV2 available to the board.
+ *
+ * Either owned by the configured repository's owner, or added explicitly as an
+ * extra source in the plugin's settings — hence ``owner``, which is what tells
+ * two identically titled boards apart.
+ */
+export interface ProjectSummary {
+  id: string;
+  number: number;
+  title: string;
+  url: string | null;
+  closed: boolean;
+  short_description: string | null;
+  owner: string | null;
+  source: "repo" | "account" | "pinned";
+  source_ref: string | null;
+  hidden: boolean;
+}
+
 export interface ProviderFieldChoice {
   value: string;
   label: string;
@@ -2368,6 +2440,9 @@ export interface SettingsPayload {
   backup_enabled?: boolean | null;
   backup_dir?: string | null;
   backup_retention?: number | null;
+  backup_canvases?: boolean | null;
+  backup_local_workspaces?: boolean | null;
+  backup_max_file_mb?: number | null;
 }
 
 export interface SettingsRead {
@@ -2478,6 +2553,9 @@ export interface SettingsRead {
   backup_enabled: boolean;
   backup_dir: string;
   backup_retention: number;
+  backup_canvases: boolean;
+  backup_local_workspaces: boolean;
+  backup_max_file_mb: number;
   backup_last_run_at: string | null;
   backup_last_status: string | null;
   backup_last_error: string | null;
@@ -3232,6 +3310,19 @@ export interface UnlinkedWorkflow {
   archived: boolean;
 }
 
+/**
+ * A configured source that currently yields no boards.
+ *
+ * Either it broke — renamed, revoked, made private — or the account genuinely
+ * has no open projects. Both are reported so the picker can show the entry and
+ * offer to remove it; otherwise a source that resolves to nothing would be
+ * invisible *and* undeletable.
+ */
+export interface UnresolvedSource {
+  ref: string;
+  kind: "account" | "pinned";
+}
+
 export interface UpdateCheck {
   current_version: string;
   current_commit: string | null;
@@ -3646,6 +3737,7 @@ export interface WorkspaceRead {
   branch: string;
   subdir: string | null;
   path: string | null;
+  backup_enabled: boolean;
   cloned_at: string | null;
   last_synced_at: string | null;
   hosts_definitions: boolean;
@@ -3658,6 +3750,10 @@ export interface WorkspaceRead {
 export interface WorkspaceTurnContext {
   workspace_id: number;
   path?: string | null;
+}
+
+export interface WorkspaceUpdate {
+  backup_enabled?: boolean | null;
 }
 
 /** What cleaning up the database would clear, and whether it can now. */
@@ -4504,6 +4600,26 @@ export interface Operations {
       repo?: string | null;
     };
     response: Record<string, unknown>[];
+  };
+  "GET /api/github/projects": {
+    query?: {
+      repo?: string | null;
+    };
+    response: ProjectListing;
+  };
+  "GET /api/github/projects/{project_id}/board": {
+    path: {
+      project_id: string;
+    };
+    response: ProjectBoard;
+  };
+  "POST /api/github/projects/{project_id}/items/{item_id}/status": {
+    path: {
+      project_id: string;
+      item_id: string;
+    };
+    body: ItemStatusUpdate;
+    response: ItemStatusResult;
   };
   "GET /api/health": {
     response: Record<string, string>;
@@ -6117,6 +6233,13 @@ export interface Operations {
       path: string;
     };
     response: ResolvedPath;
+  };
+  "PATCH /api/workspaces/{workspace_id}": {
+    path: {
+      workspace_id: number;
+    };
+    body: WorkspaceUpdate;
+    response: WorkspaceRead;
   };
   "DELETE /api/workspaces/{workspace_id}": {
     path: {

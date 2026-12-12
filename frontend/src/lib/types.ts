@@ -1229,10 +1229,6 @@ export interface BackupRunResult {
   blobs_total: number;
   // Dated zip of the definitions folder written this run, if it exists.
   definitions_archive: string | null;
-  // Dated zip of the canvases written this run, if they are backed up.
-  canvas_archive: string | null;
-  // One dated zip per backed-up local workspace.
-  workspace_archives: string[];
 }
 
 export type IssueLabel = Api.IssueLabel;

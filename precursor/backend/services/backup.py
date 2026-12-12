@@ -362,9 +362,9 @@ def _run_backup_sync(
     )
 
 
-async def _folder_jobs(session: AsyncSession, cfg: BackupConfig) -> tuple[
-    FolderJob | None, list[FolderJob]
-]:
+async def _folder_jobs(
+    session: AsyncSession, cfg: BackupConfig
+) -> tuple[FolderJob | None, list[FolderJob]]:
     """The canvas and local-workspace folders this run should zip.
 
     Git workspaces are left out (their remote is the backup), as are the
