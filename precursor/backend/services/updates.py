@@ -555,6 +555,33 @@ def _default_scoped(command: list[str]) -> list[str]:
     return [*command[:at], "--instance", "default", *command[at:]]
 
 
+def _stop_environment_users() -> None:
+    """Stop every other process running from this environment, or refuse.
+
+    The app and the tray are stopped by their own owners; what is left is what
+    nobody tracks, such as the Precursor Manager window. Windows cannot delete a
+    running executable, so one of them left alive would make uv empty the
+    environment and then fail on that file, leaving nothing to start from.
+    """
+
+    def holders() -> list[winproc.ProcessInfo]:
+        return winproc.running_from(sys.prefix, winproc.processes(), keep=os.getpid())
+
+    for process in holders():
+        winproc.kill_tree(process.pid)
+    deadline = time.monotonic() + 10
+    left = holders()
+    while left and time.monotonic() < deadline:
+        time.sleep(0.2)
+        left = holders()
+    if left:
+        names = ", ".join(f"{Path(p.exe).name} (pid {p.pid})" for p in left)
+        raise UpdateError(
+            f"Could not stop {names}, which runs from the Precursor environment, so "
+            "the update was not started. Close it and try again."
+        )
+
+
 def _apply_out_of_process(
     info: UpdateInfo, commands: list[list[str]], summaries: list[str]
 ) -> str:  # pragma: no cover - Windows-only path
@@ -590,6 +617,7 @@ def _apply_out_of_process(
         caller_is_tray = tray.is_current_process()
         tray_stopped = not caller_is_tray and tray.stop_running()
         tray_was_running = caller_is_tray or tray_stopped
+        _stop_environment_users()
 
         helper = logs / "windows-updater.py"
         helper.write_text(

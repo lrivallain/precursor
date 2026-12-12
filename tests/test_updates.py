@@ -513,10 +513,10 @@ def test_the_updaters_result_is_read_once(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert updates.take_windows_update_result() is None
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows update hand-off")
-def test_a_windows_update_stops_everything_and_hands_off(
+def _windows_hand_off(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:  # pragma: no cover - Windows-only path
+) -> tuple[list[str], list[list[str]]]:  # pragma: no cover - Windows-only path
+    """A running app and tray under a Windows hand-off: what was stopped, what was spawned."""
     from precursor.backend import supervisor, tray, winproc
 
     monkeypatch.setattr(updates, "applies_out_of_process", _applies_out_of_process)
@@ -540,6 +540,14 @@ def test_a_windows_update_stops_everything_and_hands_off(
     monkeypatch.setattr(tray, "stop_running", lambda: stopped.append("tray") or True)
     spawned: list[list[str]] = []
     monkeypatch.setattr(winproc, "spawn_detached", lambda argv, **_kw: spawned.append(argv))
+    return stopped, spawned
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows update hand-off")
+def test_a_windows_update_stops_everything_and_hands_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:  # pragma: no cover - Windows-only path
+    stopped, spawned = _windows_hand_off(monkeypatch, tmp_path)
 
     message = updates.apply(_uv_tool_info())
 
@@ -580,3 +588,83 @@ def test_the_helpers_tray_restart_selects_default() -> None:
         "default",
         "tray",
     ]
+
+
+def _holders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scans: list[list[int]]) -> list[int]:
+    """Fake process table: each scan lists the pids still running from the environment.
+
+    Returns the pids ``kill_tree`` was asked to stop. The clock is faked, so a
+    holder that never goes costs no real waiting.
+    """
+    from precursor.backend import winproc
+
+    inside = str(tmp_path / "Scripts" / "pythonw.exe")
+    killed: list[int] = []
+    pending = list(scans)
+
+    def table() -> list[winproc.ProcessInfo]:
+        pids = pending.pop(0) if len(pending) > 1 else pending[0]
+        return [winproc.ProcessInfo(pid, 1, inside) for pid in pids]
+
+    clock = [0.0]
+    monkeypatch.setattr(updates.sys, "prefix", str(tmp_path))
+    monkeypatch.setattr(winproc, "processes", table)
+    monkeypatch.setattr(winproc, "kill_tree", killed.append)
+    monkeypatch.setattr(updates.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(updates.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    return killed
+
+
+def test_stopping_the_environments_users_kills_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    killed = _holders(monkeypatch, tmp_path, [[20, 21], []])
+    updates._stop_environment_users()
+    assert killed == [20, 21]
+
+
+def test_stopping_the_environments_users_waits_for_a_slow_exit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    killed = _holders(monkeypatch, tmp_path, [[20], [20], [20], []])
+    updates._stop_environment_users()
+    assert killed == [20]
+
+
+def test_stopping_the_environments_users_refuses_when_one_stays(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _holders(monkeypatch, tmp_path, [[20]])
+    with pytest.raises(updates.UpdateError, match=r"pythonw\.exe \(pid 20\).*not started"):
+        updates._stop_environment_users()
+
+
+def test_stopping_nothing_is_fine_when_nothing_runs_there(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    killed = _holders(monkeypatch, tmp_path, [[]])
+    updates._stop_environment_users()
+    assert killed == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows update hand-off")
+def test_a_holder_that_stays_aborts_the_update_and_restores_what_stopped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:  # pragma: no cover - Windows-only path
+    from precursor.backend import autostart, supervisor_fleet
+
+    _, spawned = _windows_hand_off(monkeypatch, tmp_path)
+    restarted: list[str] = []
+    monkeypatch.setattr(
+        supervisor_fleet, "start_as_before", lambda stopped: restarted.append("app") or []
+    )
+    monkeypatch.setattr(autostart, "launch", lambda unit: restarted.append("tray"))
+    # Held until the process exits, so an earlier hand-off test may own it.
+    monkeypatch.setattr(supervisor_fleet, "hold_update_until_exit", lambda: lambda: None)
+    _holders(monkeypatch, tmp_path, [[20]])
+
+    with pytest.raises(updates.UpdateError, match="pid 20"):
+        updates.apply(_uv_tool_info())
+
+    assert spawned == []  # uv never started
+    assert restarted == ["app", "tray"]
