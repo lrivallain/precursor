@@ -117,6 +117,7 @@ const TAB_CONTENT: Record<CoreCategory, (ctx: TabContext) => ReactNode> = {
       lastRunAt={settings?.backup_last_run_at ?? null}
       lastStatus={settings?.backup_last_status ?? null}
       lastError={settings?.backup_last_error ?? null}
+      lastDetail={settings?.backup_last_detail ?? null}
       running={backup.running}
       runResult={backup.runResult}
       onRunNow={() => void backup.runNow()}

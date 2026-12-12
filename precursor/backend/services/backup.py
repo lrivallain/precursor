@@ -55,6 +55,7 @@ from precursor.backend.services import backup_archive
 from precursor.backend.services.app_settings import _get_db_value
 from precursor.backend.services.canvases import canvas_root
 from precursor.backend.services.definitions.home import holds_definitions
+from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.workspace_paths import workspace_root
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,10 @@ _MIN_FILE_MB, _MAX_FILE_MB = 1, 10240
 _LAST_RUN_KEY = "backup_last_run_at"
 _LAST_STATUS_KEY = "backup_last_status"
 _LAST_ERROR_KEY = "backup_last_error"
+_LAST_DETAIL_KEY = "backup_last_detail"
+
+# One run at a time: two in the same second would write the same archive names.
+_RUN_LOCK = LoopLock()
 
 
 @dataclass(frozen=True)
@@ -173,6 +178,7 @@ async def resolve_backup_status(session: AsyncSession) -> dict[str, Any]:
         "backup_last_run_at": await _get_db_value(session, _LAST_RUN_KEY),
         "backup_last_status": await _get_db_value(session, _LAST_STATUS_KEY),
         "backup_last_error": await _get_db_value(session, _LAST_ERROR_KEY),
+        "backup_last_detail": await _get_db_value(session, _LAST_DETAIL_KEY),
     }
 
 
@@ -283,7 +289,7 @@ def _run_folder_job(
         out.mkdir(parents=True, exist_ok=True)
         archive = out / f"{job.prefix}-{stamp}.zip"
         stats = backup_archive.archive_folder(
-            job.src, archive, max_file_bytes=max_file_bytes, honour_gitignore=True
+            job.src, archive, max_file_bytes=max_file_bytes, honour_gitignore=True, exclude=dest_dir
         )
         backup_archive.prune_archives(out, job.prefix, retention)
     except Exception as exc:
@@ -396,7 +402,7 @@ async def _folder_jobs(
     return canvas_job, jobs
 
 
-async def _record_state(status: str, error: str | None) -> None:
+async def _record_state(status: str, error: str | None, detail: str | None = None) -> None:
     """Persist last-run state so the UI can show whether backups succeed."""
     from precursor.backend.models import AppSetting
 
@@ -405,6 +411,7 @@ async def _record_state(status: str, error: str | None) -> None:
         _LAST_RUN_KEY: now,
         _LAST_STATUS_KEY: status,
         _LAST_ERROR_KEY: error,
+        _LAST_DETAIL_KEY: detail,
     }
     import json
 
@@ -420,6 +427,12 @@ async def _record_state(status: str, error: str | None) -> None:
 
 
 async def run_backup(*, record: bool = True) -> BackupResult:
+    """Run one backup, never two at once (the ticker and "Back up now" can overlap)."""
+    async with _RUN_LOCK:
+        return await _run_backup(record=record)
+
+
+async def _run_backup(*, record: bool) -> BackupResult:
     """Run one backup using the current DB-stored settings.
 
     Returns a :class:`BackupResult`; a ``skipped`` status means the run was a
@@ -461,7 +474,7 @@ async def run_backup(*, record: bool = True) -> BackupResult:
         return BackupResult(ok=False, status="error", detail=str(exc))
 
     if record:
-        await _record_state("ok", None)
+        await _record_state("ok", None, result.detail)
     logger.info("Backup complete: %s", result.detail)
     return result
 

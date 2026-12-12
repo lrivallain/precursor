@@ -42,7 +42,7 @@ export function WorkspaceBackupToggle({ workspace }: { workspace: Workspace }) {
   return (
     <label
       className="flex items-center gap-1.5 text-xs text-muted cursor-pointer"
-      data-tooltip="Include this folder in the folder backup (Settings → Backup): files over the size limit and .gitignore matches are skipped"
+      data-tooltip="Zip this folder into the folder backup (Settings → Backup). Everything in it is copied, secrets such as .env files or keys included, unless a .gitignore excludes it; files over the size limit are skipped."
     >
       <input
         type="checkbox"

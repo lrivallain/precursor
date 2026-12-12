@@ -177,7 +177,7 @@ class SettingsPayload(BaseModel):
     backup_retention: int | None = None
     backup_canvases: bool | None = None
     backup_local_workspaces: bool | None = None
-    backup_max_file_mb: int | None = None
+    backup_max_file_mb: int | None = Field(default=None, ge=1, le=10240)
 
 
 class SettingsRead(BaseModel):
@@ -351,3 +351,5 @@ class SettingsRead(BaseModel):
     # "ok" | "error" | null (never run).
     backup_last_status: str | None = None
     backup_last_error: str | None = None
+    # What the last run archived and skipped (files too large, ignored, folders that failed).
+    backup_last_detail: str | None = None

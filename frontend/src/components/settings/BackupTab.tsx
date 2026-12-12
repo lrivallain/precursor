@@ -17,6 +17,7 @@ export function BackupTab({
   lastRunAt,
   lastStatus,
   lastError,
+  lastDetail,
   running,
   runResult,
   onRunNow,
@@ -36,6 +37,7 @@ export function BackupTab({
   lastRunAt: string | null;
   lastStatus: string | null;
   lastError: string | null;
+  lastDetail: string | null;
   running: boolean;
   runResult: BackupRunResult | null;
   onRunNow: () => void;
@@ -129,7 +131,7 @@ export function BackupTab({
             <span className="block text-sm">Back up local workspaces</span>
             <span className="block text-[11px] text-muted">
               Workspaces Precursor created without git. A folder you attached is
-              included only when you tick "Include in backups" on that workspace.
+              included only when you tick "Include in backups" on that workspace (everything in it is copied, secrets included, unless a .gitignore excludes it).
               Git workspaces are not backed up here: their remote is the backup, so
               uncommitted or unpushed work isn't covered.
             </span>
@@ -166,6 +168,7 @@ export function BackupTab({
           {lastError && (
             <div className="text-red-600 dark:text-red-400 mt-1">{lastError}</div>
           )}
+          {lastDetail && <div className="mt-1">{lastDetail}</div>}
         </div>
 
         <div className="flex items-center gap-2">

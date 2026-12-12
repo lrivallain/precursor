@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+import os
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -80,7 +81,14 @@ def _is_ignored(rules: list[_Rule], rel: str, is_dir: bool) -> bool:
     return ignored
 
 
-def _collect(src: Path, honour_gitignore: bool, stats: ArchiveStats) -> list[Path]:
+def _is_link(path: Path) -> bool:
+    """A symlink, or an NTFS junction (``is_symlink`` is false for those)."""
+    return path.is_symlink() or os.path.isjunction(path)
+
+
+def _collect(
+    src: Path, honour_gitignore: bool, stats: ArchiveStats, exclude: Path | None
+) -> list[Path]:
     """Files to store, in a stable order; skipped ones are recorded in ``stats``."""
     rules: list[_Rule] = []
     keep: list[Path] = []
@@ -99,7 +107,7 @@ def _collect(src: Path, honour_gitignore: bool, stats: ArchiveStats) -> list[Pat
             stats.unreadable.append(rel_dir or ".")
             return
         for path in entries:
-            if path.is_symlink():
+            if _is_link(path) or (exclude is not None and path.resolve() == exclude):
                 continue
             rel = f"{rel_dir}/{path.name}" if rel_dir else path.name
             if path.is_dir():
@@ -125,18 +133,23 @@ def archive_folder(
     *,
     max_file_bytes: int | None = None,
     honour_gitignore: bool = False,
+    exclude: Path | None = None,
 ) -> ArchiveStats:
     """Zip ``src`` into ``dest``; returns what was stored and what was skipped.
 
     Written to a ``.tmp`` sibling and renamed so a sync client or a crash never
     leaves a half-written ``.zip`` that retention would count as a good archive.
     A file that vanishes or can't be read mid-run is skipped, not fatal.
+    ``exclude`` is a folder left out (the backup folder itself, when it sits inside
+    ``src``, so a run never zips the previous archives).
     """
     stats = ArchiveStats()
     tmp = dest.with_name(dest.name + ".tmp")
     try:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
-            for path in _collect(src, honour_gitignore, stats):
+            for path in _collect(
+                src, honour_gitignore, stats, exclude.resolve() if exclude else None
+            ):
                 rel = path.relative_to(src).as_posix()
                 try:
                     if max_file_bytes is not None and path.stat().st_size > max_file_bytes:

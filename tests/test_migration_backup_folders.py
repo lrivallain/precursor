@@ -47,3 +47,11 @@ def test_an_install_without_backup_settings_gets_no_rows() -> None:
     stored = _migrate([])
     assert "backup_canvases" not in stored
     assert "backup_local_workspaces" not in stored
+
+
+def test_an_install_that_only_saved_settings_with_backup_off_stays_on_by_default() -> None:
+    stored = _migrate(
+        [("backup_enabled", "false"), ("backup_dir", '""'), ("backup_retention", "7")]
+    )
+    assert "backup_canvases" not in stored
+    assert "backup_local_workspaces" not in stored

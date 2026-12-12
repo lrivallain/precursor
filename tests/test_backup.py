@@ -27,6 +27,7 @@ async def _clear_backup_keys() -> None:
         "backup_last_run_at",
         "backup_last_status",
         "backup_last_error",
+        "backup_last_detail",
     ):
         async with SessionLocal() as session:
             row = await session.get(AppSetting, key)

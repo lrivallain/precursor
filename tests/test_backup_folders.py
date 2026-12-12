@@ -110,6 +110,13 @@ def test_run_backup_sync_archives_canvas_and_workspaces(tmp_path) -> None:
     assert not (dest / "workspaces" / "gone").exists()
 
 
+def test_archive_leaves_out_the_excluded_folder(tmp_path) -> None:
+    src = tmp_path / "src"
+    _tree(src, {"a.txt": b"a", "backups/old.zip": b"z"})
+    backup_archive.archive_folder(src, tmp_path / "o.zip", exclude=src / "backups")
+    assert _names(tmp_path / "o.zip") == ["a.txt"]
+
+
 def test_backup_without_folder_jobs_writes_no_extra_archives(tmp_path) -> None:
     dest = tmp_path / "dest"
     result = backup_svc._run_backup_sync(None, tmp_path / "no-blobs", dest, 3)
@@ -222,3 +229,21 @@ def test_run_backup_writes_canvas_archive(tmp_path) -> None:
         asyncio.run(_run())
     finally:
         (canvas / "backup-test" / "index.html").unlink(missing_ok=True)
+
+
+def test_last_run_detail_is_recorded(tmp_path) -> None:
+    init_db()
+    dest = tmp_path / "dest"
+
+    async def _run() -> None:
+        await _reset()
+        await set_app_setting("backup_enabled", True)
+        await set_app_setting("backup_dir", str(dest))
+        result = await run_backup()
+        assert result.ok, result.detail
+        async with SessionLocal() as session:
+            status = await backup_svc.resolve_backup_status(session)
+        assert status["backup_last_detail"] == result.detail
+        await _reset()
+
+    asyncio.run(_run())

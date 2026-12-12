@@ -8,12 +8,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.db import get_session
 from precursor.backend.lookups import get_or_404
 from precursor.backend.models import Workspace
+from precursor.backend.routers.deps import require_local
 from precursor.backend.schemas.workspace import WorkspaceRead, WorkspaceUpdate
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
 
 
-@router.patch("/{workspace_id}", response_model=WorkspaceRead)
+# Whether a folder on this machine is zipped into the backup is for the person at
+# this machine, not a paired phone.
+@router.patch(
+    "/{workspace_id}", response_model=WorkspaceRead, dependencies=[Depends(require_local)]
+)
 async def update_workspace(
     workspace_id: int,
     payload: WorkspaceUpdate,

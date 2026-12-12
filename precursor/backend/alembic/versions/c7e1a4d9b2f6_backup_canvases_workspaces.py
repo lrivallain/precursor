@@ -1,7 +1,7 @@
 """backup canvases and local workspaces
 
 Adds ``workspaces.backup_enabled`` (an attached folder is zipped by the folder
-backup only when ticked). Installs that already use the folder backup keep their
+backup only when ticked). Installs that already use the folder backup (turned on, or a folder set, or a run done) keep their
 current behaviour: the new "canvases" and "local workspaces" toggles are stored
 as off for them, and are on by default for everyone else.
 
@@ -28,7 +28,11 @@ def upgrade() -> None:
         )
     bind = op.get_bind()
     uses_backup = bind.execute(
-        sa.text("SELECT 1 FROM app_settings WHERE key IN ('backup_enabled', 'backup_dir') LIMIT 1")
+        sa.text(
+            "SELECT 1 FROM app_settings WHERE (key = 'backup_enabled' AND value = 'true')"
+            " OR (key = 'backup_dir' AND value NOT IN ('null', '\"\"'))"
+            " OR key = 'backup_last_run_at' LIMIT 1"
+        )
     ).first()
     if uses_backup is None:
         return
