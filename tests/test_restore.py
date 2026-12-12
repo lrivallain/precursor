@@ -247,3 +247,59 @@ def test_cli_restores_and_reports_errors(
     assert not (dst / restore.SAFETY_DIR).exists()
     assert restore_cli.main([str(tmp_path / "missing")]) == 1
     assert "not a folder" in capsys.readouterr().err
+
+
+def test_corrupt_current_database_does_not_block_the_restore(
+    tmp_path: Path, source: tuple[Path, Path]
+) -> None:
+    backup, _ = source
+    cfg, dst = _target(tmp_path)
+    (dst / "precursor.db").write_bytes(b"garbage" * 200)
+    restore.apply(restore.build_plan(backup, cfg))
+    assert _marker(dst / "precursor.db") == "from-backup"
+    safety = next((dst / restore.SAFETY_DIR).iterdir())
+    assert (safety / "precursor.db").read_bytes() == b"garbage" * 200
+
+
+def test_extract_collisions_and_odd_names_refused_in_the_plan(
+    tmp_path: Path, source: tuple[Path, Path]
+) -> None:
+    backup, _ = source
+    archive = next((backup / "definitions").glob("definitions-*.zip"))
+    cfg, dst = _target(tmp_path)
+    defs = Path(cfg.definitions_dir)
+    (defs / "adir").mkdir()
+    for name, match in (("adir", "folder"), ("own.md/sub.md", "in the way"), ("d/x:y", "unsafe")):
+        with zipfile.ZipFile(archive, "a") as zf:
+            zf.writestr(name, "x")
+        with pytest.raises(restore.RestoreError, match=match):
+            restore.build_plan(backup, cfg)
+        archive.unlink()
+        backup_svc._archive_definitions(Path(_cfg(tmp_path / "src").definitions_dir), archive)
+    assert _marker(dst / "precursor.db") == "current"
+
+
+def test_archive_from_another_run_warns(tmp_path: Path, source: tuple[Path, Path]) -> None:
+    backup, _ = source
+    older = backup / "db" / "precursor-20200101-000000.db"
+    _make_db(older, marker="old")
+    cfg, _ = _target(tmp_path)
+    plan = restore.build_plan(backup, cfg, "20200101-000000")
+    assert any("not written in the same run" in w for w in plan.warnings)
+    assert not restore.build_plan(backup, cfg).warnings
+
+
+def test_cli_stop_then_restore(
+    tmp_path: Path, source: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backup, _ = source
+    cfg, dst = _target(tmp_path)
+    monkeypatch.setattr(restore_cli, "get_settings", lambda: cfg)
+    stopped: list[Settings] = []
+    monkeypatch.setattr(restore.supervisor, "status", lambda c: supervisor.Status(True, None))
+    monkeypatch.setattr(restore.supervisor, "stop", lambda cfg: stopped.append(cfg) or True)
+    assert restore_cli.main([str(backup)]) == 1
+    assert _marker(dst / "precursor.db") == "current"
+    assert restore_cli.main([str(backup), "--stop"]) == 0
+    assert stopped == [cfg]
+    assert _marker(dst / "precursor.db") == "from-backup"

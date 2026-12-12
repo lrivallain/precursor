@@ -7,6 +7,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from precursor.backend.config import get_settings
 from precursor.backend.services import restore
 
@@ -36,23 +38,28 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-safety-copy",
         action="store_true",
-        help=f"Skip the copy of the current data under <data dir>/{restore.SAFETY_DIR}/.",
+        help=(
+            f"Skip the copy of the current data under <data dir>/{restore.SAFETY_DIR}/. "
+            "An interrupted run then can lose what the old database had only in its WAL."
+        ),
     )
     return parser
 
 
 def main(argv: Sequence[str]) -> int:
     args = build_parser().parse_args(list(argv))
-    cfg = get_settings()
     try:
+        cfg = get_settings()
         plan = restore.build_plan(args.backup_dir.expanduser(), cfg, args.snapshot)
         if args.dry_run:
             print(f"Dry run for instance {cfg.instance or 'default'!r}: nothing is written.")
             print("\n".join(restore.describe(plan)))
             return 0
         restore.ensure_stopped(cfg, stop=args.stop)
+        # What a live server wrote meanwhile counts: plan again, on the snapshot chosen.
+        plan = restore.build_plan(args.backup_dir.expanduser(), cfg, plan.snapshot.name)
         print("\n".join(restore.apply(plan, safety_copy=not args.no_safety_copy)))
-    except restore.RestoreError as exc:
+    except (restore.RestoreError, ValidationError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0

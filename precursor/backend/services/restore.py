@@ -22,6 +22,7 @@ import sqlite3
 import stat
 import zipfile
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 from precursor.backend import instances, supervisor
@@ -165,6 +166,20 @@ def _machine_warnings(con: sqlite3.Connection) -> list[str]:
     return out
 
 
+def _check_target(dest: Path, name: str, archive: Path) -> None:
+    """Refuse an entry that can't be written where it says (before any write)."""
+    target = dest / name
+    reason = None
+    if target.is_dir():
+        reason = "a folder is already there"
+    elif any(p.is_file() for p in target.parents if p != dest and dest in p.parents):
+        reason = "a file is in the way of its folder"
+    elif dest.exists() and not target.resolve().is_relative_to(dest.resolve()):
+        reason = "it would leave the folder through a link"
+    if reason:
+        raise RestoreError(f"Cannot extract {name!r} from {archive.name}: {reason}.")
+
+
 def _safe_files(archive: Path, dest: Path) -> list[str]:
     """The archive's file names, refusing any that would land outside ``dest``."""
     names: list[str] = []
@@ -179,10 +194,11 @@ def _safe_files(archive: Path, dest: Path) -> list[str]:
                     pure.is_absolute()
                     or ".." in pure.parts
                     or not pure.parts
-                    or ":" in pure.parts[0]
+                    or any(":" in part for part in pure.parts)
                     or stat.S_ISLNK(mode)
                 ):
                     raise RestoreError(f"{archive.name} holds an unsafe entry {info.filename!r}.")
+                _check_target(dest, info.filename, archive)
                 names.append(info.filename)
     except zipfile.BadZipFile as exc:
         raise RestoreError(f"{archive.name} is not a valid zip ({exc}).") from exc
@@ -191,18 +207,36 @@ def _safe_files(archive: Path, dest: Path) -> list[str]:
 
 def _plan_archives(
     backup_dir: Path, cfg: Settings, stamp: str | None
-) -> tuple[list[ArchivePlan], list[str]]:
+) -> tuple[list[ArchivePlan], list[str], list[str]]:
     plans: list[ArchivePlan] = []
     absent: list[str] = []
+    warnings: list[str] = []
     for kind in _kinds(cfg):
         archive = _matching_archive(backup_dir / kind.subdir, kind, stamp)
         if archive is None:
             absent.append(kind.name)
             continue
+        if not _same_run(stamp, _stamp(archive)):
+            warnings.append(
+                f"{archive.name} was not written in the same run as the snapshot "
+                f"(its own archive is gone): {kind.name} may be newer or older than the database."
+            )
         files = _safe_files(archive, kind.dest)
         overwritten = sum(1 for f in files if (kind.dest / f).exists())
         plans.append(ArchivePlan(kind, archive, files, len(files) - overwritten, overwritten))
-    return plans, absent
+    return plans, absent, warnings
+
+
+def _parse_stamp(stamp: str) -> datetime:
+    return datetime.strptime(stamp, "%Y%m%d-%H%M%S").replace(tzinfo=UTC)
+
+
+def _same_run(snapshot: str | None, archive: str | None) -> bool:
+    """Whether two stamps are close enough (5 minutes) to come from one backup run."""
+    if snapshot is None or archive is None:
+        return True
+    gap = _parse_stamp(archive) - _parse_stamp(snapshot)
+    return abs(gap.total_seconds()) <= 300
 
 
 def _missing_blobs(src: Path, dest: Path) -> list[Path]:
@@ -225,7 +259,7 @@ def build_plan(backup_dir: Path, cfg: Settings, snapshot: str = "latest") -> Pla
     chosen = find_snapshot(backup_dir, snapshot)
     revision, warnings = _read_snapshot(chosen)
     found = _SNAPSHOT.match(chosen.name)
-    archives, absent = _plan_archives(backup_dir, cfg, found.group(1) if found else None)
+    archives, absent, pairing = _plan_archives(backup_dir, cfg, found.group(1) if found else None)
     blobs_src, blobs_dest = backup_dir / "blobs", Path(cfg.blobs_dir)
     return Plan(
         data_dir=Path(cfg.data_dir).resolve(),
@@ -237,7 +271,7 @@ def build_plan(backup_dir: Path, cfg: Settings, snapshot: str = "latest") -> Pla
         blobs_new=len(_missing_blobs(blobs_src, blobs_dest)),
         archives=archives,
         absent=absent,
-        warnings=warnings,
+        warnings=[*warnings, *pairing],
     )
 
 
@@ -278,11 +312,23 @@ def _safety_copy(plan: Plan) -> Path:
     target = plan.data_dir / SAFETY_DIR / utcnow().strftime("%Y%m%d-%H%M%S")
     target.mkdir(parents=True, exist_ok=True)
     if plan.db_file.exists():
-        _vacuum_into(plan.db_file, target / plan.db_file.name)
+        _copy_current_db(plan.db_file, target)
     for item in plan.archives:
         if item.kind.dest.is_dir():
             _archive_definitions(item.kind.dest, target / f"{item.kind.name}.zip")
     return target
+
+
+def _copy_current_db(db_file: Path, target: Path) -> None:
+    """A consistent copy of the current database, or a raw one when it is too damaged."""
+    try:
+        _vacuum_into(db_file, target / db_file.name)
+    except sqlite3.DatabaseError:
+        # The usual reason to restore: copy the files as they are, WAL included.
+        for suffix in ("", "-wal", "-shm"):
+            source = Path(str(db_file) + suffix)
+            if source.exists():
+                shutil.copy2(source, target / source.name)
 
 
 def _merge_blobs(plan: Plan) -> None:
@@ -334,4 +380,9 @@ def apply(plan: Plan, *, safety_copy: bool = True) -> list[str]:
             _swap_database(plan)
     except instances.DataDirInUseError as exc:
         raise RestoreError(f"{exc} Stop it first, or pass --stop.") from exc
+    except OSError as exc:
+        raise RestoreError(
+            f"Restore interrupted: {exc}. The database is replaced last, so it is unchanged "
+            "if it was not reached; run the command again to finish."
+        ) from exc
     return [*lines, *describe(plan), "Restored. Start Precursor again when you are ready."]
