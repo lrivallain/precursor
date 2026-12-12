@@ -137,7 +137,7 @@ Set in **Settings → Appearance**:
 Enabled, targeted and retained from **Settings → Backup**. Each run writes `db/`
 snapshots, a `blobs/` mirror and a `definitions/definitions-<timestamp>.zip`
 of the [definitions folder](/features/workspaces#the-definitions-workspace);
-retention applies to snapshots and archives.
+retention applies to snapshots and archives. [`precursor restore`](/features/restore) reads them back.
 
 | Variable | Default | Description |
 | --- | --- | --- |

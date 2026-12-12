@@ -73,6 +73,7 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | Another pywebview window (its own process, spawned by the tray), or a system-wide shortcut | `manager.window` (`page(name)`, `gui_kwargs`), `manager.launch` (`command(*args)`, `error_log(name)`); `quick.hotkey.register(shortcut.parse(spec), callback)` | `manager/`, `quick/` |
 | Where the built SPA or docs are (wheel or checkout) | `frontend_dist_dir`, `website_dist_dir` | `frontend_assets.py` |
 | An inter-process lock on a file, or "is a live process using this data dir" (released by the OS when the process dies) | `file_lock.lock(handle, blocking=)` / `unlock`; `instances.claim_data_dir` / `data_dir_in_use` | `file_lock.py`, `instances.py` |
+| Restore a folder backup (plan, refusals, merge, DB swap); hold the data dir while doing it | `restore.build_plan` / `describe` / `apply`; `instances.exclusive_data_dir`; the CLI is `restore_cli` | `services/restore.py`, `restore_cli.py`, `instances.py` |
 | DB session in a route | `Depends(get_session)` | `db.py` |
 | DB session outside a request (tasks, streams) | `async with SessionLocal() as session` | `db.py` |
 | A per-user setting stored in the DB | a `resolve_*` function | `services/app_settings.py` |

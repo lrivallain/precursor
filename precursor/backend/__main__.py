@@ -748,6 +748,7 @@ _SUBCOMMANDS = {
     "tray": "precursor.backend.tray",
     "validate": "precursor.backend.services.definitions.cli",
     "instance": "precursor.backend.instance_cli",
+    "restore": "precursor.backend.restore_cli",
     "manager": "precursor.backend.manager.window",
     "quick": "precursor.backend.quick.window",
 }

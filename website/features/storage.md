@@ -77,3 +77,4 @@ preview, run, then **Compact**.
 [Backups](/reference/configuration#backup) keep their own snapshots and
 retention. Cleaning up never touches existing snapshots, so a snapshot from
 before a cleanup still has the old data.
+See [Restore a backup](/features/restore) to bring one back.
