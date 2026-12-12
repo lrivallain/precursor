@@ -108,7 +108,7 @@ class Instance:
         """
         try:
             return self.settings()
-        except InstanceError:
+        except (InstanceError, OSError):
             return Settings.model_construct(data_dir=self.data_dir, instance=self.name)
 
     def _settings(self) -> Settings:

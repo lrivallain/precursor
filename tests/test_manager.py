@@ -13,7 +13,14 @@ from typing import Any
 import pytest
 
 from precursor.backend import __main__ as entry
-from precursor.backend import autostart, config, file_lock, instances, supervisor, supervisor_fleet
+from precursor.backend import (
+    autostart,
+    config,
+    file_lock,
+    instances,
+    supervisor,
+    supervisor_fleet,
+)
 from precursor.backend import tray_instances as ti
 from precursor.backend.manager import api, login_item, window
 from tests.support import (
@@ -514,24 +521,27 @@ def test_precursor_manager_is_a_subcommand(monkeypatch: pytest.MonkeyPatch) -> N
 # --- an instance whose `.env` broke while it ran (#581) ----------------------------
 
 
-def _running_with_broken_env() -> instances.Instance:
+def _running_with_broken_env(monkeypatch: pytest.MonkeyPatch) -> instances.Instance:
     """``work`` records a live process (this one) and its `.env` is unreadable."""
     work, _ = instances.add("work", port=9100)
-    runtime = Path(work.data_dir) / "runtime.json"
-    runtime.write_text(json.dumps(runtime_state(9100, pid=os.getpid()).as_dict()), encoding="utf-8")
+    state = runtime_state(9100, pid=os.getpid())
+    (Path(work.data_dir) / "runtime.json").write_text(json.dumps(state.as_dict()), encoding="utf-8")
+    # What a live server holds: the data directory's claim.
+    claim = str(Path(work.data_dir).resolve() / "in-use.lock")
+    monkeypatch.setitem(instances._claimed, claim, None)  # type: ignore[arg-type]
     work.env_file.write_bytes(b"PRECURSOR_PORT=9100\n\xff=x\n")
     return work
 
 
-def test_a_running_instance_with_a_broken_env_offers_stop() -> None:
-    _running_with_broken_env()
+def test_a_running_instance_with_a_broken_env_offers_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    _running_with_broken_env(monkeypatch)
     row = _rows(api.ManagerApi().snapshot())["work"]
     assert row["state"] == "error"
     assert row["running"] is True
 
 
 def test_stop_finds_the_process_without_valid_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    work = _running_with_broken_env()
+    work = _running_with_broken_env(monkeypatch)
     with pytest.raises(instances.InstanceError):
         work.settings()
     stopped: list[Any] = []

@@ -135,7 +135,7 @@ export function fakeBridge(): ManagerBridge {
     stop: (name) => changed(() => update(name, stopped)),
     restart: (name) => changed(() => update(name, running)),
     start_all: () => changed(() => (rows = rows.map((r) => (r.state === "stopped" ? running(r) : r)))),
-    stop_all: () => changed(() => (rows = rows.map((r) => (r.state === "running" ? stopped(r) : r)))),
+    stop_all: () => changed(() => (rows = rows.map((r) => (r.running ? stopped(r) : r)))),
     set_login_item: (name, enabled) => changed(() => update(name, (r) => ({ ...r, login_item: enabled }))),
     open: sideEffect,
     reveal: sideEffect,
