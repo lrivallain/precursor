@@ -149,7 +149,10 @@ If the icon is older than the running app (for example after a manual
 
 ### Being told about a new build
 
-Configure update checks in **Settings → Updates**:
+Configure update checks in [Precursor Manager](#precursor-manager) (**Updates** at
+the bottom of the instance list). One install serves every instance and an
+update replaces it for all of them, so these settings are set once, for every
+instance; an instance's **Settings → Updates** only shows them.
 
 | Setting | Default | |
 | --- | --- | --- |
@@ -164,8 +167,10 @@ either way, and nothing is ever installed on its own.
 These preferences are stored in `update-prefs.json` beside the instance registry
 (the default instance's data folder, unless you moved it) and shared by every [instance](#several-instances), so they apply
 whether or not the app is running, and the channel also drives
-`precursor service update`. Until you save a choice, `PRECURSOR_UPDATE_CHANNEL`
-and `PRECURSOR_UPDATE_NOTIFY` supply the defaults.
+`precursor service update`. For what you haven't changed there,
+`PRECURSOR_UPDATE_CHANNEL` and `PRECURSOR_UPDATE_NOTIFY` supply the defaults, read from the environment
+and the `default` instance's `.env`: a named instance's `.env` can't give it a
+channel of its own.
 
 ## Updating in place
 
@@ -197,7 +202,7 @@ failed install restarts the previous build.
 | `stable` (*Releases*, the default) | the latest tagged release |
 | `nightly` | a prerelease of `main`, published after CI passes on that commit |
 
-Pick one in **Settings → Updates**. An empty `PRECURSOR_UPDATE_CHANNEL` follows
+Pick one in Precursor Manager (**Updates**). An empty `PRECURSOR_UPDATE_CHANNEL` follows
 the running build (dev version → nightly, tagged → stable). Nightly compares
 commits rather than version numbers, and installs plugin wheels built from the
 same commit.
@@ -352,6 +357,9 @@ version and data folder. From there you can:
 - turn its login item on or off;
 - add an instance (name, port, colour), recolour one with a named or a custom
   colour, rename it, or remove it, optionally with its data folder;
+- choose the [update channel](#being-told-about-a-new-build) and whether the
+  icon checks for and notifies about new builds, for every instance at once
+  (**Updates** at the bottom of the instance list);
 - set or turn off the [quick prompt](/features/quick-prompt)'s global shortcut
   (**Quick prompt** at the bottom of the instance list).
 
@@ -373,8 +381,8 @@ installed with the `tray` extra. It runs inside the installed Precursor, so
 there is no separate app to install or sign. Windows needs the Microsoft Edge
 WebView2 Runtime (included in Windows 11 and current Windows 10); on Linux
 pywebview needs a GUI backend (GTK with WebKit2, or Qt). Without them,
-`precursor manager` says what is missing. Everything it does is also available
-from `precursor instance …` and `precursor --instance <name> service …`.
+`precursor manager` says what is missing. Everything it does for an instance is
+also available from `precursor instance …` and `precursor --instance <name> service …`.
 
 ### What instances still share
 

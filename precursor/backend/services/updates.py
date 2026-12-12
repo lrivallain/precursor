@@ -260,12 +260,14 @@ def check(*, force: bool = False) -> UpdateInfo:
     global _cache
     cfg = get_settings()
     ttl = float(cfg.update_check_ttl_seconds)
+    # Read each time: Precursor Manager switches it from another process.
+    channel = default_channel()
     with _cache_lock:
         cached = _cache
-        if not force and cached is not None and (time.monotonic() - cached[0]) < ttl:
+        fresh = cached is not None and (time.monotonic() - cached[0]) < ttl
+        if not force and cached is not None and fresh and cached[1].channel == channel:
             return cached[1]
 
-    channel = default_channel()
     mode = install_mode()
     current_commit = _running_commit()
     base = UpdateInfo(

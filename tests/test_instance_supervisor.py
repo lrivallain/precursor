@@ -394,6 +394,25 @@ def test_update_prefs_are_shared_and_read_the_old_file_once(_isolated: Path) -> 
     assert update_prefs.load().notifications_enabled is True
 
 
+def test_a_named_instance_env_gives_no_update_channel_of_its_own() -> None:
+    work = _work()
+    Path(work.env_file).write_text("PRECURSOR_UPDATE_CHANNEL=nightly\n", encoding="utf-8")
+    instances.select(["--instance", "work"])
+    assert update_prefs.load().channel == "stable"
+
+
+def test_an_empty_channel_in_defaults_env_follows_the_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PRECURSOR_UPDATE_CHANNEL", raising=False)
+    env_file = instances.env_file_of(instances.default_instance())
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text("PRECURSOR_UPDATE_CHANNEL=\n", encoding="utf-8")
+    monkeypatch.setattr(updates, "__version__", "2026.7.1.dev3")
+    assert update_prefs.load().channel is None
+    assert updates.default_channel() == "nightly"
+
+
 def test_a_database_too_new_names_its_instance() -> None:
     from precursor.backend import db
 

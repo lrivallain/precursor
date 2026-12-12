@@ -1,22 +1,27 @@
-import type { QuickPromptInfo } from "./bridge";
+import type { QuickPromptInfo, UpdateSettingsInfo } from "./bridge";
 import type { Manager } from "./useManager";
 import { ALL } from "./useManager";
 import { InstanceLogo } from "./InstanceLogo";
 import { shownState } from "./instanceState";
 import { StateDot } from "./StateBadge";
 import { BUTTON } from "./ui";
+import { channelLabel } from "./useManagerUpdates";
 
-/** Every instance with its state; Add, Start all and Stop all; the quick prompt's shortcut. */
+/** Every instance with its state; Add, Start all and Stop all; the update channel and the quick prompt's shortcut. */
 export function Sidebar({
   manager,
   quickPrompt,
+  updates,
   onAdd,
   onQuickPrompt,
+  onUpdates,
 }: {
   manager: Manager;
   quickPrompt: QuickPromptInfo | null;
+  updates: UpdateSettingsInfo | null;
   onAdd: () => void;
   onQuickPrompt: () => void;
+  onUpdates: () => void;
 }) {
   const { snapshot, selected, select, isBusy, anyBusy, run } = manager;
   const rows = snapshot?.instances ?? [];
@@ -46,6 +51,15 @@ export function Sidebar({
         ＋ Add instance
       </button>
       <div className="flex-1" />
+      <button
+        type="button"
+        onClick={onUpdates}
+        className="mx-1 flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-bg"
+        data-tooltip="The update channel and checks, for every instance"
+      >
+        <span className="flex-1">Updates</span>
+        <span className="text-[11px] text-muted">{channelLabel(updates)}</span>
+      </button>
       <button
         type="button"
         onClick={onQuickPrompt}

@@ -303,7 +303,7 @@ class TrayApp:
         # hour doesn't turn into a notification every half hour.
         self._announced: str | None = None
         # The channel the cached result was measured on, to notice a switch in
-        # Settings.
+        # Precursor Manager.
         self._channel = update_prefs.load().channel
 
     # --- state -----------------------------------------------------------
@@ -509,7 +509,7 @@ class TrayApp:
 
         At most once per published build (``force`` overrides, for a check the
         user asked for), so a half-hourly poll can't nag. Turned off in
-        Settings, a background find stays in the menu only.
+        Precursor Manager, a background find stays in the menu only.
         """
         if not force and not update_prefs.load().notifications_enabled:
             return
@@ -652,13 +652,13 @@ class TrayApp:
         return 0
 
     def _auto_checks(self) -> bool:
-        """Background checks: on unless ``--no-update-check`` or Settings say no."""
+        """Background checks: on unless ``--no-update-check`` or Precursor Manager says no."""
         return self._check_updates and update_prefs.load().checks_enabled
 
     def _background_check_due(self, elapsed: float) -> bool:
         channel = update_prefs.load().channel
         if channel != self._channel:
-            # Switched in Settings: the cached result answers the other channel.
+            # Switched in Precursor Manager: the cached result answers the other channel.
             self._channel = channel
             self._update = None
             updates.invalidate()

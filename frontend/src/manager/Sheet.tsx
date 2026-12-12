@@ -1,5 +1,6 @@
 import { useId, type FormEvent, type ReactNode } from "react";
 import { useEscapeKey } from "../lib/useEscapeKey";
+import { BUTTON, PRIMARY } from "./ui";
 
 /**
  * A modal form over the window: Escape or a click outside closes it, except
@@ -47,6 +48,20 @@ export function Sheet({
         </h2>
         {children}
       </form>
+    </div>
+  );
+}
+
+/** A dialog's Cancel and Save, both off while it saves. */
+export function SaveButtons({ saving, onClose }: { saving: boolean; onClose: () => void }) {
+  return (
+    <div className="flex justify-end gap-2">
+      <button type="button" className={BUTTON} disabled={saving} onClick={onClose}>
+        Cancel
+      </button>
+      <button type="submit" className={PRIMARY} disabled={saving}>
+        {saving ? "Saving…" : "Save"}
+      </button>
     </div>
   );
 }

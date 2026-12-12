@@ -1,0 +1,1 @@
+- **Update settings move to Precursor Manager.** The update channel (Releases or Nightly), background checks and notifications are set once for every instance, under **Updates** in Precursor Manager, since one install serves them all. An instance's Settings → Updates now only shows them, and a named instance's `.env` no longer gives it a channel of its own.
