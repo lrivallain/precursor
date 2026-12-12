@@ -1,0 +1,1 @@
+- **A named instance no longer lends its environment away.** Reading the `default` instance's settings from a named instance's process (an update, Precursor Manager actions) briefly removed that instance's variables from the process environment, so a tool server or command started at that moment could open `default`'s data. They are now left in place.
