@@ -302,6 +302,19 @@ def claim_data_dir(data_dir: str) -> None:
     _claimed[str(path)] = handle
 
 
+@contextlib.contextmanager
+def exclusive_data_dir(data_dir: str) -> Iterator[None]:
+    """Hold ``data_dir``'s claim for the block (a restore), so no server starts in it.
+
+    Raises :class:`DataDirInUseError` when a live process already holds it.
+    """
+    path = Path(data_dir).resolve() / _IN_USE_FILENAME
+    with file_lock.held(path, blocking=False) as got:
+        if not got:
+            raise DataDirInUseError(f"Another Precursor is using {path.parent} (running).")
+        yield
+
+
 def data_dir_in_use(data_dir: str) -> bool:
     """Whether a live process (this one included) holds ``data_dir``'s claim."""
     path = Path(data_dir).resolve() / _IN_USE_FILENAME
