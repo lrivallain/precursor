@@ -419,12 +419,8 @@ def _run_prod(
         open_browser=open_browser,
         stop=stop,
     )
-    # The port may have been auto-picked; settings (and so stdio MCP children
-    # calling back over loopback) must see the one actually bound.
+    # The port may be auto-picked: settings (tunnel, MCP children) must see it.
     os.environ["PRECURSOR_PORT"] = str(resolved)
-    # uvicorn runs the app in this very process (no reload worker), and the
-    # settings were already read for the argparse defaults: without this, the
-    # tunnel would forward to the configured port, not the one bound.
     get_settings.cache_clear()
     try:
         uvicorn.run(
