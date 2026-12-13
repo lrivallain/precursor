@@ -12,7 +12,7 @@ from precursor.backend.config import get_settings
 from precursor.backend.db import get_session
 from precursor.backend.schemas import SettingsPayload, SettingsRead
 from precursor.backend.schemas.model_fallback import normalize_stored_categories
-from precursor.backend.services import cmd_runner, update_prefs, updates
+from precursor.backend.services import cmd_runner
 from precursor.backend.services.agents import runtime as agents_runtime
 from precursor.backend.services.agents.manager import get_agent_manager
 from precursor.backend.services.app_settings import (
@@ -247,15 +247,6 @@ async def _agents_block(session: AsyncSession) -> dict[str, Any]:
     }
 
 
-def _updates_block() -> dict[str, Any]:
-    prefs = update_prefs.load()
-    return {
-        "update_channel": updates.default_channel(),
-        "update_checks_enabled": prefs.checks_enabled,
-        "update_notifications_enabled": prefs.notifications_enabled,
-    }
-
-
 async def _telemetry_block(session: AsyncSession) -> dict[str, Any]:
     choice = await telemetry_prefs.load_choice(session)
     return {
@@ -275,7 +266,6 @@ async def _settings_response(session: AsyncSession) -> SettingsRead:
     system.update(await _llm_block(session, data))
     system.update(await _agents_block(session))
     system.update(await resolve_backup_status(session))
-    system.update(_updates_block())
     system.update(await _telemetry_block(session))
     system["tabs_max_mounted"] = await resolve_tabs_max_mounted(session)
     system.update(await resolve_sub_session_settings(session))

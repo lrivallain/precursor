@@ -91,7 +91,7 @@ def test_the_update_check_cache_follows_a_switch_made_elsewhere(
         updates.invalidate()
 
 
-def test_the_settings_api_reports_them_and_saves_none(_data_dir: Path) -> None:
+def test_the_settings_api_neither_reports_nor_saves_them(_data_dir: Path) -> None:
     from fastapi.testclient import TestClient
 
     from precursor.backend.main import create_app
@@ -99,9 +99,8 @@ def test_the_settings_api_reports_them_and_saves_none(_data_dir: Path) -> None:
     update_prefs.save(channel="nightly", checks_enabled=False)
     with TestClient(create_app()) as client:
         before = client.get("/api/settings").json()
-        assert before["update_channel"] == "nightly"
-        assert before["update_checks_enabled"] is False
-        client.put("/api/settings", json={"update_channel": "stable"})
+        assert not [key for key in before if key.startswith("update_")]
+        assert client.put("/api/settings", json={"update_channel": "stable"}).status_code == 200
 
     assert update_prefs.load().channel == "nightly"
 

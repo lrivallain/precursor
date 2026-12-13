@@ -14,8 +14,6 @@ Theme = Literal["light", "dark", "system"]
 FontFamily = Literal["system", "opendyslexic", "atkinson-hyperlegible", "lexend"]
 GitHubTokenSource = Literal["env", "gh-cli", "settings", "none"]
 SpeechAuth = Literal["key", "azure_cli"]
-# "stable" is the tagged releases, "nightly" the rolling build of main.
-UpdateChannel = Literal["stable", "nightly"]
 
 
 class SettingsPayload(BaseModel):
@@ -270,12 +268,6 @@ class SettingsRead(BaseModel):
     # Effective browser channel the built-in 'playwright' server drives. "default"
     # means --browser is omitted so @playwright/mcp picks its own default.
     playwright_browser: str = "msedge"
-    # Update preferences, shared by every instance and set in Precursor Manager
-    # (services/update_prefs.py): read-only here. The channel is the saved one,
-    # else the running build's.
-    update_channel: UpdateChannel = "stable"
-    update_checks_enabled: bool = True
-    update_notifications_enabled: bool = False
     telemetry_enabled: bool = False
     telemetry_errors_enabled: bool = False
     # --- System settings (effective: env default with DB override applied) ---
