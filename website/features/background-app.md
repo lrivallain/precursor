@@ -152,7 +152,7 @@ If the icon is older than the running app (for example after a manual
 Configure update checks in [Precursor Manager](#precursor-manager) (**Updates** at
 the bottom of the instance list). One install serves every instance and an
 update replaces it for all of them, so these settings are set once, for every
-instance; an instance's **Settings → Updates** only shows them.
+instance.
 
 | Setting | Default | |
 | --- | --- | --- |

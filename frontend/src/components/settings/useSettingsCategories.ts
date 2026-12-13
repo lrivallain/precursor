@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { resolveSettingsPages } from "../../lib/plugins";
 import { usePluginDescriptors } from "../../lib/pluginStore";
-import { CATEGORIES, PLUGIN_TAB_PREFIX, type Category, type CategoryDef } from "./panelConfig";
+import { CATEGORIES, PLUGIN_TAB_PREFIX, initialSettingsCategory, type Category, type CategoryDef } from "./panelConfig";
 
 /** The active settings tab, and the tab list with plugin pages appended. */
 export function useSettingsCategories(initialCategory: Category | undefined) {
-  const [category, setCategory] = useState<Category>(initialCategory ?? "appearance");
+  const [category, setCategory] = useState<Category>(() => initialSettingsCategory(initialCategory));
   // Settings pages contributed by installed plugins, appended as their own group.
   const pluginDescriptors = usePluginDescriptors();
   const pluginPages = useMemo(() => resolveSettingsPages(pluginDescriptors), [pluginDescriptors]);

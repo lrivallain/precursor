@@ -2434,9 +2434,6 @@ export interface SettingsRead {
   workiq_tenant_id: string;
   workiq_tenant_discovered: boolean;
   playwright_browser: string;
-  update_channel: "stable" | "nightly";
-  update_checks_enabled: boolean;
-  update_notifications_enabled: boolean;
   telemetry_enabled: boolean;
   telemetry_errors_enabled: boolean;
   llm_max_input_tokens: number;

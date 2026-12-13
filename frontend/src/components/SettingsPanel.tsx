@@ -20,7 +20,6 @@ import { ChatTab } from "./settings/ChatTab";
 import { ModelTab } from "./settings/ModelTab";
 import { GitHubTab } from "./settings/GitHubTab";
 import { SpeechTab } from "./settings/SpeechTab";
-import { UpdatesTab } from "./settings/UpdatesTab";
 import { PrivacyTab } from "./settings/PrivacyTab";
 import { LiveTab } from "./settings/LiveTab";
 import { McpTab } from "./settings/McpTab";
@@ -37,7 +36,6 @@ import { useSettingsCategories } from "./settings/useSettingsCategories";
 import { useLoadedSettings, useSettingsForm, type LoadedSettings } from "./settings/useSettingsForm";
 import { useSpeechSettings } from "./settings/useSpeechSettings";
 import { useSystemSettings } from "./settings/useSystemSettings";
-import { useUpdateSettings } from "./settings/useUpdateSettings";
 import { usePrivacySettings } from "./settings/usePrivacySettings";
 
 // Every tab's state lives here, above the tab components: only the active tab
@@ -54,7 +52,6 @@ function useSettingsTabs(loaded: LoadedSettings) {
     mcp: useMcpSettings(),
     backup: useBackupSettings(loaded),
     system: useSystemSettings(),
-    updates: useUpdateSettings(),
     privacy: usePrivacySettings(),
     version: useAppVersion(),
   };
@@ -123,7 +120,6 @@ const TAB_CONTENT: Record<CoreCategory, (ctx: TabContext) => ReactNode> = {
       onRunNow={() => void backup.runNow()}
     />
   ),
-  updates: ({ tabs }) => <UpdatesTab s={tabs.updates} />,
   privacy: ({ tabs }) => <PrivacyTab s={tabs.privacy} />,
   system: ({ tabs: { system } }) =>
     system.sys && <SystemTab sys={system.sys} setSys={system.setSys} dockerAvailable={system.dockerAvailable} />,
