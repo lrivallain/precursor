@@ -368,7 +368,16 @@ def _safety_copy(plan: Plan) -> Path:
         _copy_current_db(plan.db_file, target)
     for item in plan.archives:
         if item.kind.dest.is_dir():
-            archive_folder(item.kind.dest, target / f"{item.kind.name}.zip")
+            stats = archive_folder(item.kind.dest, target / f"{item.kind.name}.zip")
+            if stats.unreadable:
+                # archive_folder skips what it can't read; extracting over those
+                # files would destroy contents the safety copy never held.
+                shown = ", ".join(stats.unreadable[:3])
+                more = f" and {len(stats.unreadable) - 3} more" if len(stats.unreadable) > 3 else ""
+                raise RestoreError(
+                    f"Could not read {shown}{more} in {item.kind.dest} for the safety copy "
+                    f"(partial copy in {target}); nothing was restored."
+                )
     return target
 
 
