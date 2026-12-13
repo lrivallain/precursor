@@ -411,3 +411,25 @@ def test_failure_names_the_safety_copy(
     with pytest.raises(restore.RestoreError, match=r"saved in .*restore-backups"):
         restore.apply(restore.build_plan(backup, cfg))
     assert _marker(dst / "precursor.db") == "current"
+
+
+def test_unreadable_files_stop_the_restore_before_any_write(
+    tmp_path: Path, source: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backup, _ = source
+    cfg, dst = _target(tmp_path)
+    defs = Path(cfg.definitions_dir)
+    defs.mkdir(parents=True, exist_ok=True)
+    (defs / "keep.md").write_text("current")
+
+    def lossy(src: Path, dest: Path, **_: object) -> backup_archive.ArchiveStats:
+        dest.write_bytes(b"")
+        return backup_archive.ArchiveStats(unreadable=["keep.md"])
+
+    monkeypatch.setattr(restore, "archive_folder", lossy)
+    with pytest.raises(
+        restore.RestoreError, match=r"Could not read keep\.md.*nothing was restored"
+    ):
+        restore.apply(restore.build_plan(backup, cfg))
+    assert _marker(dst / "precursor.db") == "current"
+    assert (defs / "keep.md").read_text() == "current"
