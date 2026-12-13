@@ -16,7 +16,7 @@ from precursor.backend import instances, restore_cli, supervisor
 from precursor.backend.config import Settings
 from precursor.backend.db import _known_revisions
 from precursor.backend.services import backup as backup_svc
-from precursor.backend.services import restore
+from precursor.backend.services import backup_archive, restore
 
 
 def _make_db(path: Path, *, revision: str | None = None, marker: str = "x") -> None:
@@ -156,7 +156,7 @@ def test_canvas_archive_is_picked_up_when_present(
     (canvas / "conv" / "c.html").write_text("<p>hi</p>")
     out = backup / "canvas"
     out.mkdir()
-    backup_svc._archive_definitions(canvas, out / "canvas-29990101-000000.zip")
+    backup_archive.archive_folder(canvas, out / "canvas-29990101-000000.zip")
     cfg, _ = _target(tmp_path)
     plan = restore.build_plan(backup, cfg)
     assert {a.kind.name for a in plan.archives} == {"definitions", "canvas"}
@@ -275,7 +275,7 @@ def test_extract_collisions_and_odd_names_refused_in_the_plan(
         with pytest.raises(restore.RestoreError, match=match):
             restore.build_plan(backup, cfg)
         archive.unlink()
-        backup_svc._archive_definitions(Path(_cfg(tmp_path / "src").definitions_dir), archive)
+        backup_archive.archive_folder(Path(_cfg(tmp_path / "src").definitions_dir), archive)
     assert _marker(dst / "precursor.db") == "current"
 
 

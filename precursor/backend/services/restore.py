@@ -29,7 +29,8 @@ from pathlib import Path, PurePosixPath
 from precursor.backend import instances, supervisor
 from precursor.backend.clock import utcnow
 from precursor.backend.config import CANVAS_WORKSPACE_SLUG, Settings
-from precursor.backend.services.backup import _archive_definitions, _sqlite_file_path, _vacuum_into
+from precursor.backend.services import backup_archive
+from precursor.backend.services.backup import _sqlite_file_path, _vacuum_into
 
 SAFETY_DIR = "restore-backups"
 _STAMP = re.compile(r"(\d{8}-\d{6})")
@@ -367,7 +368,7 @@ def _safety_copy(plan: Plan) -> Path:
         _copy_current_db(plan.db_file, target)
     for item in plan.archives:
         if item.kind.dest.is_dir():
-            _archive_definitions(item.kind.dest, target / f"{item.kind.name}.zip")
+            backup_archive.archive_folder(item.kind.dest, target / f"{item.kind.name}.zip")
     return target
 
 
