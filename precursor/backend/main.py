@@ -82,6 +82,7 @@ from precursor.backend.routers import (
     version,
     wakeups,
     workflows,
+    workspace_backup,
     workspace_moves,
     workspaces,
 )
@@ -447,6 +448,7 @@ def create_app() -> FastAPI:
         collections.router,
         memories.router,
         events.router,
+        workspace_backup.router,
         workspace_moves.router,
         workspaces.router,
         artifacts.router,

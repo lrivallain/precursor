@@ -1,4 +1,5 @@
 import type { BackupRunResult } from "../../lib/types";
+import { BackupFilesSection, BackupStatusSection } from "./BackupSections";
 import { NumberInput } from "./NumberInput";
 
 export function BackupTab({
@@ -8,9 +9,16 @@ export function BackupTab({
   setDir,
   retention,
   setRetention,
+  canvases,
+  setCanvases,
+  localWorkspaces,
+  setLocalWorkspaces,
+  maxFileMb,
+  setMaxFileMb,
   lastRunAt,
   lastStatus,
   lastError,
+  lastDetail,
   running,
   runResult,
   onRunNow,
@@ -21,14 +29,20 @@ export function BackupTab({
   setDir: (v: string) => void;
   retention: number;
   setRetention: (v: number) => void;
+  canvases: boolean;
+  setCanvases: (v: boolean) => void;
+  localWorkspaces: boolean;
+  setLocalWorkspaces: (v: boolean) => void;
+  maxFileMb: number;
+  setMaxFileMb: (v: number) => void;
   lastRunAt: string | null;
   lastStatus: string | null;
   lastError: string | null;
+  lastDetail: string | null;
   running: boolean;
   runResult: BackupRunResult | null;
   onRunNow: () => void;
 }) {
-  const lastRunLabel = lastRunAt ? new Date(lastRunAt).toLocaleString() : "Never";
   return (
     <div className="space-y-6">
       <p className="text-[11px] text-muted">
@@ -67,7 +81,9 @@ export function BackupTab({
             Absolute path to an existing, writable directory. Snapshots go under{" "}
             <code className="font-mono">db/</code>, attachment files under{" "}
             <code className="font-mono">blobs/</code> and zipped definitions under{" "}
-            <code className="font-mono">definitions/</code>.
+            <code className="font-mono">definitions/</code>, canvases under{" "}
+            <code className="font-mono">canvas/</code> and local workspaces under{" "}
+            <code className="font-mono">workspaces/</code>.
           </p>
         </div>
 
@@ -88,57 +104,25 @@ export function BackupTab({
         </div>
       </section>
 
-      <section className="space-y-3">
-        <h3 className="text-sm font-medium">Status</h3>
-        <div className="text-[11px] text-muted">
-          <div>
-            Last run: <span className="text-fg">{lastRunLabel}</span>
-            {lastStatus && (
-              <span
-                className={
-                  lastStatus === "ok"
-                    ? " text-emerald-600 dark:text-emerald-400"
-                    : " text-red-600 dark:text-red-400"
-                }
-              >
-                {" "}
-                ({lastStatus})
-              </span>
-            )}
-          </div>
-          {lastError && (
-            <div className="text-red-600 dark:text-red-400 mt-1">{lastError}</div>
-          )}
-        </div>
+      <BackupFilesSection
+        canvases={canvases}
+        setCanvases={setCanvases}
+        localWorkspaces={localWorkspaces}
+        setLocalWorkspaces={setLocalWorkspaces}
+        maxFileMb={maxFileMb}
+        setMaxFileMb={setMaxFileMb}
+      />
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onRunNow}
-            disabled={running || !dir}
-            className="px-3 py-1.5 rounded border border-border text-sm hover:bg-surface disabled:opacity-50"
-          >
-            {running ? "Backing up..." : "Back up now"}
-          </button>
-          {!dir && (
-            <span className="text-[11px] text-muted">
-              Set a backup folder first.
-            </span>
-          )}
-        </div>
-
-        {runResult && (
-          <div
-            className={
-              "text-[11px] rounded border px-3 py-2 " +
-              (runResult.ok
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300")
-            }
-          >
-            {runResult.detail}
-          </div>
-        )}
-      </section>
+      <BackupStatusSection
+        dir={dir}
+        lastRunAt={lastRunAt}
+        lastStatus={lastStatus}
+        lastError={lastError}
+        lastDetail={lastDetail}
+        running={running}
+        runResult={runResult}
+        onRunNow={onRunNow}
+      />
     </div>
   );
 }

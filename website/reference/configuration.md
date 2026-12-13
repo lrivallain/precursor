@@ -139,6 +139,28 @@ snapshots, a `blobs/` mirror and a `definitions/definitions-<timestamp>.zip`
 of the [definitions folder](/features/workspaces#the-definitions-workspace);
 retention applies to snapshots and archives.
 
+Three more settings in the same tab cover files that live outside the database:
+
+| Setting | Default | Writes |
+| --- | --- | --- |
+| Back up canvases | on for a new install; off for an install that already backed up, until you turn it on | `canvas/canvas-<timestamp>.zip`: every conversation's canvas files |
+| Back up local workspaces | same | `workspaces/<slug>/workspace-<slug>-<timestamp>.zip`, one set per workspace |
+| Largest file to back up | 50 MB (1–10240) | Files above it are skipped |
+
+What the local-workspaces switch covers:
+
+- Workspaces Precursor created without git are included.
+- A folder you attached is included only when you tick **Include in backups** on
+  that workspace (off by default: the tree may be large or hold secrets).
+- **Git workspaces are never backed up**: their remote is the backup, so
+  uncommitted or unpushed work isn't covered.
+- Files a `.gitignore` in the folder excludes, and `.git/`, are left out.
+
+The last-run detail in Settings lists each archive (files and size) and the files
+skipped (too large, ignored, unreadable). Each folder is zipped on its own, so a
+missing or failing one is reported without stopping the others. Restoring is
+manual for now: unzip an archive into the matching folder.
+
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PRECURSOR_BACKUP_INTERVAL_SECONDS` | `86400` | Minimum time between successful backups. |

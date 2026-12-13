@@ -1,5 +1,6 @@
 import { FileCode2, FolderGit2, FolderOpen, HardDrive, Shapes } from "lucide-react";
 import type { Workspace } from "../lib/types";
+import { WorkspaceBackupToggle } from "./WorkspaceBackupToggle";
 
 // The built-in workspaces lead the list and carry their own colour, icon and
 // label; they can't be removed from the app.
@@ -40,9 +41,12 @@ export function WorkspaceIcon({ workspace: w }: { workspace: Workspace }) {
 export function LocalWorkspaceLabel({ workspace: w }: { workspace: Workspace }) {
   if (w.hosts_definitions) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-muted" data-tooltip={DEFINITIONS_HINT}>
-        <FileCode2 size={14} />
-        Definition files
+      <span className="inline-flex items-center gap-3 text-muted">
+        <span className="inline-flex items-center gap-1.5" data-tooltip={DEFINITIONS_HINT}>
+          <FileCode2 size={14} />
+          Definition files
+        </span>
+        {w.path && <WorkspaceBackupToggle workspace={w} />}
       </span>
     );
   }
@@ -55,9 +59,12 @@ export function LocalWorkspaceLabel({ workspace: w }: { workspace: Workspace }) 
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-muted">
-      <FolderOpen size={14} />
-      Local folder
+    <span className="inline-flex items-center gap-3 text-muted">
+      <span className="inline-flex items-center gap-1.5">
+        <FolderOpen size={14} />
+        Local folder
+      </span>
+      {w.path && <WorkspaceBackupToggle workspace={w} />}
     </span>
   );
 }
