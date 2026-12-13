@@ -53,20 +53,22 @@ Precursor can open itself to your phone or tablet through a **private Microsoft 
 tunnel**, without changing its bind address: it stays on `127.0.0.1`, and
 everything still runs on your computer.
 
-<Screenshot src="/screenshots/mobile-access.png" alt="The Mobile access dialog: a drawing of a mobile device reaching this computer through a private relay, the tunnel on, a QR code to add a device, the code's expiry, a paired iPhone with a Sign out link, and a Stop the tunnel button" caption="Mobile access, from the persona menu. The drawing follows your setup: the missing piece (dev tunnels CLI, sign-in), the tunnel off, waiting for a first device, or requests and answers flowing once a device is paired." />
+<Screenshot src="/screenshots/mobile-access.png" alt="The Remote access dialog: a drawing of a device reaching this computer through a private relay, the tunnel on, a QR code to add a device, the code's expiry, a paired iPhone with a Sign out link, and a Stop the tunnel button" caption="Remote access, from the persona menu. The drawing follows your setup: the missing piece (dev tunnels CLI, sign-in), the tunnel off, waiting for a first device, or requests and answers flowing once a device is paired." />
 
 1. Install the dev tunnels CLI once (`brew install --cask devtunnel` on macOS,
    `winget install Microsoft.devtunnel` on Windows,
    `curl -sL https://aka.ms/DevTunnelCliInstall | bash` on Linux) and sign in
-   with `devtunnel user login`. Mobile access shows these commands, with a copy
+   with `devtunnel user login`. Remote access shows these commands, with a copy
    button, until it finds the CLI and your sign-in.
-2. In the persona menu, choose **Mobile access**, then **Start the tunnel**.
-3. Scan the QR code with the device's camera. Sign in with the account that
-   owns the tunnel: Precursor opens, and the device stays paired.
+2. In the persona menu, choose **Remote access**, then **Start the tunnel**.
+3. Scan the QR code with the device's camera, or, on a device without one (a
+   computer, a tablet), copy the link shown under the code with its copy button
+   and open it there. Sign in with the account that owns the tunnel: Precursor
+   opens, and the device stays paired.
 4. Add it to the home screen.
 
 The first device's QR code shows on its own. After that, the dialog lists the
-paired devices and shows a code only when you choose **Add a mobile device**.
+paired devices and shows a code only when you choose **Add a device**.
 A new device is named after its system and browser ("iPhone · Safari");
 double-click a name to rename it.
 
@@ -77,7 +79,7 @@ one by one, or all at once when you stop the tunnel. The tunnel keeps its
 address across restarts, comes back on when Precursor restarts, and is
 restarted by itself when it drops.
 
-From the phone, some features stay on the computer: Mobile access itself, the
+From the phone, some features stay on the computer: Remote access itself, the
 plugin installer, MCP over HTTP and the **Open in VS Code** links (they open a
 path on the computer). Links that tools write to Precursor's own pages work on
 the phone too.
@@ -85,7 +87,7 @@ the phone too.
 ## Installing it to the home screen
 
 **Add to Home Screen** gives a standalone window (web manifest and icons are
-included), with the Precursor icon on iOS too, even through Mobile access. Your phone must reach the machine running Precursor, which binds to
+included), with the Precursor icon on iOS too, even through Remote access. Your phone must reach the machine running Precursor, which binds to
 localhost by default — see [configuration](/guide/configuration) to change the
 bind host, and the [security model](/reference/architecture#security-deployment-model)
 before you do.

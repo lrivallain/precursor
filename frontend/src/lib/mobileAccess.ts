@@ -1,4 +1,4 @@
-// The Mobile access dialog's open flag and the pure rules behind it (issue #521).
+// The Remote access dialog's open flag and the pure rules behind it (issue #521).
 import { useEffect, useSyncExternalStore } from "react";
 import { remoteApi } from "./remoteAccessApi";
 import { Emitter } from "./externalStore";
@@ -41,13 +41,13 @@ export function tunnelSummary(status: TunnelStatus | null, pairedDevices = 0): s
     case "signed_out":
       return "Sign in to dev tunnels on this computer first.";
     case "stopped":
-      return "Off. Start it to open Precursor from a mobile device.";
+      return "Off. Start it to open Precursor from another device.";
     case "starting":
       return "Starting the tunnel…";
     case "active":
       return pairedDevices > 0
         ? "On. Your paired devices can open Precursor."
-        : "On. Scan the code with your mobile device's camera.";
+        : "On. Scan the code, or copy the link, on the device to pair.";
     case "error":
       return status.error ?? "The tunnel stopped.";
   }
@@ -121,7 +121,7 @@ export function tunnelScene(
   state: TunnelStatus["state"] | undefined,
   pairedDevices: number,
 ): TunnelScene {
-  const base = { phone: "Your mobile device", relay: "Private relay", computer: "This computer" };
+  const base = { phone: "Your device", relay: "Private relay", computer: "This computer" };
   switch (state) {
     case "missing_cli":
       return { ...base, mode: "missing", relay: "devtunnel not installed" };
@@ -138,7 +138,7 @@ export function tunnelScene(
             mode: "live",
             phone: pairedDevices === 1 ? "1 paired device" : `${pairedDevices} paired devices`,
           }
-        : { ...base, mode: "waiting", phone: "Scan to pair" };
+        : { ...base, mode: "waiting", phone: "Scan or open the link" };
     default:
       return { ...base, mode: "off", relay: "Tunnel off" };
   }

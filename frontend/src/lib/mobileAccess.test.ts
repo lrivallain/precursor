@@ -94,7 +94,7 @@ describe("tunnelScene", () => {
     expect(tunnelScene("signed_out", 0)).toMatchObject({ mode: "missing", relay: "Not signed in" });
   });
   it("waits for a first phone, then shows the paired ones", () => {
-    expect(tunnelScene("active", 0)).toMatchObject({ mode: "waiting", phone: "Scan to pair" });
+    expect(tunnelScene("active", 0)).toMatchObject({ mode: "waiting", phone: "Scan or open the link" });
     expect(tunnelScene("active", 1)).toMatchObject({ mode: "live", phone: "1 paired device" });
     expect(tunnelScene("active", 3)).toMatchObject({ mode: "live", phone: "3 paired devices" });
   });
