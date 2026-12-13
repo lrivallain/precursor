@@ -1,0 +1,1 @@
+- **Remote access: pair a device without a camera.** "Mobile access" is now "Remote access". A new pairing code shows its QR code and the same one-time link, with a copy button, so a computer or a tablet without a camera can join the running instance by opening the link.

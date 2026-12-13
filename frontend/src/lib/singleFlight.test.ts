@@ -10,7 +10,7 @@ describe("singleFlight", () => {
       return new Promise<string>((resolve) => (release = resolve));
     });
     const first = mint(); // e.g. the polling tick
-    const second = mint(); // "Add a mobile device" clicked meanwhile
+    const second = mint(); // "Add a device" clicked meanwhile
     release("code-1");
     expect(await first).toBe("code-1");
     expect(await second).toBe("code-1");

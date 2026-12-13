@@ -35,7 +35,7 @@ _PAIR_PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <body style="font-family:system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem">
 <h1>Pair this device</h1>
 <p>This Precursor only opens on devices paired with it. On your computer, open
-<strong>Mobile access</strong> from the persona menu and scan the QR code.</p>
+<strong>Remote access</strong> from the persona menu, then scan the QR code or open the link.</p>
 </body></html>"""
 
 # A long-lived response re-checks at least this often, so a session that

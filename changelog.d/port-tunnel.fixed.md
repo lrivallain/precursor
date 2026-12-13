@@ -1,0 +1,1 @@
+- **Remote access follows the port Precursor runs on.** Started with `--port` (or on a port picked because the default was busy), Precursor opened its tunnel to the default port, so pairing links reached another instance, or nothing. The tunnel now forwards to the port actually in use.

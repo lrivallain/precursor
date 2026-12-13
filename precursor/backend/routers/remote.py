@@ -42,7 +42,7 @@ _PAIR_FAILED = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Precursor</title></head>
 <body style="font-family:system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem">
 <h1>This link can't be used</h1><p>It has expired or was already used. On your computer,
-open <strong>Mobile access</strong> again for a new QR code.</p></body></html>"""
+open <strong>Remote access</strong> again for a new code.</p></body></html>"""
 
 
 def _session_read(entry: store.RemoteSession) -> RemoteSessionRead:

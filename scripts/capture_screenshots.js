@@ -1537,7 +1537,7 @@ const scenes = {
   },
 
   // The same screen with the navigation drawer pulled out over it.
-  // Persona menu > Mobile access, with the tunnel up: the QR code to scan and
+  // Persona menu > Remote access, with the tunnel up: the QR code to scan and
   // a paired phone. Tunnel, device and QR are mocked (mobile_access_fixture).
   "mobile-access": {
     viewport: { width: 1440, height: 900 },
@@ -1545,10 +1545,10 @@ const scenes = {
       await mockMobileAccess(page);
       await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
       await page.getByRole("button", { name: /^Open user menu/ }).first().click();
-      await page.getByRole("menuitem", { name: "Mobile access", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Mobile access", exact: true });
+      await page.getByRole("menuitem", { name: "Remote access", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Remote access", exact: true });
       // With a device already paired, the QR code is on request.
-      await dialog.getByRole("button", { name: "Add a mobile device" }).click();
+      await dialog.getByRole("button", { name: "Add a device" }).click();
       await dialog.locator("img").evaluate((image) => image.decode());
       await page.mouse.move(0, 0);
       await sleep(400);

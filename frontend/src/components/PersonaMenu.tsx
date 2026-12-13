@@ -5,7 +5,7 @@ import {
   Keyboard,
   Settings as SettingsIcon,
   ShieldCheck,
-  Smartphone,
+  MonitorSmartphone,
   Sparkles,
   User,
 } from "lucide-react";
@@ -301,7 +301,7 @@ function PersonaMenuPopover({
   onShortcuts,
   onMobileAccess,
 }: PopoverProps) {
-  // Hidden on a page opened through the tunnel: Mobile access is local-only.
+  // Hidden on a page opened through the tunnel: Remote access is local-only.
   const local = useRemoteContext() === false;
   // Expanded sidebar: popover floats above the persona row, anchored to its
   // left edge. Collapsed sidebar: it sits to the right of the rail so it does
@@ -335,8 +335,8 @@ function PersonaMenuPopover({
           onClick={onMobileAccess}
           className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-surface"
         >
-          <Smartphone size={14} className="text-muted" />
-          <span>Mobile access</span>
+          <MonitorSmartphone size={14} className="text-muted" />
+          <span>Remote access</span>
         </button>
       )}
       {onShortcuts && (

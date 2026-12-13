@@ -1,4 +1,4 @@
-import { Check, Copy, Play, Plus, Smartphone, Square, X } from "lucide-react";
+import { Check, Copy, MonitorSmartphone, Play, Plus, Square, X } from "lucide-react";
 import {
   closeMobileAccess,
   installCommands,
@@ -49,9 +49,9 @@ function MobileAccessModal({ onClose }: { onClose: () => void }) {
       panelClassName="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-xl"
     >
       <div className="flex items-center gap-2 mb-3">
-        <Smartphone size={18} className="text-muted" />
+        <MonitorSmartphone size={18} className="text-muted" />
         <h2 id="mobile-access-title" className="text-base font-semibold flex-1">
-          Mobile access
+          Remote access
         </h2>
         <button type="button" onClick={onClose} aria-label="Close" data-tooltip="Close">
           <X size={16} />
@@ -111,7 +111,7 @@ function Commands({ commands }: { commands: SetupCommand[] }) {
   );
 }
 
-/** The QR code: on its own for the first device, then on "Add a mobile device". */
+/** The QR code: on its own for the first device, then on "Add a device". */
 function PairingArea({ access }: { access: MobileAccess }) {
   const first = access.devices.length === 0;
   if (!first && !access.code) {
@@ -124,12 +124,41 @@ function PairingArea({ access }: { access: MobileAccess }) {
           onClick={access.addDevice}
         >
           <Plus size={14} />
-          Add a mobile device
+          Add a device
         </button>
       </div>
     );
   }
   return <Pairing code={access.code} onNewCode={access.newCode} onCancel={first ? undefined : access.cancelAdd} />;
+}
+
+/** The pairing link as text with a copy button: for a device that can't scan (a PC, a tablet without a camera). */
+function PairingLink({ url }: { url: string }) {
+  const [copied, flash] = useFlash<boolean>(1500);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      flash(true);
+    } catch {
+      // Clipboard unavailable (insecure context, permission): the link stays selectable.
+    }
+  }
+  return (
+    <div className="flex w-full items-center gap-2 rounded border border-border bg-bg px-2 py-1.5">
+      <code className="min-w-0 flex-1 select-all truncate font-mono text-xs" data-testid="pairing-link">
+        {url}
+      </code>
+      <button
+        type="button"
+        className="shrink-0 rounded p-1 text-muted hover:bg-surface hover:text-text"
+        aria-label="Copy the pairing link"
+        data-tooltip={copied ? "Copied!" : "Copy the link"}
+        onClick={() => void copy()}
+      >
+        {copied ? <Check size={14} className="text-green-500" /> : <Copy size={14} />}
+      </button>
+    </div>
+  );
 }
 
 function Pairing({ code, onNewCode, onCancel }: {
@@ -143,12 +172,14 @@ function Pairing({ code, onNewCode, onCancel }: {
     <div className="flex flex-col items-center gap-2 mb-3">
       <img
         src={`data:image/svg+xml;utf8,${encodeURIComponent(code.qr_svg)}`}
-        alt="QR code to pair a mobile device"
+        alt="QR code to pair a device"
         className="w-48 h-48 rounded bg-white p-1"
       />
+      <PairingLink url={code.url} />
       <p className="text-xs text-muted text-center">
-        Works once, until {expires}. Your device asks you to sign in with the Microsoft account that
-        owns the tunnel, then opens Precursor.
+        Scan the code, or copy the link and open it on the device (a computer, a tablet without a
+        camera). Works once, until {expires}. The device asks you to sign in with the Microsoft
+        account that owns the tunnel, then opens Precursor.
       </p>
       <div className="flex gap-4">
         <button type="button" className="text-xs underline" onClick={onNewCode}>

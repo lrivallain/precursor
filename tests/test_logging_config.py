@@ -182,6 +182,36 @@ def test_the_production_path_asks_for_the_log_file(monkeypatch: pytest.MonkeyPat
     assert seen["log_file"] == log_path()
 
 
+def test_the_production_path_gives_the_bound_port_to_the_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The tunnel forwards to `settings.port`: it must be the port actually bound
+    (`--port`, or an auto-bumped one), not the one read before the flags."""
+    from precursor.backend import __main__ as entry
+    from precursor.backend.config import get_settings
+
+    monkeypatch.setenv("PRECURSOR_PORT", "8000")
+    get_settings.cache_clear()
+    assert get_settings().port == 8000  # cached, as after the argparse defaults
+
+    seen: list[int] = []
+    monkeypatch.setattr(
+        entry,
+        "configure_logging",
+        lambda _level, **_k: {"version": 1, "handlers": {}, "root": {"handlers": []}},
+    )
+    monkeypatch.setattr(entry, "_ensure_frontend_built", lambda **_k: True)
+    monkeypatch.setattr(entry, "_resolve_port", lambda *_a, **_k: 8123)
+    monkeypatch.setattr(entry, "_announce_when_ready", lambda **_k: None)
+    monkeypatch.setattr(entry.uvicorn, "run", lambda *_a, **_k: seen.append(get_settings().port))
+
+    try:
+        entry._run_prod("127.0.0.1", 8123, "info", strict_port=False, open_browser=False)
+    finally:
+        get_settings.cache_clear()
+    assert seen == [8123]
+
+
 def test_a_second_instance_leaves_the_log_to_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
     """A rotating handler assumes one writer, and a busy port auto-bumps rather
     than refusing — so a second instance must not take the first one's log."""

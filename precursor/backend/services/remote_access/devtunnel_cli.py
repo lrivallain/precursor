@@ -62,7 +62,7 @@ async def create_tunnel() -> str:
     created it through, after a Microsoft sign-in.
     """
     tunnel_id = f"precursor-{secrets.token_hex(4)}"
-    code, out = await run("create", tunnel_id, "--description", "Precursor mobile access")
+    code, out = await run("create", tunnel_id, "--description", "Precursor remote access")
     if code != 0:
         raise DevTunnelError(f"Could not create the tunnel: {out.strip()[-300:]}")
     return tunnel_id
