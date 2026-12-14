@@ -63,7 +63,7 @@ def _access_failure(failed: dict[str, str]) -> str:
     return f"No configured model is reachable ({first})"
 
 
-@router.get("/models",response_model=list[LLMModelRead])
+@router.get("/models", response_model=list[LLMModelRead])
 async def list_models(
     provider: str | None = None,
     verify: bool = False,

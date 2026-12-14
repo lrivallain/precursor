@@ -7,12 +7,13 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from openai import APIStatusError
 
 from precursor.backend.routers import llm as llm_router
 from precursor.backend.services import azure_cli
 from precursor.backend.services.llm import azure_foundry
-from precursor.backend.services.llm.base import LLMError, TextDeltaEvent
+from precursor.backend.services.llm.base import LLMError, LLMModel, TextDeltaEvent
 from precursor.backend.services.llm.registry import PROVIDERS
 
 
@@ -542,3 +543,72 @@ async def test_claude_deployments_advertise_effort_levels(
     models = {m.id: m for m in await provider.list_models()}
     assert models["claude-opus-5-5"].supported_reasoning_efforts == azure_foundry.CLAUDE_EFFORTS
     assert models["gpt-6"].supported_reasoning_efforts == []
+
+
+async def test_probe_tries_the_other_operation_whatever_the_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(azure_foundry, "AsyncAzureOpenAI", lambda **_: SimpleNamespace())
+    provider = azure_foundry.AzureFoundryProvider(
+        endpoint="https://res.openai.azure.com", api_key="k", deployment="x"
+    )
+    calls: list[str] = []
+
+    async def chat(name: str) -> None:
+        calls.append("chat")
+        raise LLMError("not a chat model")
+
+    async def embedding(name: str) -> None:
+        calls.append("embedding")
+
+    monkeypatch.setattr(provider, "_probe_chat", chat)
+    monkeypatch.setattr(provider, "_probe_embedding", embedding)
+    # An embedding deployment with an arbitrary name is found by the fallback…
+    assert await provider._probe("search-vectors") == ""
+    assert calls == ["chat", "embedding"]
+    # …and a name that says "embedding" is tried as one first.
+    calls.clear()
+    assert await provider._probe("embedding-helper") == ""
+    assert calls == ["embedding"]
+
+    async def embedding_fails(name: str) -> None:
+        raise LLMError("denied")
+
+    monkeypatch.setattr(provider, "_probe_embedding", embedding_fails)
+    assert await provider._probe("anything") == "not a chat model"
+
+
+async def _router_models(monkeypatch: pytest.MonkeyPatch, failed: dict[str, str], verify: bool):
+    provider = SimpleNamespace(
+        name="azure_foundry",
+        list_models=AsyncMock(
+            return_value=[LLMModel(id="a", name="a"), LLMModel(id="b", name="b")]
+        ),
+        verify_models=AsyncMock(return_value=failed),
+    )
+    monkeypatch.setattr(llm_router, "get_llm_provider", AsyncMock(return_value=provider))
+    return await llm_router.list_models(
+        provider="azure_foundry", verify=verify, session=SimpleNamespace()
+    ), provider
+
+
+async def test_verify_route_branches(monkeypatch: pytest.MonkeyPatch) -> None:
+    models, provider = await _router_models(monkeypatch, {"b": "404"}, verify=False)
+    assert [m.id for m in models] == ["a", "b"]
+    provider.verify_models.assert_not_awaited()  # off unless asked for
+
+    models, _ = await _router_models(monkeypatch, {"b": "404"}, verify=True)
+    assert [m.id for m in models] == ["a"]  # partial: unreachable ones dropped
+
+    with pytest.raises(HTTPException) as err:
+        await _router_models(monkeypatch, {"a": "401", "b": "404"}, verify=True)
+    assert err.value.status_code == 502
+    assert "401" in err.value.detail
+
+    provider.verify_models.side_effect = azure_foundry.AzureCliError("Azure CLI not found.")
+    monkeypatch.setattr(llm_router, "get_llm_provider", AsyncMock(return_value=provider))
+    with pytest.raises(HTTPException) as err:
+        await llm_router.list_models(
+            provider="azure_foundry", verify=True, session=SimpleNamespace()
+        )
+    assert "Azure CLI not found" in err.value.detail

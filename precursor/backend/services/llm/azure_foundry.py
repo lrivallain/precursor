@@ -61,7 +61,8 @@ DEFAULT_API_VERSION = "2024-10-21"
 RESPONSES_API_VERSION = "2025-04-01-preview"
 TOKEN_RESOURCE = azure_cli.COGNITIVE_SERVICES_RESOURCE
 _PROBE_TIMEOUT_SECONDS = 60.0
-_V1_ENDPOINT_RE =re.compile(r"/openai/v1/?$", re.IGNORECASE)
+_PROBE_MAX_TOKENS = 32
+_V1_ENDPOINT_RE = re.compile(r"/openai/v1/?$", re.IGNORECASE)
 
 
 Surface = Literal["chat", "responses", "messages"]
@@ -284,27 +285,41 @@ class AzureFoundryProvider:
         return {name: err for name, err in zip(self._deployments, results, strict=True) if err}
 
     async def _probe(self, name: str) -> str:
-        """Send the smallest request that proves access; ``""`` when it works."""
-        try:
-            async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
-                if "embedding" in name.lower():
-                    await self.embed(["ping"], model=name)
-                    return ""
-                stream = self.stream_chat_with_tools(
-                    model=name, messages=[ChatMessage(role="user", content="ping")], tools=()
-                )
-                try:
-                    async for _ in stream:
-                        break
-                finally:
-                    await stream.aclose()
-            return ""
-        except AzureCliError:
-            raise
-        except TimeoutError:
-            return "timed out"
-        except Exception as exc:
-            return str(exc) or type(exc).__name__
+        """Prove access with the smallest request; ``""`` when it works.
+
+        A deployment name says nothing certain about what it serves, so the
+        operation its name suggests is tried first and the other one second.
+        """
+        order = [self._probe_chat, self._probe_embedding]
+        if "embedding" in name.lower():
+            order.reverse()
+        first = ""
+        for probe in order:
+            try:
+                async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
+                    await probe(name)
+                return ""
+            except AzureCliError:
+                raise
+            except TimeoutError:
+                first = first or "timed out"
+            except Exception as exc:
+                first = first or str(exc) or type(exc).__name__
+        return first
+
+    async def _probe_chat(self, name: str) -> None:
+        # Read the stream to its end (capped to a few tokens) rather than
+        # abandoning it, so the HTTP response is always closed.
+        async for _ in self.stream_chat_with_tools(
+            model=name,
+            messages=[ChatMessage(role="user", content="ping")],
+            tools=(),
+            request_options={"max_completion_tokens": _PROBE_MAX_TOKENS},
+        ):
+            pass
+
+    async def _probe_embedding(self, name: str) -> None:
+        await self.embed(["ping"], model=name)
 
     async def list_models(self) -> list[LLMModel]:
         # This is a configured list, not a remotely verified deployment catalog.
