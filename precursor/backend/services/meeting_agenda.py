@@ -228,7 +228,7 @@ async def fetch_agenda(
                 return False, [], f"Couldn't read the agenda: {exc}"
             raw.extend(_events_from(_result_to_json(result)))
         # An event running across "now" shows up in both windows: keep one.
-        unique = {(e.get("id"), str((e.get("start") or {}).get("dateTime"))): e for e in raw}
+        unique = {(e.get("id"), _iso(e.get("start"))): e for e in raw}
         events = [_normalize_event(e) for e in unique.values()]
         events.sort(key=lambda e: e["start"] or "")
         return True, events, None
