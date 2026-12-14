@@ -28,12 +28,13 @@ def _az_output(token: str = "tok", expires_on: float | None = None) -> bytes:
 async def test_cli_token_uses_default_tenant_and_caches(monkeypatch: pytest.MonkeyPatch) -> None:
     exec_mock = AsyncMock(return_value=_FakeProc(_az_output()))
     monkeypatch.setattr(azure_cli.asyncio, "create_subprocess_exec", exec_mock)
+    monkeypatch.setattr(azure_cli.shutil, "which", lambda name: r"C:\bin\az.cmd")
     provider = azure_cli.AzureCliTokenProvider("")
     assert await provider() == "tok"
     assert await provider() == "tok"
     assert exec_mock.await_count == 1
     args = exec_mock.await_args.args
-    assert args[0] == "az"
+    assert args[0] == r"C:\bin\az.cmd"
     assert "--tenant" not in args
     assert azure_cli.COGNITIVE_SERVICES_RESOURCE in args
 

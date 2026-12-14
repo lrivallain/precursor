@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 import time
 
 COGNITIVE_SERVICES_RESOURCE = "https://cognitiveservices.azure.com"
@@ -18,6 +19,7 @@ _TOKEN_TIMEOUT_SECONDS = 30.0
 _REFRESH_MARGIN_SECONDS = 300.0
 _FALLBACK_TTL_SECONDS = 300.0
 _TENANT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_RESOURCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:/._-]*$")
 
 
 class AzureCliError(Exception):
@@ -83,9 +85,15 @@ class AzureCliTokenProvider:
         args = ["account", "get-access-token", "--resource", self._resource, "--output", "json"]
         if self._tenant:
             args += ["--tenant", self._tenant]
+        if not _RESOURCE_RE.match(self._resource):
+            # On Windows `az` is a .cmd script run through cmd.exe: keep shell
+            # metacharacters out of a resource an MCP server advertised.
+            raise self.error("Invalid Azure resource.")
         try:
+            # `which` honours PATHEXT: on Windows `az` is `az.cmd`, which
+            # CreateProcess alone doesn't find for a bare "az".
             proc = await asyncio.create_subprocess_exec(
-                "az",
+                shutil.which("az") or "az",
                 *args,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
