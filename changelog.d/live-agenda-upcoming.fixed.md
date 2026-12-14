@@ -1,0 +1,1 @@
+- **Today's meetings no longer hidden by old ones.** The live start screen and Context tab fetch the past week and what's current or upcoming separately, so a busy calendar can no longer fill the list with old meetings only.

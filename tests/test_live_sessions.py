@@ -1280,6 +1280,28 @@ def test_agenda_list_omits_full_body(monkeypatch) -> None:  # type: ignore[no-un
     assert "body" not in events[0]
 
 
+def test_agenda_fetches_upcoming_and_past_separately(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+    from datetime import timedelta
+
+    from precursor.backend.clock import utcnow
+    from precursor.backend.services.meeting_agenda import fetch_agenda
+
+    def respond(path: str) -> dict:  # type: ignore[type-arg]
+        ev = "future" if "asc" in path else "old"
+        return {"results": [{"data": {"value": [{"id": ev, "subject": ev}]}, "statusCode": 200}]}
+
+    bundle = _fake_agenda_workiq(monkeypatch, respond)
+    now = utcnow()
+    start = f"{now - timedelta(days=7):%Y-%m-%dT%H:%M:%SZ}"
+    end = f"{now + timedelta(days=1):%Y-%m-%dT%H:%M:%SZ}"
+    _, events, _ = asyncio.run(fetch_agenda(start, end))
+    # A busy past can't crowd out what's current or upcoming: one call each.
+    assert len(bundle.paths) == 2
+    assert "%20asc" in bundle.paths[0] and "%20desc" in bundle.paths[1]
+    assert {e["id"] for e in events} == {"future", "old"}
+
+
 def test_fetch_event_body_unwraps_single_event(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     import asyncio
 
