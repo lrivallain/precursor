@@ -1,0 +1,1 @@
+- **"Apply & refresh models" now checks Azure Foundry access.** It signs in (surfacing a missing Azure CLI or an expired `az login` right there) and probes each deployment, listing only the ones that answer instead of echoing the names you typed.

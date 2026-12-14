@@ -58,16 +58,35 @@ async def list_providers(
     ]
 
 
-@router.get("/models", response_model=list[LLMModelRead])
+def _access_failure(failed: dict[str, str]) -> str:
+    first = ", ".join(f"{name}: {err[:200]}" for name, err in list(failed.items())[:3])
+    return f"No configured model is reachable ({first})"
+
+
+@router.get("/models",response_model=list[LLMModelRead])
 async def list_models(
-    provider: str | None = None, session: AsyncSession = Depends(get_session)
+    provider: str | None = None,
+    verify: bool = False,
+    session: AsyncSession = Depends(get_session),
 ) -> list[LLMModelRead]:
+    """The provider's models. ``verify`` also proves access to each one, for
+    providers whose list is configured rather than discovered (Azure Foundry)."""
     llm = await get_llm_provider(session, override_provider=provider, strict=provider is not None)
     lister = getattr(llm, "list_models", None)
     if lister is None:
         return []
     try:
         models = await lister()
+        verifier = getattr(llm, "verify_models", None) if verify else None
+        if verifier is not None:
+            failed = await verifier()
+            if failed and len(failed) == len(models):
+                raise HTTPException(status_code=502, detail=_access_failure(failed))
+            if failed:
+                logger.warning("Models unreachable on %s: %s", llm.name, failed)
+            models = [m for m in models if m.id not in failed]
+    except HTTPException:
+        raise
     except Exception as exc:  # network / auth failures shouldn't 500 the UI
         logger.warning("Failed to fetch model catalog from %s: %s", llm.name, exc)
         raise HTTPException(status_code=502, detail=f"catalog fetch failed: {exc}") from exc

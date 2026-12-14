@@ -17,13 +17,17 @@ export function useModelCatalog() {
 
   // `share` seeds the shared store used by the composer picker — only safe when
   // the fetched list reflects the *saved* provider, not an unsaved preview.
-  async function loadModels(provider: string, { share = false }: { share?: boolean } = {}): Promise<LLMModel[]> {
+  // `verify` makes the server prove access to each model (the Apply button).
+  async function loadModels(
+    provider: string,
+    { share = false, verify = false }: { share?: boolean; verify?: boolean } = {},
+  ): Promise<LLMModel[]> {
     const current = ++request.current;
     setModelsLoading(true);
     setModelsError(null);
     setModels([]);
     try {
-      const list = await api.llm.listModels(provider);
+      const list = await api.llm.listModels(provider, verify);
       if (current !== request.current) return list;
       setModels(list);
       modelsStore.adopt(list, provider);

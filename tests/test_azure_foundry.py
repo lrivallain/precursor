@@ -506,6 +506,32 @@ def test_messages_client_targets_the_resource_root_and_ignores_sdk_env(
     assert azure_foundry.os.environ["ANTHROPIC_FOUNDRY_RESOURCE"] == "someone-else"
 
 
+async def test_verify_surfaces_sign_in_failure_and_drops_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(azure_foundry, "AsyncAzureOpenAI", lambda **_: SimpleNamespace())
+    cli = azure_foundry.AzureFoundryProvider(
+        endpoint="https://res.openai.azure.com", deployment="a"
+    )
+
+    async def no_cli(self: object) -> str:
+        raise azure_foundry.AzureCliError("Azure CLI not found.")
+
+    monkeypatch.setattr(azure_foundry.AzureCliTokenProvider, "__call__", no_cli)
+    with pytest.raises(azure_foundry.AzureCliError):
+        await cli.verify_models()
+
+    keyed = azure_foundry.AzureFoundryProvider(
+        endpoint="https://res.openai.azure.com", api_key="k", deployment="ok, bad"
+    )
+
+    async def probe(name: str) -> str:
+        return "404 not found" if name == "bad" else ""
+
+    monkeypatch.setattr(keyed, "_probe", probe)
+    assert await keyed.verify_models() == {"bad": "404 not found"}
+
+
 async def test_claude_deployments_advertise_effort_levels(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
