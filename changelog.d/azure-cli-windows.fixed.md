@@ -1,0 +1,1 @@
+- **Azure CLI sign-in on Windows.** Foundry models and Azure Speech now find `az` when it is installed as `az.cmd`, instead of reporting "Azure CLI not found".
