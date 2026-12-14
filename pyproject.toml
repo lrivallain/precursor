@@ -36,7 +36,7 @@ dependencies = [
     # keyword-only, and FastAPI (0.165.1 and earlier, which require
     # `opentelemetry-api>=1.44` uncapped) still passes them positionally, so
     # every request crashes on a fresh install. Lift once FastAPI is fixed.
-    "opentelemetry-api<1.46",
+    "opentelemetry-api<1.47",
     "uvicorn[standard]>=0.49",
     "sqlalchemy[asyncio]>=2.0",
     "aiosqlite>=0.22",
