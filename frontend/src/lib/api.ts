@@ -1107,8 +1107,8 @@ export const api = {
 
   llm: {
     // LLM
-    listModels: (provider?: string) =>
-      call("GET /api/llm/models", { query: { provider: provider || undefined } }),
+    listModels: (provider?: string, verify = false) =>
+      call("GET /api/llm/models", { query: { provider: provider || undefined, verify: verify || undefined } }),
     listProviders: (includeDisabled = false) =>
       call("GET /api/llm/providers", { query: { include_disabled: includeDisabled || undefined } }),
   },

@@ -4770,6 +4770,7 @@ export interface Operations {
   "GET /api/llm/models": {
     query?: {
       provider?: string | null;
+      verify?: boolean;
     };
     response: LLMModelRead[];
   };

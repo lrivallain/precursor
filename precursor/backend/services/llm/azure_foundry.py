@@ -30,6 +30,7 @@ tenant, and hands the SDK a refreshable Entra ID token.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -59,6 +60,8 @@ from precursor.backend.services.llm.base import (
 DEFAULT_API_VERSION = "2024-10-21"
 RESPONSES_API_VERSION = "2025-04-01-preview"
 TOKEN_RESOURCE = azure_cli.COGNITIVE_SERVICES_RESOURCE
+_PROBE_TIMEOUT_SECONDS = 60.0
+_PROBE_MAX_TOKENS = 32
 _V1_ENDPOINT_RE = re.compile(r"/openai/v1/?$", re.IGNORECASE)
 
 
@@ -138,6 +141,7 @@ class AzureFoundryProvider:
         self._deployment = self._deployments[0] if self._deployments else ""
         endpoint = endpoint.strip().rstrip("/")
         credential: Any = api_key or AzureCliTokenProvider(tenant)
+        self._credential = credential
         v1 = bool(_V1_ENDPOINT_RE.search(endpoint))
         # Either API may serve a deployment whatever the URL style, so the other
         # one is the fallback; the surface that last worked is remembered per model.
@@ -268,6 +272,54 @@ class AzureFoundryProvider:
         self, texts: Sequence[str], *, model: str, dimensions: int | None = None
     ) -> EmbeddingResult:
         return await embed_openai(self._client, texts, model=model, dimensions=dimensions)
+
+    async def verify_models(self) -> dict[str, str]:
+        """Probe every configured deployment; map each unreachable one to why.
+
+        Sign-in failures (no Azure CLI, expired ``az login``) are raised as is,
+        since they would fail every deployment the same way.
+        """
+        if isinstance(self._credential, AzureCliTokenProvider):
+            await self._credential()
+        results = await asyncio.gather(*(self._probe(name) for name in self._deployments))
+        return {name: err for name, err in zip(self._deployments, results, strict=True) if err}
+
+    async def _probe(self, name: str) -> str:
+        """Prove access with the smallest request; ``""`` when it works.
+
+        A deployment name says nothing certain about what it serves, so the
+        operation its name suggests is tried first and the other one second.
+        """
+        order = [self._probe_chat, self._probe_embedding]
+        if "embedding" in name.lower():
+            order.reverse()
+        first = ""
+        for probe in order:
+            try:
+                async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
+                    await probe(name)
+                return ""
+            except AzureCliError:
+                raise
+            except TimeoutError:
+                first = first or "timed out"
+            except Exception as exc:
+                first = first or str(exc) or type(exc).__name__
+        return first
+
+    async def _probe_chat(self, name: str) -> None:
+        # Read the stream to its end (capped to a few tokens) rather than
+        # abandoning it, so the HTTP response is always closed.
+        async for _ in self.stream_chat_with_tools(
+            model=name,
+            messages=[ChatMessage(role="user", content="ping")],
+            tools=(),
+            request_options={"max_completion_tokens": _PROBE_MAX_TOKENS},
+        ):
+            pass
+
+    async def _probe_embedding(self, name: str) -> None:
+        await self.embed(["ping"], model=name)
 
     async def list_models(self) -> list[LLMModel]:
         # This is a configured list, not a remotely verified deployment catalog.

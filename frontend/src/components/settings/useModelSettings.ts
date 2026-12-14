@@ -69,7 +69,7 @@ export function useModelSettings({ settings, adopt }: LoadedSettings) {
       adopt(updated);
       setProviderConfig(updated.llm_providers ?? {});
       setClearedSecrets([]);
-      await loadModels(provider, { share: true });
+      await loadModels(provider, { share: true, verify: true });
       modelsStore.applySettings(updated);
     } catch (e) {
       setModelsError(e instanceof Error ? e.message : String(e));
