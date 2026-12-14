@@ -157,6 +157,19 @@ def _normalize_event(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _calendar_path(start: str, end: str, order: str) -> str:
+    return (
+        "/me/calendarView"
+        f"?startDateTime={start}"
+        f"&endDateTime={end}"
+        # No full ``body``: a week of HTML invites overflows a single MCP
+        # response. It's fetched per meeting on link (``fetch_event_body``).
+        "&$select=subject,start,end,organizer,attendees,isOnlineMeeting,"
+        "onlineMeeting,bodyPreview"
+        f"&$orderby=start/dateTime%20{order}&$top=100"
+    )
+
+
 async def fetch_agenda(
     start_iso: str | None = None, end_iso: str | None = None
 ) -> tuple[bool, list[dict[str, Any]], str | None]:
@@ -189,31 +202,35 @@ async def fetch_agenda(
             day = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
             start = f"{day:%Y-%m-%dT%H:%M:%SZ}"
             end = f"{day + timedelta(days=1):%Y-%m-%dT%H:%M:%SZ}"
-        path = (
-            "/me/calendarView"
-            f"?startDateTime={start}"
-            f"&endDateTime={end}"
-            # No full ``body``: a week of HTML invites overflows a single MCP
-            # response. It's fetched per meeting on link (``fetch_event_body``).
-            "&$select=subject,start,end,organizer,attendees,isOnlineMeeting,"
-            "onlineMeeting,bodyPreview"
-            "&$orderby=start/dateTime&$top=100"
-        )
-        try:
-            if "fetch" in tool_names:
-                result = await bundle.call_tool(WORKIQ_SERVER, "fetch", {"entityUrls": [path]})
-            elif "call_function" in tool_names:
-                result = await bundle.call_tool(
-                    WORKIQ_SERVER, "call_function", {"functionUrl": path}
-                )
-            else:
-                return False, [], "WorkIQ doesn't expose a calendar tool."
-        except Exception as exc:
-            logger.info("WorkIQ agenda call failed: %s", exc)
-            return False, [], f"Couldn't read the agenda: {exc}"
-
-        data = _result_to_json(result)
-        events = [_normalize_event(e) for e in _events_from(data)]
+        # Two windows, so a busy past week can't push today's and upcoming
+        # meetings out of the 100-row page: now onwards (soonest first) and the
+        # past (newest first, so a cut drops the oldest).
+        now_iso = f"{utcnow():%Y-%m-%dT%H:%M:%SZ}"
+        windows: list[tuple[str, str, str]] = []
+        if end > now_iso:
+            windows.append((max(start, now_iso), end, "asc"))
+        if start < now_iso:
+            windows.append((start, min(now_iso, end), "desc"))
+        raw: list[dict[str, Any]] = []
+        for w_start, w_end, order in windows:
+            path = _calendar_path(w_start, w_end, order)
+            try:
+                if "fetch" in tool_names:
+                    result = await bundle.call_tool(WORKIQ_SERVER, "fetch", {"entityUrls": [path]})
+                elif "call_function" in tool_names:
+                    result = await bundle.call_tool(
+                        WORKIQ_SERVER, "call_function", {"functionUrl": path}
+                    )
+                else:
+                    return False, [], "WorkIQ doesn't expose a calendar tool."
+            except Exception as exc:
+                logger.info("WorkIQ agenda call failed: %s", exc)
+                return False, [], f"Couldn't read the agenda: {exc}"
+            raw.extend(_events_from(_result_to_json(result)))
+        # An event running across "now" shows up in both windows: keep one.
+        unique = {(e.get("id"), _iso(e.get("start"))): e for e in raw}
+        events = [_normalize_event(e) for e in unique.values()]
+        events.sort(key=lambda e: e["start"] or "")
         return True, events, None
     finally:
         if bundle.ephemeral:
