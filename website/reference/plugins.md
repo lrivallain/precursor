@@ -79,10 +79,10 @@ def register(registry: PluginRegistry) -> None:
 | `Topic` | the topic model |
 | `GitHubClient`, `GitHubInsufficientScopeError`, `GitHubRepoNotAccessibleError`, `IssueDetail`, `IssueComment`, `IssueLabel` | GitHub access and shared read models |
 | `require_github_repo`, `require_github_token`, `resolve_github_token`, `resolve_global_github_repo`, `resolve_issue_associations_enabled` | the same guards and resolvers core uses, so errors match |
-| `ensure_chat`, `append_chat_message`, `recent_chat_messages`, `ConversationRef`, `ChatLine` | a chat the plugin owns (created on first use, its system prompt re-applied), and its lines |
+| `ensure_chat`, `append_chat_message`, `recent_chat_messages`, `ConversationRef`, `ChatLine` | a chat the plugin owns (created on first use or after a delete or archive, its system prompt re-applied; commits), and its lines |
 | `recent_conversations`, `search_content` | the topics and chats touched last; IQ's cited excerpts for a query |
-| `start_conversation`, `PluginConversationError` | hand a subject over to a new topic, chat or agent (sub-session limits apply) |
-| `resolve_speech_service_auth`, `SpeechServiceAuth`, `SpeechAuthError` | host and headers (key or Azure CLI Entra token) to call the Azure Speech resource from the backend |
+| `start_conversation`, `PluginConversationError` | hand a subject over to a new topic, chat or agent (its turn is queued when the run limit is full) |
+| `resolve_speech_service_auth`, `SpeechServiceAuth`, `SpeechAuthError` | host and headers (key, or an Azure CLI Entra token lasting about an hour) to call the Azure Speech resource from the backend; fetch per connection, never send to the browser |
 | `PLUGIN_API_VERSION` | currently **1**; bumped on breaking changes |
 
 `precursor` ships `py.typed`, so `plugin_api` type-checks against the installed

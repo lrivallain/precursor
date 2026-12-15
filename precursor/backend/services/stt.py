@@ -3,7 +3,9 @@
 The browser talks to Azure Speech directly (via the Speech JS SDK), but must
 never hold the subscription key. This mints a **short-lived authorization
 token** for the SPA, so the secret never leaves the backend — the standard
-browser-app pattern. Two credentials are supported:
+browser-app pattern. (``speech_service_auth`` below hands credentials to
+backend code, plugins included, which must keep them server-side.) Two
+credentials are supported:
 
 * the subscription key, exchanged at the resource's STS ``issueToken`` endpoint
   for a ~10-minute token;
@@ -32,7 +34,11 @@ from precursor.backend.services.azure_cli import (
     AzureCliTokenProvider,
     check_tenant,
 )
-from precursor.backend.services.speech_settings import SpeechConfig
+from precursor.backend.services.speech_settings import (
+    SpeechConfig,
+    resolve_azure_speech_language,
+    resolve_speech_config,
+)
 
 _RESOURCE_GRAPH_URL = (
     "https://management.azure.com/providers/Microsoft.ResourceGraph/resources"
@@ -184,9 +190,12 @@ class SpeechServiceAuth:
 async def speech_service_auth(config: SpeechConfig, language: str = "") -> SpeechServiceAuth:
     """Headers authenticating a backend call to ``config``'s Speech resource.
 
-    A key goes in ``api-key``; the Azure CLI sign-in gives an Entra bearer
-    token, which needs the custom-domain endpoint. Raises ``SpeechAuthError``
-    when Speech isn't configured, ``AzureCliError`` when the CLI can't sign in.
+    A key goes in both ``api-key`` (Voice Live, OpenAI-style endpoints) and
+    ``Ocp-Apim-Subscription-Key`` (Speech REST); the Azure CLI sign-in gives an
+    Entra bearer token (about an hour), which needs the custom-domain endpoint.
+    Fetch them per connection rather than caching them, and never send them to
+    the browser or log them. Raises ``SpeechAuthError`` for anything that stops
+    a credential (Speech not configured, the CLI signed out or missing).
     """
     if not config.ready:
         raise SpeechAuthError("Configure Azure Speech in Settings first.")
@@ -194,13 +203,19 @@ async def speech_service_auth(config: SpeechConfig, language: str = "") -> Speec
     if not host:
         raise SpeechAuthError("Set the Speech endpoint URL.")
     if config.auth != "azure_cli":
-        return SpeechServiceAuth(host=host, headers={"api-key": config.key}, language=language)
+        headers = {"api-key": config.key, "Ocp-Apim-Subscription-Key": config.key}
+        return SpeechServiceAuth(host=host, headers=headers, language=language)
     try:
         tenant = check_tenant(config.tenant)
     except ValueError:
         raise SpeechAuthError("Invalid Azure tenant.") from None
     custom_subdomain(config.endpoint)
-    token = await _token_provider(tenant, COGNITIVE_SERVICES_RESOURCE)()
+    try:
+        token = await _token_provider(tenant, COGNITIVE_SERVICES_RESOURCE)()
+    except SpeechAuthError:
+        raise
+    except AzureCliError as exc:
+        raise SpeechAuthError(str(exc)) from exc
     return SpeechServiceAuth(
         host=host, headers={"Authorization": f"Bearer {token}"}, language=language
     )
@@ -208,10 +223,5 @@ async def speech_service_auth(config: SpeechConfig, language: str = "") -> Speec
 
 async def resolve_speech_service_auth(session: AsyncSession) -> SpeechServiceAuth:
     """``speech_service_auth`` for the Speech resource set in Settings."""
-    from precursor.backend.services.speech_settings import (
-        resolve_azure_speech_language,
-        resolve_speech_config,
-    )
-
     config = await resolve_speech_config(session)
     return await speech_service_auth(config, await resolve_azure_speech_language(session))

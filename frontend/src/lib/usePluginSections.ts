@@ -139,7 +139,9 @@ export function usePluginSections(deps: PluginSectionsDeps): PluginSectionsContr
         void changeModeRef.current("topics");
         void handleSelectRef.current(topicId);
       },
-      openChat: (chatId: number) => void openChatById(chatId),
+      openChat: (chatId: number) => {
+        openChatById(chatId).catch((e: unknown) => console.warn("Plugin could not open chat", chatId, e));
+      },
       openAgent: (agentId: number) => {
         window.dispatchEvent(new CustomEvent(OPEN_AGENT_EVENT, { detail: { id: agentId } }));
       },

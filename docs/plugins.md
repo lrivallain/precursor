@@ -84,18 +84,21 @@ keeps its exchanges as an ordinary chat, so they are listed, searched and
 exported like the rest:
 
 - `ensure_chat(session, owner, title=, system_prompt=)` returns the plugin's own
-  chat (a `ConversationRef`), created on first use or after a delete, its system
-  prompt re-applied each call; `append_chat_message` stores a finished line and
+  chat (a `ConversationRef`), created on first use or after a delete or archive,
+  its system prompt re-applied each call (it commits the session); `append_chat_message` stores a finished line and
   `recent_chat_messages` reads the last ones back.
 - `recent_conversations` lists the topics and chats the user touched last, and
   `search_content(query)` returns IQ's cited excerpts for a query.
 - `start_conversation(session, kind, prompt, title=)` hands a subject over to a
-  new topic, chat or agent, running its first turn under the sub-session
-  limits; a refusal raises `PluginConversationError`.
-- `resolve_speech_service_auth(session)` gives the host and headers (an
-  `api-key`, or an Entra bearer from the Azure CLI sign-in) to call the Azure
-  Speech resource set in Settings from the backend, and its language; it
-  raises `SpeechAuthError` when Speech isn't set up.
+  new topic, chat or agent and runs its first turn, queued when the app's run
+  limit is full; a refusal (Agents mode off, an empty prompt) raises
+  `PluginConversationError`.
+- `resolve_speech_service_auth(session)` gives the host and headers (the key as
+  `api-key` and `Ocp-Apim-Subscription-Key`, or an Entra bearer from the Azure
+  CLI sign-in) to call the Azure Speech resource set in Settings from the
+  backend, and its language. Fetch them per connection (the bearer lasts about
+  an hour) and never pass them to the browser or a log. It raises
+  `SpeechAuthError` when no credential can be had.
 
 ## MCP tools
 

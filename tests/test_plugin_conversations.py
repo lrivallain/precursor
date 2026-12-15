@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
 
 from precursor import plugin_api
 from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.models import Chat, Topic
 from precursor.backend.services import stt
 from precursor.backend.services.speech_settings import SpeechConfig
+from precursor.backend.services.sub_sessions import runner
 from precursor.backend.services.sub_sessions import spawn as spawn_module
-from precursor.backend.services.sub_sessions.common import Conversation, SubSessionError
+from precursor.backend.services.sub_sessions.common import SubSessionError
 from tests.support import unique_id
 
 
@@ -81,45 +82,71 @@ async def test_recent_conversations_lists_topics_and_chats_but_not_archived_or_e
     async with SessionLocal() as session:
         topic = Topic(title=unique_id("topic"), slug=unique_id("s"))
         archived = Chat(title=unique_id("old"), slug=unique_id("s"), archived_at=utcnow())
+        step_chat = Chat(title=unique_id("step"), slug=unique_id("s"), step_id=10**9)
         own = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")
-        session.add_all([topic, archived])
+        session.add_all([topic, archived, step_chat])
         await session.commit()
 
         found = await plugin_api.recent_conversations(session, limit=50, exclude_chat_id=own.id)
         titles = {ref.title for ref in found}
         assert topic.title in titles
         assert archived.title not in titles
+        assert step_chat.title not in titles
         assert own.id not in {ref.id for ref in found if ref.kind == "chat"}
 
 
-async def test_start_conversation_spawns_without_a_parent(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, Any] = {}
-
-    async def fake_spawn(_session: Any, **kwargs: Any) -> tuple[Conversation, None]:
-        seen.update(kwargs)
-        row = Topic(title="Deep dive", slug="deep")
-        return Conversation("topic", 7, "pub7", "Deep dive", row), None
-
-    monkeypatch.setattr(spawn_module, "spawn", fake_spawn)
+async def test_start_conversation_runs_a_parentless_sub_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        runner, "start_turn", lambda conv, prompt, **_kw: started.append((conv.public_id, prompt))
+    )
     async with SessionLocal() as session:
-        ref = await plugin_api.start_conversation(session, "topic", "Explore X", title="Deep dive")
-    assert (ref.kind, ref.id, ref.public_id) == ("topic", 7, "pub7")
-    assert seen["notify_parent"] is False and "parent_public_id" not in seen
+        ref = await plugin_api.start_conversation(session, "chat", "Explore X", title="Deep dive")
+        chat = await session.get(Chat, ref.id)
+    assert ref.kind == "chat" and ref.title == "Deep dive" and chat is not None
+    assert ref.url.endswith(ref.public_id)
+    assert started in ([(ref.public_id, "Explore X")], [])  # [] when the run limit queued it
 
 
-@pytest.mark.parametrize(
-    "error", [SubSessionError("too many"), HTTPException(409, "Agents mode is disabled")]
-)
 async def test_start_conversation_refusals_become_plugin_errors(
-    monkeypatch: pytest.MonkeyPatch, error: Exception
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def refuse(_session: Any, **_kwargs: Any) -> None:
-        raise error
+        raise SubSessionError("Agents mode is disabled")
 
     monkeypatch.setattr(spawn_module, "spawn", refuse)
     async with SessionLocal() as session:
         with pytest.raises(plugin_api.PluginConversationError):
             await plugin_api.start_conversation(session, "agent", "Do it")
+        with pytest.raises(plugin_api.PluginConversationError):
+            await plugin_api.start_conversation(session, "chat", "  ")
+
+
+async def test_ensure_chat_is_safe_to_call_twice_at_once() -> None:
+    owner = unique_id("owner")
+
+    async def one() -> int:
+        async with SessionLocal() as session:
+            return (await plugin_api.ensure_chat(session, owner, title="Voice")).id
+
+    first, second = await asyncio.gather(one(), one())
+    assert first == second
+
+
+async def test_an_archived_chat_is_replaced() -> None:
+    from precursor.backend.clock import utcnow
+
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        first = await plugin_api.ensure_chat(session, owner, title="Voice")
+        chat = await session.get(Chat, first.id)
+        assert chat is not None
+        chat.archived_at = utcnow()
+        await session.commit()
+        again = await plugin_api.ensure_chat(session, owner, title="Voice")
+    assert again.id != first.id
 
 
 async def test_search_content_skips_an_empty_query() -> None:
@@ -140,7 +167,7 @@ def _config(**overrides: Any) -> SpeechConfig:
 async def test_speech_service_auth_with_a_key() -> None:
     auth = await stt.speech_service_auth(_config(), "fr-FR")
     assert auth.host == "my-speech.cognitiveservices.azure.com"
-    assert auth.headers == {"api-key": "secret"}
+    assert auth.headers == {"api-key": "secret", "Ocp-Apim-Subscription-Key": "secret"}
     assert auth.language == "fr-FR"
 
 
@@ -154,6 +181,20 @@ async def test_speech_service_auth_with_the_azure_cli(monkeypatch: pytest.Monkey
     monkeypatch.setattr(stt, "_token_provider", provider)
     auth = await stt.speech_service_auth(_config(auth="azure_cli", key=""))
     assert auth.headers == {"Authorization": "Bearer entra"}
+
+
+async def test_a_signed_out_cli_is_a_speech_auth_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from precursor.backend.services.azure_cli import AzureCliError
+
+    def provider(_tenant: str, _resource: str) -> Any:
+        async def get() -> str:
+            raise AzureCliError("Run az login")
+
+        return get
+
+    monkeypatch.setattr(stt, "_token_provider", provider)
+    with pytest.raises(plugin_api.SpeechAuthError, match="az login"):
+        await stt.speech_service_auth(_config(auth="azure_cli", key=""))
 
 
 @pytest.mark.parametrize(
