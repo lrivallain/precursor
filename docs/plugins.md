@@ -397,11 +397,20 @@ reads and writes no route, so the section keeps its URL, and the draft is the
 chat's own, shared with any other view of the same chat. Give it a flex parent
 with a height (`flex flex-col min-h-0`).
 
-```tsx
-import { ChatView } from "@precursor/host";
+Both are newer than `HOST_API_VERSION` 2. Reach them through a namespace import
+and check they exist: a named import of an export the host doesn't have fails
+when your module loads, and takes the whole plugin down on an older host.
 
+```tsx
+import * as precursor from "@precursor/host";
+
+const { ChatView } = precursor;
 <div className="flex min-h-0 flex-1 flex-col">
-  <ChatView publicId={session.public_id} onArchived={() => host.navigate([])} />
+  {ChatView ? (
+    <ChatView publicId={session.public_id} onArchived={() => host.navigate([])} />
+  ) : (
+    <MyOwnTranscript />
+  )}
 </div>
 ```
 
@@ -416,7 +425,8 @@ Chats section, Topics and any `ChatView`. Call it once at module scope; it
 returns a function that unregisters.
 
 ```tsx
-import { registerComposerPlugin, type ComposerStripProps } from "@precursor/host";
+import * as precursor from "@precursor/host";
+import type { ComposerStripProps } from "@precursor/host";
 
 function VoiceStrip({ conversation }: ComposerStripProps) {
   const live = useVoiceSession();
@@ -424,7 +434,7 @@ function VoiceStrip({ conversation }: ComposerStripProps) {
   return <div className="rounded border border-border px-3 py-1 text-xs">{live.heard}</div>;
 }
 
-registerComposerPlugin({
+precursor.registerComposerPlugin?.({
   id: "jarvis",
   Strip: VoiceStrip,
   onSend: (text, { publicId }) => {
