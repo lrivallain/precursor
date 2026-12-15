@@ -274,6 +274,69 @@ hook the plugin called would throw. So plugin bundles mark these specifiers
 *external*, and an import map injected into `index.html` points all of them at
 the host's `host-runtime.js`.
 
+### Conversations in a section
+
+A section that holds a conversation (a voice session kept as a chat, say)
+renders the chat with the app's own view instead of a transcript of its own, and
+joins its composer for what the transcript doesn't keep.
+
+**`ChatView`** shows a chat by its public id exactly as the Chats section does:
+messages, streaming, tool calls, approvals, canvases, permalinks and the
+composer. It is loaded, kept current from the event bus (messages written by
+the plugin's backend appear as they land) and marked read while on screen. It
+reads and writes no route, so the section keeps its URL, and the draft is the
+chat's own, shared with any other view of the same chat. Give it a flex parent
+with a height (`flex flex-col min-h-0`).
+
+```tsx
+import { ChatView } from "@precursor/host";
+
+<div className="flex min-h-0 flex-1 flex-col">
+  <ChatView publicId={session.public_id} onArchived={() => host.navigate([])} />
+</div>
+```
+
+| Prop | Purpose |
+| --- | --- |
+| `publicId` | The chat's `public_id`. |
+| `stats` | Show the usage rail beside the transcript (when the user's setting has it on). Off by default. |
+| `onArchived()` | The chat was archived from its composer (`/archive`). |
+
+**`registerComposerPlugin`** joins the composer of every topic and chat, in the
+Chats section, Topics and any `ChatView`. Call it once at module scope; it
+returns a function that unregisters.
+
+```tsx
+import { registerComposerPlugin, type ComposerStripProps } from "@precursor/host";
+
+function VoiceStrip({ conversation }: ComposerStripProps) {
+  const live = useVoiceSession();
+  if (conversation.publicId !== live?.publicId) return null;
+  return <div className="rounded border border-border px-3 py-1 text-xs">{live.heard}</div>;
+}
+
+registerComposerPlugin({
+  id: "jarvis",
+  Strip: VoiceStrip,
+  onSend: (text, { publicId }) => {
+    if (!voice.isLive(publicId)) return false; // not ours: the normal send runs
+    voice.say(text);
+    return true;
+  },
+});
+```
+
+| Field | Purpose |
+| --- | --- |
+| `id` | Unique; registering the same id again replaces the entry. |
+| `Strip` | Rendered right above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live, non-persisted state. Return `null` for the conversations it has nothing for. A strip that throws renders nothing. |
+| `onSend(text, conversation)` | Offered the typed text (trimmed) before the normal send; may be async. Return `true` when the plugin took it: the composer clears and no assistant turn starts. Return `false` and the normal send runs. Plugins are asked in registration order, the first `true` wins, and a handler that throws counts as `false`. |
+
+`onSend` is never offered a slash command (those run in the app) or a message
+with attachments (only an assistant turn reads files): both take the normal
+send. The text lands behind a pending rewind's cut, like a prompt. The plugin
+persists what it took, if it wants it in the transcript.
+
 ### Building a plugin frontend
 
 Mark the externals, emit one ES module named `index.js`, and write it into

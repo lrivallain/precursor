@@ -38,6 +38,7 @@ import {
   type UseNotesDraftOptions,
 } from "./useNotesDraft";
 import { composerDraftStore } from "./composerDraftStore";
+import { handOffDraft } from "./composerHandOff";
 import { usePendingAttachments } from "./usePendingAttachments";
 import { useReminders, type RemindersController } from "./useReminders";
 import { inCut, useRewind, type RewindController } from "./useRewind";
@@ -484,6 +485,16 @@ export function useConversation({
   }
 
   async function send(): Promise<void> {
+    // A composer plugin active for this conversation takes plain text instead (#634).
+    const typed = composer.draft;
+    const conversation = address ? { kind, id, publicId: address.publicId } : null;
+    const command = Boolean(typed.trim() && composer.parseCommand(typed.trim()));
+    const attachments = pendingAttachments.length > 0;
+    if (await handOffDraft({ key: streamKey, text: typed, attachments, command, conversation, flush: rewind.flush })) {
+      if (composer.speech.listening) composer.speech.stop();
+      pinToBottom();
+      return;
+    }
     if (streaming) {
       steerDraft();
       return;
