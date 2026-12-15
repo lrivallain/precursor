@@ -249,6 +249,42 @@ There must be **exactly one React on the page**, so bundles mark these
 specifiers external and an import map in `index.html` points them at the host's
 `host-runtime.js`.
 
+### Conversations in a section
+
+A section holding a conversation reuses the app's chat view and joins its
+composer instead of rendering a transcript of its own.
+
+`ChatView` shows a chat by its public id as the Chats section does (messages,
+streaming, tool calls, approvals, canvases, composer), kept current from the
+event bus and marked read while on screen. It doesn't touch the route. Give it
+a flex parent with a height.
+
+| Prop | Purpose |
+| --- | --- |
+| `publicId` | the chat's `public_id` |
+| `stats` | show the usage rail (when the user's setting has it on); off by default |
+| `onArchived()` | the chat was archived from its composer |
+
+`registerComposerPlugin({ id, Strip?, onSend? })` joins the composer of every
+topic and chat and returns an unregister function:
+
+| Field | Purpose |
+| --- | --- |
+| `id` | unique; registering it again replaces the entry |
+| `Strip` | rendered above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live state; return `null` elsewhere. A strip that throws renders nothing |
+| `onSend(text, conversation)` | offered the typed text before the normal send, may be async; `true` = taken (composer clears, no assistant turn), `false` = normal send. First `true` wins; a throw counts as `false` |
+
+Slash commands and messages with attachments always take the normal send. Text
+typed while a handler runs stays in the composer.
+
+```tsx
+registerComposerPlugin({
+  id: "jarvis",
+  Strip: ({ conversation }) => (isLive(conversation.publicId) ? <Heard /> : null),
+  onSend: (text, { publicId }) => isLive(publicId) && (say(text), true),
+});
+```
+
 ### Building a plugin frontend
 
 Emit one ES module, `index.js`, into `<import package>/web/`:
