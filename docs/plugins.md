@@ -104,6 +104,14 @@ exported like the rest:
   user's approval in that chat). The turn and its reply are stored like any
   other. A turn already running there is waited for; a Stop or a timeout
   raise `PluginConversationError`.
+- `create_chat(session, owner, title=, system_prompt=)` starts a new chat on the
+  plugin's own list (one per voice session, say); `owned_chats(session, owner)`
+  lists the ones still in the app (`OwnedChat`: the chat, created and updated
+  times), most recent first; `rename_chat` and `archive_chat` act on them and
+  refuse a chat the plugin doesn't own.
+- `tool_servers(session)` describes the user's enabled tool servers
+  (`ToolServer`: name and `ToolInfo` name and first line of description), so a
+  plugin's own model knows when to hand a request to `ask_assistant`.
 - `generate_text(session, system=, prompt=, usage_source=)` runs one tool-less
   completion with the app's chat model (`LLMCallFailed` on error).
   `write_html_canvas(session, conversation_public_id, name, html)` stores an
@@ -259,6 +267,25 @@ subprocess — so a tool server can read what the panel wrote.
 > schema telling it which key is a credential. A plugin needing a token should
 > keep it out of this store.
 
+
+### Overlays
+
+A plugin can keep a small surface on screen whatever the user looks at (a
+floating mini player while a voice session runs, a status chip):
+
+```tsx
+import { registerOverlay } from "@precursor/host";
+
+registerOverlay({ id: "my-plugin", Component: MiniPlayer });
+```
+
+`id` is the plugin's section id: the overlay shows only while that section is
+enabled. It is mounted once per window, so it survives navigation and tab
+switches, and gets `host.activeSection` (the section on screen in the focused
+tab) and `host.openSection(id)`. Keep state that must outlive the section in a
+module-level store, not in the section's components, which unmount when the
+user leaves it. Newer than `HOST_API_VERSION` 2: check
+`typeof registerOverlay === "function"` before calling it.
 
 ### `SectionHost`
 

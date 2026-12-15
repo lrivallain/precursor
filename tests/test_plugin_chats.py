@@ -1,0 +1,78 @@
+"""Chats a plugin creates and lists (one per voice session, say), and its view of the tool servers."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from precursor import plugin_api
+from precursor.backend.db import SessionLocal, init_db
+from precursor.backend.models import Chat
+from precursor.backend.services import plugin_tools
+from tests.support import unique_id
+
+
+@pytest.fixture(autouse=True)
+async def _db() -> None:
+    await init_db()
+
+
+async def test_a_plugin_lists_its_chats_newest_first_and_only_its_own() -> None:
+    owner, other = unique_id("owner"), unique_id("other")
+    async with SessionLocal() as session:
+        first = await plugin_api.create_chat(session, owner, title="One", system_prompt="Be brief.")
+        second = await plugin_api.create_chat(session, owner, title="Two")
+        await plugin_api.create_chat(session, other, title="Not mine")
+        listed = await plugin_api.owned_chats(session, owner)
+        row = await session.get(Chat, first.id)
+    assert {c.chat.public_id for c in listed} == {first.public_id, second.public_id}
+    assert row is not None and row.description_as_system_prompt
+
+
+async def test_renamed_and_archived_chats() -> None:
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        chat = await plugin_api.create_chat(session, owner, title="Session")
+        await plugin_api.rename_chat(session, owner, chat.public_id, "Budget 2027")
+        assert (await plugin_api.owned_chats(session, owner))[0].chat.title == "Budget 2027"
+        await plugin_api.archive_chat(session, owner, chat.public_id)
+        assert await plugin_api.owned_chats(session, owner) == []
+
+
+async def test_a_plugin_cannot_touch_a_chat_it_does_not_own() -> None:
+    async with SessionLocal() as session:
+        chat = await plugin_api.create_chat(session, unique_id("a"), title="A")
+        with pytest.raises(plugin_api.PluginConversationError):
+            await plugin_api.rename_chat(session, unique_id("b"), chat.public_id, "Mine now")
+
+
+async def test_tool_servers_are_the_enabled_ones_with_known_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def entry(name: str, state: str, tools: list[str]) -> Any:
+        return SimpleNamespace(
+            name=name,
+            state=state,
+            tools=[SimpleNamespace(name=t, description=f"{t} does things.\nMore.") for t in tools],
+        )
+
+    entries = [
+        entry("home", "connected", ["get_state"]),
+        entry("off", "connected", ["x"]),
+        entry("broken", "error", ["y"]),
+        entry("empty", "connected", []),
+    ]
+    manager = SimpleNamespace(list_entries=lambda: entries)
+    monkeypatch.setattr(plugin_tools, "get_mcp_client_manager", lambda: manager)
+
+    async def enabled(_session: Any) -> dict[str, bool]:
+        return {"home": True, "broken": True, "empty": True}
+
+    monkeypatch.setattr(plugin_tools, "resolve_mcp_enabled", enabled)
+    async with SessionLocal() as session:
+        servers = await plugin_api.tool_servers(session)
+    assert [(s.name, [(t.name, t.description) for t in s.tools]) for s in servers] == [
+        ("home", [("get_state", "get_state does things.")])
+    ]

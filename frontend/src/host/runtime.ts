@@ -86,6 +86,7 @@ export {
   registerSection,
   registerSettingsPage,
   registerRenderer,
+  registerOverlay,
   getSection,
   getSettingsPage,
   resolveSettingsPages,
@@ -96,6 +97,8 @@ export {
 } from "../lib/plugins";
 export type {
   ExtensionProps,
+  OverlayHost,
+  OverlayPlugin,
   SectionHost,
   SectionIconProps,
   SectionPlugin,
@@ -143,6 +146,9 @@ export type {
  * message instead of a mystery TypeError. Bumped on any breaking change; the
  * backend's `precursor.plugin_api.PLUGIN_API_VERSION` is the parallel number
  * for the Python contract and moves independently.
+ *
+ * Additions since 2 (no bump; check before use): `registerOverlay`,
+ * `SectionHost.openChat`, `openAgent`, `setPageTitle`.
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always

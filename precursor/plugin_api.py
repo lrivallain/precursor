@@ -51,6 +51,13 @@ from precursor.backend.services.plugin_canvases import (
     generate_text,
     write_html_canvas,
 )
+from precursor.backend.services.plugin_chats import (
+    OwnedChat,
+    archive_chat,
+    create_chat,
+    owned_chats,
+    rename_chat,
+)
 from precursor.backend.services.plugin_conversations import (
     AssistantAnswer,
     ChatLine,
@@ -69,6 +76,7 @@ from precursor.backend.services.plugin_conversations import (
     send_to_conversation,
     start_conversation,
 )
+from precursor.backend.services.plugin_tools import ToolInfo, ToolServer, tool_servers
 from precursor.backend.services.stt import (
     SpeechAuthError,
     SpeechServiceAuth,
@@ -94,6 +102,7 @@ __all__ = [
     "IssueDetail",
     "IssueLabel",
     "LLMCallFailed",
+    "OwnedChat",
     "PluginConversationError",
     "PluginRegistry",
     "SearchHit",
@@ -101,20 +110,26 @@ __all__ = [
     "Settings",
     "SpeechAuthError",
     "SpeechServiceAuth",
+    "ToolInfo",
+    "ToolServer",
     "Topic",
     "append_chat_message",
+    "archive_chat",
     "ask_assistant",
     "canvas_guide",
+    "create_chat",
     "ensure_chat",
     "find_conversation",
     "generate_text",
     "get_plugin_settings",
     "get_session",
     "get_settings",
+    "owned_chats",
     "read_conversation",
     "read_plugin_settings",
     "recent_chat_messages",
     "recent_conversations",
+    "rename_chat",
     "require_github_repo",
     "require_github_token",
     "resolve_github_token",
@@ -125,5 +140,6 @@ __all__ = [
     "search_hits",
     "send_to_conversation",
     "start_conversation",
+    "tool_servers",
     "write_html_canvas",
 ]

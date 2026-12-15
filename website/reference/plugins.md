@@ -85,6 +85,8 @@ def register(registry: PluginRegistry) -> None:
 | `find_conversation`, `read_conversation`, `send_to_conversation` | look up a topic, chat or agent by public id, read its last lines, send it a turn |
 | `search_hits`, `SearchHit` | IQ's matches (kind, title, excerpt, link) for the plugin's own display |
 | `ask_assistant`, `AssistantAnswer` | one turn of the app's assistant in a plugin's chat, with the user's MCP servers; tells when a tool awaits approval |
+| `create_chat`, `owned_chats`, `rename_chat`, `archive_chat`, `OwnedChat` | chats a plugin starts and lists (one per session, say), limited to its own |
+| `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and their tools, so a plugin's model knows when to delegate |
 | `generate_text`, `LLMCallFailed` | one tool-less completion with the app's chat model |
 | `write_html_canvas`, `CanvasRef`, `CanvasError`, `canvas_guide` | store an HTML canvas of a conversation (embed block, `/raw` URL) and the guide for writing one |
 | `resolve_speech_service_auth`, `SpeechServiceAuth`, `SpeechAuthError` | host and headers (key, or an Azure CLI Entra token lasting about an hour) to call the Azure Speech resource from the backend; fetch per connection, never send to the browser |
@@ -204,6 +206,25 @@ values = await read_plugin_settings(session, "my-plugin")  # inside a request
 The document is returned to the client verbatim: core can't know which key is a
 credential, so nothing is redacted.
 :::
+
+### Overlays
+
+A plugin can keep a small surface on screen whatever the user looks at (a
+floating mini player while a voice session runs, a status chip):
+
+```tsx
+import { registerOverlay } from "@precursor/host";
+
+registerOverlay({ id: "my-plugin", Component: MiniPlayer });
+```
+
+`id` is the plugin's section id: the overlay shows only while that section is
+enabled. It is mounted once per window, so it survives navigation and tab
+switches, and gets `host.activeSection` (the section on screen in the focused
+tab) and `host.openSection(id)`. Keep state that must outlive the section in a
+module-level store, not in the section's components, which unmount when the
+user leaves it. Newer than `HOST_API_VERSION` 2: check
+`typeof registerOverlay === "function"` before calling it.
 
 ### `SectionHost`
 

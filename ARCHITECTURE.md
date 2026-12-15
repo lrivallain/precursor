@@ -102,6 +102,7 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | Links to topics, chats and messages | `app_base_url`, `topic_paths`, `message_path` | `services/links.py`, `services/message_links.py` |
 | Spawn, drive or read a conversation programmatically (sub-sessions): limits, queue, hand-back to the parent | `sub_sessions.spawn.spawn` / `send` / `cancel`, `status.describe`, `handback` | `services/sub_sessions/` |
 | Call the app's REST API from a stdio MCP tool (work that lives in the app's event loop); the route's handler in-process when the tool runs in the app, else the route over loopback | `app_call`, `app_post`; `route_call(method, path, local, payload)` | `services/mcp/precursor_tools/_app.py` |
+| Give a plugin conversations, tools and chats of its own (owned chats, a headless assistant turn, the tool servers' list) | `plugin_api`: `create_chat` / `owned_chats`, `ask_assistant`, `tool_servers` | `services/plugin_chats.py`, `services/plugin_conversations.py`, `services/plugin_tools.py` |
 | Create a topic / an agent outside its router | `topic_create.create_topic`, `agents.spawn.spawn_agent` (`require_runtime` checks Agents mode) | `services/topic_create.py`, `services/agents/spawn.py` |
 
 Conventions that keep this reusable:
@@ -158,6 +159,7 @@ Conventions that keep this reusable:
 | Follow a workspace path that may have moved (a canvas fence, a deep link) | `useResolvedPath`, `useFollowMovedFile`, `resolveWorkspacePath` | `lib/workspaceRedirects.ts` |
 | Show a conversation canvas, or render a workspace file's preview | `CanvasBlock` (```canvas fence), `parseCanvasRef`, `WorkspaceFilePreview`, `workspaceFileTypes` | `components/CanvasBlock.tsx`, `lib/canvas.ts`, `components/WorkspaceFilePreview.tsx` |
 | A settings tab whose form is a slice of the settings, saved as the changed fields | `usePickedSettings(pick, changed)`; a labelled checkbox: `SettingToggle` | `components/settings/usePickedSettings.ts`, `components/settings/SettingToggle.tsx` |
+| A plugin's surface that stays on screen across navigation (a mini player) | `registerOverlay` (`OverlayHost`), mounted once by `AppShell` through `PluginOverlays` | `lib/plugins.ts`, `components/shell/PluginOverlays.tsx` |
 | A banner shown above every section | add it to `AppBanners` | `components/AppBanners.tsx` |
 | A settings tab | a component in `components/settings/` taking `{ s }` from its own `use<Tab>Settings` hook, called in `SettingsPanel` (only the active tab is mounted); the hook returns a `SettingsSection` (`hydrate`, `payload`, `snapshot`, `onSaved`) that `useSettingsForm` merges into the one Save and the unsaved-changes check | `components/settings/settingsSection.ts`, `components/settings/useSettingsForm.ts` |
 
