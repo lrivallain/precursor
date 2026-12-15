@@ -52,11 +52,13 @@ from precursor.backend.services.plugin_canvases import (
     write_html_canvas,
 )
 from precursor.backend.services.plugin_conversations import (
+    AssistantAnswer,
     ChatLine,
     ConversationRef,
     PluginConversationError,
     SearchHit,
     append_chat_message,
+    ask_assistant,
     ensure_chat,
     find_conversation,
     read_conversation,
@@ -79,6 +81,7 @@ PLUGIN_API_VERSION = 1
 
 __all__ = [
     "PLUGIN_API_VERSION",
+    "AssistantAnswer",
     "CanvasError",
     "CanvasRef",
     "ChatLine",
@@ -100,6 +103,7 @@ __all__ = [
     "SpeechServiceAuth",
     "Topic",
     "append_chat_message",
+    "ask_assistant",
     "canvas_guide",
     "ensure_chat",
     "find_conversation",

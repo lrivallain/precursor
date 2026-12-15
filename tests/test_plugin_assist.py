@@ -106,3 +106,28 @@ async def test_generate_text_uses_the_app_model(monkeypatch: pytest.MonkeyPatch)
     assert text == "<html/>"
     assert seen == {"system": "sys", "user": "draw", "usage_source": "jarvis"}
     assert "canvas-sdk.js" in plugin_api.canvas_guide()
+
+
+async def test_ask_assistant_runs_a_stored_turn_in_the_plugin_chat() -> None:
+    async with SessionLocal() as session:
+        chat = await plugin_api.ensure_chat(session, unique_id("plugin"), title="Work")
+    answer = await plugin_api.ask_assistant(chat.id, "Bonjour")
+    assert answer.reply and not answer.awaiting_approval
+    async with SessionLocal() as session:
+        lines = await plugin_api.recent_chat_messages(session, chat.id)
+    assert [x.role for x in lines] == ["user", "assistant"]
+
+
+@pytest.mark.parametrize("error", ["busy", "stopped"])
+async def test_ask_assistant_refusals_are_plugin_errors(
+    monkeypatch: pytest.MonkeyPatch, error: str
+) -> None:
+    from precursor.backend.services import turn
+    from precursor.backend.services.turn_lifecycle import TurnBusy, TurnStopped
+
+    async def refused(*_a: Any, **_kw: Any) -> None:
+        raise TurnBusy("chat", 1) if error == "busy" else TurnStopped()
+
+    monkeypatch.setattr(turn, "run_chat_turn", refused)
+    with pytest.raises(plugin_api.PluginConversationError):
+        await plugin_api.ask_assistant(1, "x")

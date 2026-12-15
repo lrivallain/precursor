@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
 
+import anyio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +27,7 @@ from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.message_links import discussion_path
 from precursor.backend.services.setting_rows import store_setting
 from precursor.backend.services.slugs import allocate_unique_slug
+from precursor.backend.services.turn_lifecycle import TurnBusy, TurnStopped
 
 ConversationKind = Literal["topic", "chat", "agent"]
 SpokenRole = Literal["user", "assistant"]
@@ -280,3 +282,33 @@ async def send_to_conversation(
     except SubSessionError as exc:
         raise PluginConversationError(str(exc)) from exc
     return ConversationRef(conv.kind, conv.id, conv.public_id, conv.title, conv.url)
+
+
+@dataclass(frozen=True)
+class AssistantAnswer:
+    """What Precursor's assistant replied, and whether an action awaits approval."""
+
+    reply: str
+    awaiting_approval: bool
+
+
+async def ask_assistant(chat_id: int, prompt: str, *, timeout: float = 120) -> AssistantAnswer:
+    """Run one turn of Precursor's assistant in a plugin's chat, with the user's tools.
+
+    The turn is a regular headless one (``turn.run_chat_turn``): the prompt and
+    the reply are stored in the chat, the user's MCP servers are on, and a tool
+    that needs approval parks the turn there (``awaiting_approval``) for the
+    user to answer in the app.
+    """
+    from precursor.backend.services import turn  # deferred: turn imports most services
+
+    try:
+        with anyio.fail_after(timeout):
+            result = await turn.run_chat_turn(chat_id, prompt)
+    except TurnBusy as exc:
+        raise PluginConversationError("That chat is already answering something.") from exc
+    except TurnStopped as exc:
+        raise PluginConversationError("The turn was stopped.") from exc
+    except TimeoutError as exc:
+        raise PluginConversationError("No answer in time.") from exc
+    return AssistantAnswer(result.reply or "", result.awaiting_approval)
