@@ -171,6 +171,32 @@ def test_a_plugin_kind_reaches_the_chat_messages_payload() -> None:
     assert [(m["role"], m["kind"]) for m in rows] == [("assistant", "my-plugin.spoken_2")]
 
 
+def test_a_bare_steps_turn_falls_back_to_a_line_a_plugin_heard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from precursor.backend.main import create_app
+    from tests.test_step_plans import _fake_llm
+
+    _fake_llm(monkeypatch)
+    with TestClient(create_app()) as client:
+
+        async def _go() -> int:
+            async with SessionLocal() as session:
+                ref = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")
+                await plugin_api.append_chat_message(session, ref.id, "user", "Typed earlier")
+                await plugin_api.append_chat_message(
+                    session, ref.id, "user", "Plan the migration", kind="jarvis.heard"
+                )
+                await plugin_api.append_chat_message(session, ref.id, "user", "/steps")
+                return ref.id
+
+        chat_id = asyncio.run(_go())
+        plan = client.post("/api/step-plans", json={"chat_id": chat_id, "propose": False}).json()
+    assert plan["source_text"] == "Plan the migration"
+
+
 async def test_recent_conversations_lists_topics_and_chats_but_not_archived_or_excluded() -> None:
     from precursor.backend.clock import utcnow
 

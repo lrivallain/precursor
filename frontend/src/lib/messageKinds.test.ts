@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ASSISTANT_SENDER,
   hasPluginRows,
@@ -20,6 +20,16 @@ describe("message kinds", () => {
     registerMessageKind("test.voice", { label: "Voice", icon: Orb });
     expect(senderOf({ role: "user", kind: "test.voice" })).toEqual({ label: "Voice", icon: Orb });
     expect(senderOf({ role: "assistant", kind: "test.voice" })?.label).toBe("Voice");
+  });
+
+  it("ignores a kind that isn't namespaced, so core's rows keep their labels", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    registerMessageKind("wakeup", { label: "Hijacked" });
+    registerMessageKind("step_automation", { label: "Hijacked" });
+    expect(messageKindSender("wakeup")).toBeUndefined();
+    expect(messageKindSender("step_automation")?.label).toBe("Step-by-step automation");
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 
   it("replaces a kind registered again", () => {

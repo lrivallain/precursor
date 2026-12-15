@@ -588,11 +588,6 @@ function OriginalReply({
   );
 }
 
-/**
- * A prominent "Retry" control rendered on the prompt whose turn failed, so it
- * is unambiguous *which* prompt gets replayed. The retry drops the failed tail
- * (partial answer, tool rows, the error notice) and re-runs this exact turn.
- */
 function SenderLabel({ label, icon: Icon }: { label: string; icon?: ComponentType<MessageKindIconProps> }) {
   return (
     <div className="flex items-center gap-1 text-[11px] uppercase tracking-wide text-muted">
@@ -602,6 +597,11 @@ function SenderLabel({ label, icon: Icon }: { label: string; icon?: ComponentTyp
   );
 }
 
+/**
+ * A prominent "Retry" control rendered on the prompt whose turn failed, so it
+ * is unambiguous *which* prompt gets replayed. The retry drops the failed tail
+ * (partial answer, tool rows, the error notice) and re-runs this exact turn.
+ */
 function RetryButton({ onRetry }: { onRetry: () => void }) {
   return (
     <button

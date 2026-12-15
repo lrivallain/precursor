@@ -29,14 +29,22 @@ type KindRow = Pick<Message, "role" | "kind">;
 const kinds = new Map<string, MessageKindSender>();
 const changes = new Emitter();
 
-/**
- * Name the sender of rows of `kind`. A plugin's kinds are namespaced
- * (`<plugin>.<name>`, as the backend requires); registering a kind again
- * replaces its sender.
- */
-export function registerMessageKind(kind: string, sender: MessageKindSender): void {
+function setSender(kind: string, sender: MessageKindSender): void {
   kinds.set(kind, sender);
   changes.emit();
+}
+
+/**
+ * Name the sender of rows of `kind`. A plugin's kinds are namespaced
+ * (`<plugin>.<name>`, as the backend requires), so a plugin can't relabel
+ * core's rows; registering a kind again replaces its sender.
+ */
+export function registerMessageKind(kind: string, sender: MessageKindSender): void {
+  if (!isPluginKind(kind)) {
+    console.warn(`Precursor: message kind "${kind}" ignored; a plugin's kinds look like "my-plugin.voice".`);
+    return;
+  }
+  setSender(kind, sender);
 }
 
 export function messageKindSender(kind: string | null | undefined): MessageKindSender | undefined {
@@ -74,4 +82,4 @@ export function useMessageKinds(): number {
   return useSyncExternalStore(changes.subscribe, changes.getVersion, changes.getVersion);
 }
 
-registerMessageKind("step_automation", { label: "Step-by-step automation" });
+setSender("step_automation", { label: "Step-by-step automation" });

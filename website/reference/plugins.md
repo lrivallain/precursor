@@ -206,14 +206,19 @@ A plugin's lines stored with `append_chat_message(..., kind="my-plugin.voice")`
 carry that kind in the chat's messages; the frontend names their sender:
 
 ```tsx
-import { registerMessageKind } from "@precursor/host";
+import * as host from "@precursor/host";
 
-registerMessageKind("my-plugin.voice", { label: "My assistant", icon: Orb }); // icon: { size?, className? }
+// One kind per speaker; icon takes { size?, className? }.
+host.registerMessageKind?.("my-plugin.voice", { label: "My assistant", icon: Orb });
+host.registerMessageKind?.("my-plugin.heard", { label: "You, spoken" });
 ```
+
+Newer than `HOST_API_VERSION` 2: call it through the namespace, since a named
+import an older host lacks stops the bundle from loading.
 
 | Rule | |
 | --- | --- |
-| Format | `<plugin>.<name>`: lowercase letters, digits, `-`, `_`; at most 32 characters (else `PluginConversationError`). Core's kinds never hold a dot. |
+| Format | `<plugin>.<name>`: lowercase letters, digits, `-`, `_`; at most 32 characters (else `PluginConversationError`; `registerMessageKind` ignores it). Core's kinds never hold a dot. |
 | Model, IQ, timeline | the row is read by its role; a `user` row opens a turn and can be rewound |
 | Chat view | label and icon on user and assistant rows; the assistant's own turns are named **Precursor** in a chat holding plugin rows; an unregistered kind shows its role's label |
 
