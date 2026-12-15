@@ -98,9 +98,9 @@ async def _iq_gates(sources: list[str] | None) -> set[str] | dict[str, Any]:
     ``topics``, topic conversations by ``messages``, and so on), so IQ never
     reveals more than the per-section tools would.
     """
-    from precursor.backend.services.iq.sources import GATE_SECTIONS
+    from precursor.backend.services.iq.sources import GATE_SECTIONS, STRICT_GATES
 
-    gates = {s for s in GATE_SECTIONS if await _section_enabled(s)}
+    gates = {s for s in GATE_SECTIONS if await _section_enabled(s, strict=s in STRICT_GATES)}
     if sources:
         unknown = sorted(set(sources) - set(GATE_SECTIONS))
         if unknown:
@@ -117,8 +117,8 @@ async def retrieve(query: str, sources: list[str] | None = None, limit: int = 10
     """Semantic lookup over this Precursor workspace, ready to ground an answer.
 
     Ranks passages from topics, topic briefs, messages and attachments, chats,
-    agent prompts/answers, live meeting notes/summaries/transcripts/insights and
-    long-term memory by relevance to a natural-language ``query`` (full-text
+    agent prompts/answers, live meeting notes/summaries/transcripts/insights,
+    long-term memory and conversation canvases by relevance to a natural-language ``query`` (full-text
     BM25, fused with vector similarity when embeddings are enabled).
 
     Returns ``markdown`` — numbered excerpts to ground on, citing them inline as
@@ -128,7 +128,8 @@ async def retrieve(query: str, sources: list[str] | None = None, limit: int = 10
     reads the full item.
 
     ``sources`` narrows the search to exposure sections (``topics``,
-    ``messages``, ``chats``, ``agents``, ``live``, ``memory``); hits from a
+    ``messages``, ``chats``, ``agents``, ``live``, ``memory``, ``canvas``,
+    ``workspaces`` for a canvas moved out of the canvas workspace); hits from a
     section that isn't exposed are never returned. Prefer this over ``search``
     for questions; ``search`` stays a literal substring match.
     """

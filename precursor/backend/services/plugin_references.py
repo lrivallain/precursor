@@ -16,13 +16,14 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.config import CANVAS_WORKSPACE_SLUG
 from precursor.backend.models import (
+    AgentSession,
     Chat,
     ConversationArtifact,
     MeetingInsight,
@@ -34,10 +35,9 @@ from precursor.backend.models import (
     Workspace,
 )
 from precursor.backend.services import canvases, links
-from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_redirects as redirects
 from precursor.backend.services.canvas_links import artifact_canvases, fence_body
-from precursor.backend.services.canvas_text import canvas_text
+from precursor.backend.services.canvas_text import read_canvas_at
 from precursor.backend.services.canvases import CanvasKind
 from precursor.backend.services.events import (
     publish_message_changed,
@@ -49,7 +49,6 @@ from precursor.backend.services.plugin_conversations import (
     ConversationRef,
     PluginConversationError,
 )
-from precursor.backend.services.workspace_paths import browse_root
 
 ReferenceKind = Literal["topic", "chat", "agent", "live", "canvas", "message"]
 
@@ -171,39 +170,19 @@ def _canvas_url(slug: str, path: str, owner: Topic | Chat | None) -> str:
     return links.workspace_file_url(slug, path, chat=owner.slug if owner else None)
 
 
-def _raw_url(slug: str, path: str) -> str:
-    return "/raw/" + "/".join(quote(p, safe="") for p in [slug, *path.split("/")])
-
-
-def _read(ws: Workspace, path: str) -> tuple[str, datetime] | None:
-    try:
-        file = fs.safe_join(browse_root(ws), path)
-        if not file.is_file() or file.stat().st_size > canvases.MAX_CANVAS_BYTES:
-            return None
-        changed = datetime.fromtimestamp(file.stat().st_mtime, UTC)
-        return file.read_text(encoding="utf-8", errors="replace"), changed
-    except (OSError, fs.UnsafePathError):
+async def _entry(ws: Workspace, path: str, owner: Topic | Chat | None) -> CanvasEntry | None:
+    read = await asyncio.to_thread(read_canvas_at, ws, path)
+    if read is None:
         return None
-
-
-async def _entry(
-    ws: Workspace, path: str, owner: Topic | Chat | None, *, title: str | None = None
-) -> CanvasEntry | None:
-    kind = canvases.kind_for(path)
-    read = await asyncio.to_thread(_read, ws, path) if kind is not None else None
-    if kind is None or read is None:
-        return None
-    file = path.rsplit("/", 1)[-1]
-    name = file[: -len(canvases.SUFFIXES[kind])]
     return CanvasEntry(
-        name=name,
-        kind=kind,
-        title=title or canvas_text(kind, name, read[0])[0],
+        name=read.name,
+        kind=read.kind,
+        title=read.title,
         fence=fence_body(ws.slug, path),
         url=_canvas_url(ws.slug, path, owner),
-        raw_url=_raw_url(ws.slug, path),
+        raw_url=links.raw_path(ws.slug, path),
         conversation=_conversation(owner) if owner is not None else None,
-        updated_at=read[1],
+        updated_at=read.updated_at,
     )
 
 
@@ -266,19 +245,20 @@ async def find_canvases(query: str, limit: int = 8) -> list[CanvasEntry]:
     if not query.strip():
         return []
     hits = (await retrieve(query, limit=max(1, limit), per_container=limit, kinds={"canvas"})).hits
-    out: list[CanvasEntry] = []
+    out: dict[str, CanvasEntry] = {}
     async with SessionLocal() as session:
         located = await artifact_canvases(session, [h.source_id for h in hits])
         for hit in hits:
             link = located.get(hit.source_id)
-            ws = await _workspace(session, link.slug) if link else None
-            if link is None or ws is None:
+            # One file attached by two conversations is one canvas.
+            if link is None or link.fence in out:
                 continue
+            ws = await _workspace(session, link.slug)
             owner = await _topic_or_chat(session, link.conversation_public_id)
-            entry = await _entry(ws, link.path, owner, title=hit.title)
+            entry = await _entry(ws, link.path, owner) if ws else None
             if entry is not None:
-                out.append(entry)
-    return out
+                out[entry.fence] = entry
+    return list(out.values())
 
 
 async def read_canvas_text(session: AsyncSession, canvas: CanvasEntry | str) -> str:
@@ -286,11 +266,14 @@ async def read_canvas_text(session: AsyncSession, canvas: CanvasEntry | str) -> 
     fence = canvas.fence if isinstance(canvas, CanvasEntry) else canvas
     at = _parse_fence(fence)
     found = await redirects.resolve(session, *at) if at else None
-    kind = canvases.kind_for(found.path) if found else None
-    if found is None or found.status == "missing" or found.workspace is None or kind is None:
+    read = (
+        await asyncio.to_thread(read_canvas_at, found.workspace, found.path)
+        if found and found.status != "missing" and found.workspace
+        else None
+    )
+    if read is None:
         raise PluginConversationError("That canvas no longer exists.")
-    read = await asyncio.to_thread(_read, found.workspace, found.path)
-    return canvas_text(kind, found.path.rsplit("/", 1)[-1], read[0])[1] if read else ""
+    return read.text
 
 
 async def embed_canvas(
@@ -424,6 +407,27 @@ async def _canvas_ref(session: AsyncSession, fence: str) -> Reference | None:
     return entry.reference() if entry else None
 
 
+async def _agent_by_id(session: AsyncSession, agent_id: int) -> Reference | None:
+    """An agent linked by its row id (``/agents/<id>``, an agent without a public id)."""
+    agent = await session.get(AgentSession, agent_id)
+    if agent is None:
+        return None
+    if agent.public_id:
+        return await _by_public_id(session, agent.public_id)
+    return Reference("agent", agent.id, str(agent.id), agent.title, links.agent_url(str(agent.id)))
+
+
+async def _canvas_at(session: AsyncSession, segs: list[str]) -> Reference | None:
+    """``/ws/<slug>/<path>``, or a canvas fence body written with a leading slash."""
+    if segs[0] != "ws":
+        return await _canvas_ref(session, "/".join(segs))
+    return (
+        await _canvas_ref(session, fence_body(segs[1], "/".join(segs[2:])))
+        if len(segs) > 2
+        else None
+    )
+
+
 async def _from_path(session: AsyncSession, path: str, fragment: str) -> Reference | None:
     """A reference from an in-app path (``/live/<slug>``, ``/chats/id/<id>#message=<id>``...)."""
     if fragment.startswith("message="):
@@ -432,11 +436,14 @@ async def _from_path(session: AsyncSession, path: str, fragment: str) -> Referen
     if len(segs) < 2:
         return None
     head, tail = segs[0], segs[-1]
-    if head == "ws" and len(segs) >= 3:
-        return await _canvas_ref(session, fence_body(segs[1], "/".join(segs[2:])))
+    if head == "ws" or canvases.is_conversation_id(head):
+        return await _canvas_at(session, segs)
     if head == "live":
         return _live_ref(row) if (row := await _live(session, tail)) else None
-    if head in ("agents", "t") or segs[1] == "id":
+    if head == "agents" and tail.isdigit():
+        return await _agent_by_id(session, int(tail))
+    by_id = segs[1] == "id" and canvases.is_conversation_id(tail.lower())
+    if head in ("agents", "t") or by_id:
         return await _by_public_id(session, tail.lower())
     return await _by_slug(session, head, tail)
 

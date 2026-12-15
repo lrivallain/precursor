@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from array import array
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from precursor import plugin_api
 from precursor.backend.config import get_settings
@@ -14,8 +15,11 @@ from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.models import (
     ARTIFACT_SOURCE_ASSISTANT,
     ARTIFACT_SOURCE_MANUAL,
+    AgentSession,
     Chat,
+    ConversationArtifact,
     IQChunk,
+    IQDirty,
     MeetingInsight,
     MeetingSegment,
     MeetingSession,
@@ -24,11 +28,16 @@ from precursor.backend.models import (
     Topic,
     Workspace,
 )
+from precursor.backend.routers.workspaces import delete_file_endpoint, write_file
+from precursor.backend.schemas.workspace import FileWrite
 from precursor.backend.services import artifacts, canvases
 from precursor.backend.services import workspace_redirects as redirects
 from precursor.backend.services.canvas_text import canvas_text
 from precursor.backend.services.iq import indexer
+from precursor.backend.services.iq.embeddings import VectorCache, _Entry
 from precursor.backend.services.iq.retrieve import retrieve
+from precursor.backend.services.mcp import precursor_server as ps
+from tests.support import set_app_setting
 
 PAGE = """<!doctype html><html><head><title>Cycle de vie TCP</title>
 <style>.syn { color: red }</style><script>const handshake = "hidden";</script></head>
@@ -167,6 +176,14 @@ async def test_a_canvas_is_reindexed_when_rewritten_moved_or_detached() -> None:
     await _indexed()
     hits = (await retrieve("snorkelbat", kinds={"canvas"})).hits
     assert hits and hits[0].url and f"/ws/{slug}/kept/plan.mmd" in hits[0].url
+    async with SessionLocal() as session:
+        # Out of the canvas workspace, it is gated like the workspace's files.
+        sections = await session.scalars(
+            select(IQChunk.section).where(
+                IQChunk.source_kind == "canvas", IQChunk.source_id == art_id
+            )
+        )
+        assert set(sections) == {"workspaces"}
 
     async with SessionLocal() as session:
         await artifacts.detach(session, "chat", chat.id, art_id)
@@ -320,3 +337,82 @@ async def test_find_reference_takes_back_links_ids_and_fences() -> None:
         assert await plugin_api.find_reference(session, "") is None
         assert await plugin_api.find_reference(session, str(uuid.uuid4())) is None
         assert await plugin_api.find_reference(session, "/nowhere") is None
+
+
+async def test_files_editor_saves_and_deletes_reindex_a_canvas() -> None:
+    chat = await _chat()
+    await _drawn(chat, "edited", "mermaid", "graph TD; bandicoot-->B")
+    path = f"{chat.public_id}/edited.mmd"
+    async with SessionLocal() as session:
+        ws = await canvases.ensure_canvas_workspace(session)
+        await write_file(ws.id, FileWrite(content="graph TD; numbat-->B"), path, session)
+    await _indexed()
+    assert not (await retrieve("bandicoot", kinds={"canvas"})).hits
+    assert (await retrieve("numbat", kinds={"canvas"})).hits
+
+    async with SessionLocal() as session:
+        await delete_file_endpoint(ws.id, path, session)
+    await _indexed()
+    assert not (await retrieve("numbat", kinds={"canvas"})).hits
+
+
+async def test_reconcile_drops_a_canvas_whose_artifact_row_is_gone() -> None:
+    chat = await _chat()
+    art_id = await _drawn(chat, "orphan", "svg", "<svg><text>platypode</text></svg>")
+    async with SessionLocal() as session:
+        # A core statement bypasses the ORM flush hook.
+        await session.execute(delete(ConversationArtifact).where(ConversationArtifact.id == art_id))
+        await session.execute(delete(IQDirty))
+        await session.commit()
+    await indexer.reconcile()
+    async with SessionLocal() as session:
+        left = await session.scalars(
+            select(IQChunk.id).where(IQChunk.source_kind == "canvas", IQChunk.source_id == art_id)
+        )
+        assert list(left) == []
+
+
+async def test_mcp_gates_canvas_hits_by_their_own_section() -> None:
+    chat = await _chat()
+    await _drawn(chat, "gated", "mermaid", "graph TD; wobbegong-->B")
+    try:
+        await set_app_setting(
+            "mcp_expose", {"iq": True, "chats": True, "messages": True, "canvas": False}
+        )
+        out = await ps.retrieve("wobbegong")
+        assert all(h["source_kind"] != "canvas" for h in out["hits"])
+
+        await set_app_setting("mcp_expose", {"iq": True, "canvas": True})
+        out = await ps.retrieve("wobbegong", sources=["canvas"])
+        hit = next(h for h in out["hits"] if h["source_kind"] == "canvas")
+        assert hit["accessor"] == "read_canvas" and hit["field"] == "canvas"
+    finally:
+        await set_app_setting("mcp_expose", {})
+
+
+def test_vector_search_filters_by_source_kind() -> None:
+    cache = VectorCache()
+    cache.entries = {
+        1: _Entry(array("f", [1.0, 0.0]), "canvas", "chat", "canvas"),
+        2: _Entry(array("f", [1.0, 0.0]), "chats", "chat", "message"),
+    }
+    found = cache.search(
+        [1.0, 0.0], gates=None, containers=None, limit=5, min_score=0.1, kinds={"canvas"}
+    )
+    assert [cid for cid, _ in found] == [1]
+    everything = cache.search([1.0, 0.0], gates=None, containers=None, limit=5, min_score=0.1)
+    assert sorted(cid for cid, _ in everything) == [1, 2]
+
+
+async def test_find_reference_reads_a_slashed_fence_and_an_agent_row_id() -> None:
+    chat = await _chat()
+    await _drawn(chat, "slashed", "svg", "<svg><text>x</text></svg>")
+    async with SessionLocal() as session:
+        canvas = await plugin_api.find_reference(session, f"/{chat.public_id}/slashed.svg")
+        assert canvas is not None and canvas.kind == "canvas"
+        agent = AgentSession(title="Helper", task_prompt="help")
+        session.add(agent)
+        await session.commit()
+        await session.refresh(agent)
+        found = await plugin_api.find_reference(session, f"/agents/{agent.id}")
+        assert found is not None and found.kind == "agent" and found.id == agent.id

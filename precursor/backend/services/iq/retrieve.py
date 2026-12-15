@@ -85,6 +85,9 @@ _ACCESSORS = {
     "memory": "list_memories",
 }
 
+# Sources read by a tool of their own rather than their container's.
+_SOURCE_ACCESSORS = {"canvas": "read_canvas"}
+
 _FIELD_LABELS = {
     "title": "title",
     "description": "description",
@@ -561,7 +564,7 @@ async def retrieve(
                 score=score,
                 updated_at=_as_utc(chunk.source_updated_at),
                 url=url,
-                accessor=_ACCESSORS.get(section),
+                accessor=_SOURCE_ACCESSORS.get(chunk.source_kind, _ACCESSORS.get(section)),
             )
         )
         if len(result.hits) >= limit:

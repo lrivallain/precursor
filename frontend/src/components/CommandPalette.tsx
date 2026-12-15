@@ -32,6 +32,7 @@ import { agentNeedsAttention, sortAgentsByUrgency } from "../lib/agents";
 import {
   NAVIGABLE_SECTIONS,
   navigableHit,
+  openCanvasHit,
   plainCitations,
   toSearchResult,
   type IQNavHit,
@@ -391,7 +392,7 @@ export function CommandPalette({
   // sources are the rows. Keeps ↑/↓/Enter working over the whole list.
   const rowRuns = useMemo<(() => void)[]>(() => {
     const open = (r: IQNavHit) => () => {
-      onOpenResult(toSearchResult(r), inAskMode ? "" : query);
+      if (!openCanvasHit(r)) onOpenResult(toSearchResult(r), inAskMode ? "" : query);
       onClose();
     };
     if (inAskMode) return answerSources.map(({ hit }) => open(hit));

@@ -87,6 +87,11 @@ def live_url(slug: str) -> str:
     return f"{app_base_url()}/live/{quote(slug, safe='')}"
 
 
+def raw_path(slug: str, path: str) -> str:
+    """Where ``/raw`` serves a workspace file (same origin: an iframe's ``src``)."""
+    return "/raw/" + "/".join(quote(seg, safe="") for seg in [slug, *path.split("/")])
+
+
 def workspace_file_url(
     slug: str, path: str, *, topic: str | None = None, chat: str | None = None
 ) -> str:

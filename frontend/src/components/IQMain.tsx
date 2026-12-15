@@ -11,7 +11,13 @@ import {
   Sparkles,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { CITATION_HREF, linkedCitations, navigableHit, toSearchResult } from "../lib/iq";
+import {
+  CITATION_HREF,
+  linkedCitations,
+  navigableHit,
+  openCanvasHit,
+  toSearchResult,
+} from "../lib/iq";
 import type { IQNavHit } from "../lib/iq";
 import { sectionColor } from "../lib/sections";
 import type { IQAskResponse, IQHit, SearchResult, SearchSection } from "../lib/types";
@@ -130,7 +136,7 @@ export function IQMain({ onOpenResult, seed = null }: Props) {
 
   function open(hit: IQNavHit): void {
     // No highlight term: a question isn't a phrase that appears in the item.
-    onOpenResult(toSearchResult(hit), "");
+    if (!openCanvasHit(hit)) onOpenResult(toSearchResult(hit), "");
   }
 
   function openNumber(n: number): void {

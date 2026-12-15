@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, Select, and_, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from precursor.backend.config import CANVAS_WORKSPACE_SLUG
 from precursor.backend.models import (
     ARTIFACT_SOURCE_ASSISTANT,
     AgentSession,
@@ -38,10 +39,8 @@ from precursor.backend.models import (
     TopicSummary,
     Workspace,
 )
-from precursor.backend.services import workspace_fs as fs
-from precursor.backend.services.canvas_text import canvas_text
-from precursor.backend.services.canvases import MAX_CANVAS_BYTES, SUFFIXES, kind_for
-from precursor.backend.services.workspace_paths import browse_root
+from precursor.backend.services.canvas_text import read_canvas_at
+from precursor.backend.services.canvases import SUFFIXES
 
 # Source kinds, in backfill order (cheap, high-signal rows first).
 SOURCE_KINDS: tuple[str, ...] = (
@@ -69,8 +68,22 @@ CONTAINER_SECTIONS: dict[str, str] = {
 
 # MCP exposure sections a chunk can be gated by. A topic's own metadata and
 # brief ride ``topics``; its conversation (messages + attachments) rides
-# ``messages``, mirroring ``get_topic`` vs ``list_messages``.
-GATE_SECTIONS: tuple[str, ...] = ("topics", "messages", "chats", "agents", "live", "memory")
+# ``messages``, mirroring ``get_topic`` vs ``list_messages``. A canvas rides
+# ``canvas`` (``read_canvas``), or the strict ``workspaces`` once it lives in
+# another workspace (``read_workspace_file``).
+GATE_SECTIONS: tuple[str, ...] = (
+    "topics",
+    "messages",
+    "chats",
+    "agents",
+    "live",
+    "memory",
+    "canvas",
+    "workspaces",
+)
+# Gates that honour their toggle even for Precursor's own agents (the
+# filesystem ones, as ``precursor_tools._core._STRICT_SECTIONS``).
+STRICT_GATES: frozenset[str] = frozenset({"workspaces"})
 
 _INDEXED_ROLES = (MessageRole.USER, MessageRole.ASSISTANT)
 
@@ -244,23 +257,10 @@ async def _load_transcripts(session: AsyncSession, ids: list[int]) -> dict[int, 
     }
 
 
-def _artifact_container(art: ConversationArtifact) -> tuple[str, tuple[str, int]] | None:
-    """The gate section and container of a topic's or chat's file."""
+def _artifact_container(art: ConversationArtifact) -> tuple[str, int] | None:
     if art.topic_id is not None:
-        return "messages", ("topic", art.topic_id)
-    if art.chat_id is not None:
-        return "chats", ("chat", art.chat_id)
-    return None
-
-
-def _read_canvas_file(ws: Workspace, path: str) -> str | None:
-    try:
-        file = fs.safe_join(browse_root(ws), path)
-        if not file.is_file() or file.stat().st_size > MAX_CANVAS_BYTES:
-            return None
-        return file.read_text(encoding="utf-8", errors="replace")
-    except (OSError, fs.UnsafePathError):
-        return None
+        return ("topic", art.topic_id)
+    return ("chat", art.chat_id) if art.chat_id is not None else None
 
 
 async def _load_canvases(session: AsyncSession, ids: list[int]) -> dict[int, SourceDoc]:
@@ -268,6 +268,8 @@ async def _load_canvases(session: AsyncSession, ids: list[int]) -> dict[int, Sou
 
     Keyed by their ``ConversationArtifact`` row, which a write refreshes and a
     move rewrites, so both re-index the canvas; a missing file indexes nothing.
+    Gated like the tools that read them: ``canvas`` in the canvas workspace,
+    the strict ``workspaces`` anywhere else.
     """
     rows = await session.execute(
         select(ConversationArtifact, Workspace)
@@ -276,20 +278,18 @@ async def _load_canvases(session: AsyncSession, ids: list[int]) -> dict[int, Sou
     )
     out: dict[int, SourceDoc] = {}
     for art, ws in rows.all():
-        kind, where = kind_for(art.path), _artifact_container(art)
-        if kind is None or where is None:
+        container = _artifact_container(art)
+        # Read and parsed (up to 2 MB of HTML) off the event loop.
+        read = await asyncio.to_thread(read_canvas_at, ws, art.path) if container else None
+        if container is None or read is None:
             continue
-        content = await asyncio.to_thread(_read_canvas_file, ws, art.path)
-        if content is None:
-            continue
-        title, body = canvas_text(kind, art.path.rsplit("/", 1)[-1], content)
         out[art.id] = _doc(
             "canvas",
             art.id,
-            section=where[0],
-            container=where[1],
+            section="canvas" if ws.slug == CANVAS_WORKSPACE_SLUG else "workspaces",
+            container=container,
             updated_at=art.updated_at,
-            passages=[Passage("canvas", body, heading=title)],
+            passages=[Passage("canvas", read.text, heading=read.title)],
         )
     return out
 
