@@ -26,7 +26,8 @@ _SKIPPED = frozenset({"script", "style", "noscript", "template", "defs", "metada
 _BLOCKS = frozenset(
     {"p", "div", "li", "tr", "br", "h1", "h2", "h3", "h4", "h5", "h6", "section", "text"}
 )
-_DRAWIO_VALUE = re.compile(r'\bvalue="([^"]*)"')
+# Either quote style, spaces around "=" allowed: what an XML parser accepts.
+_DRAWIO_VALUE = re.compile(r"""\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _SPACES = re.compile(r"[ \t\r\f\v]+")
 
 
@@ -78,7 +79,8 @@ def markup_text(markup: str) -> tuple[str, str]:
 
 def _drawio_text(xml: str) -> str:
     # A label is HTML escaped into an attribute ("&lt;b&gt;Step&lt;/b&gt;").
-    labels = (markup_text(html.unescape(v))[1] for v in _DRAWIO_VALUE.findall(xml))
+    values = (double or single for double, single in _DRAWIO_VALUE.findall(xml))
+    labels = (markup_text(html.unescape(v))[1] for v in values)
     return "\n".join(label for label in labels if label)
 
 

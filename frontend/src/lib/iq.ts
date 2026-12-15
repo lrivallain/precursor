@@ -39,11 +39,15 @@ export function toSearchResult(hit: IQNavHit): SearchResult {
   return { ...hit, field };
 }
 
-/** Where a canvas hit's file is (its link opens it beside its conversation); null otherwise. */
+/**
+ * Where a canvas hit's file is (its link opens it beside its conversation);
+ * null for a hit that links to its conversation. Read from the link, not the
+ * field: a canvas matched by its title comes back as a `title` hit.
+ */
 export function canvasHitTarget(
-  hit: Pick<IQNavHit, "field" | "url">,
+  hit: Pick<IQNavHit, "url">,
 ): { slug: string; path: string; discussion: WsDiscussionRef | null } | null {
-  if (hit.field !== "canvas" || !hit.url) return null;
+  if (!hit.url) return null;
   let url: URL;
   try {
     url = new URL(hit.url, "http://localhost");
@@ -55,13 +59,13 @@ export function canvasHitTarget(
 }
 
 /** The in-app address of a canvas hit's canvas (for a new tab); null for any other hit. */
-export function canvasHitUrl(hit: Pick<IQNavHit, "field" | "url">): string | null {
+export function canvasHitUrl(hit: Pick<IQNavHit, "url">): string | null {
   const target = canvasHitTarget(hit);
   return target && workspaceUrl(target.slug, target.path, target.discussion);
 }
 
 /** Open a canvas hit on its canvas, beside its conversation; false for any other hit. */
-export function openCanvasHit(hit: Pick<IQNavHit, "field" | "url">): boolean {
+export function openCanvasHit(hit: Pick<IQNavHit, "url">): boolean {
   const target = canvasHitTarget(hit);
   if (target) openWorkspaceFile(target.slug, target.path, target.discussion);
   return target !== null;

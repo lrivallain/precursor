@@ -84,8 +84,12 @@ _ACCESSORS = {
     "memory": "list_memories",
 }
 
-# Sources read by a tool of their own rather than their container's.
-_SOURCE_ACCESSORS = {"canvas": "read_canvas"}
+# Sources read by a tool of their own rather than their container's, by
+# (source kind, gate): a canvas moved to another workspace is a workspace file.
+_SOURCE_ACCESSORS = {
+    ("canvas", "canvas"): "read_canvas",
+    ("canvas", "workspaces"): "read_workspace_file",
+}
 
 _FIELD_LABELS = {
     "title": "title",
@@ -305,6 +309,29 @@ async def _semantic(
     return [cid for cid, _ in ranked]
 
 
+async def _hydrate(
+    session: AsyncSession,
+    ids: list[int],
+    gates: set[str] | None,
+    containers: set[str] | None,
+    kinds: set[str] | None,
+) -> dict[int, IQChunk]:
+    """The candidate chunks as they are now, still inside the caller's scope.
+
+    The vector cache keeps a chunk's section from when it was embedded: a chunk
+    that moved since (a canvas moved to another workspace changes its gate, not
+    its text) is checked against the gates again here.
+    """
+    stmt = select(IQChunk).where(IQChunk.id.in_(ids))
+    if gates is not None:
+        stmt = stmt.where(IQChunk.section.in_(gates))
+    if containers is not None:
+        stmt = stmt.where(IQChunk.container_kind.in_(containers))
+    if kinds is not None:
+        stmt = stmt.where(IQChunk.source_kind.in_(kinds))
+    return {c.id: c for c in (await session.execute(stmt)).scalars()}
+
+
 # -- containers -------------------------------------------------------------
 
 
@@ -505,12 +532,7 @@ async def retrieve(
             result.markdown = grounding_markdown(query, [])
             return result
 
-        chunks = {
-            c.id: c
-            for c in (
-                await session.execute(select(IQChunk).where(IQChunk.id.in_(list(fused))))
-            ).scalars()
-        }
+        chunks = await _hydrate(session, list(fused), gates, containers, kinds)
         wanted: dict[str, set[int]] = {}
         for c in chunks.values():
             wanted.setdefault(c.container_kind, set()).add(c.container_id)
@@ -571,7 +593,9 @@ async def retrieve(
                 score=score,
                 updated_at=_as_utc(chunk.source_updated_at),
                 url=url,
-                accessor=_SOURCE_ACCESSORS.get(chunk.source_kind, _ACCESSORS.get(section)),
+                accessor=_SOURCE_ACCESSORS.get(
+                    (chunk.source_kind, chunk.section), _ACCESSORS.get(section)
+                ),
             )
         )
         if len(result.hits) >= limit:

@@ -35,7 +35,7 @@ from precursor.backend.services import workspace_redirects as redirects
 from precursor.backend.services.canvas_text import canvas_text
 from precursor.backend.services.iq import indexer
 from precursor.backend.services.iq.embeddings import VectorCache, _Entry
-from precursor.backend.services.iq.retrieve import retrieve
+from precursor.backend.services.iq.retrieve import _hydrate, retrieve
 from precursor.backend.services.mcp import precursor_server as ps
 from tests.support import set_app_setting
 
@@ -122,6 +122,8 @@ def test_canvas_text_reads_what_a_person_sees() -> None:
 
     drawio = '<mxCell value="&lt;b&gt;Client&lt;/b&gt;"/><mxCell value=""/><mxCell value="Server"/>'
     assert canvas_text("drawio", "flow-chart.drawio", drawio) == ("Flow chart", "Client\nServer")
+    quoted = """<mxCell value='Client'/><mxCell value = "Server"/>"""
+    assert canvas_text("drawio", "flow", quoted)[1] == "Client\nServer"
     svg = "<svg><title>Logo</title><text>Hello</text><text>World</text></svg>"
     assert canvas_text("svg", "logo", svg) == ("Logo", "Hello\nWorld")
     assert canvas_text("mermaid", "seq", " graph TD; A-->B ") == ("Seq", "graph TD; A-->B")
@@ -441,6 +443,40 @@ async def test_moved_canvas_text_stays_strict_even_with_full_access(
         assert all(h["source_kind"] != "canvas" for h in out["hits"])
         await set_app_setting("mcp_expose", {"iq": True, "workspaces": True})
         out = await ps.retrieve("kakapoid", sources=["workspaces"])
-        assert any(h["source_kind"] == "canvas" for h in out["hits"])
+        hit = next(h for h in out["hits"] if h["source_kind"] == "canvas")
+        assert hit["accessor"] == "read_workspace_file"
     finally:
         await set_app_setting("mcp_expose", {})
+
+
+async def test_candidates_are_rechecked_against_the_gates_they_have_now() -> None:
+    """A vector hit cached under the canvas gate must not leak once the canvas moved."""
+    chat = await _chat()
+    art_id = await _drawn(chat, "rechecked", "mermaid", "graph TD; tuatarine-->B")
+    await _move_out(chat, "rechecked.mmd", "rechecked.mmd")
+    await _indexed()
+    async with SessionLocal() as session:
+        ids = list(
+            await session.scalars(
+                select(IQChunk.id).where(
+                    IQChunk.source_kind == "canvas", IQChunk.source_id == art_id
+                )
+            )
+        )
+        assert ids
+        assert await _hydrate(session, ids, {"canvas"}, None, None) == {}
+        assert set(await _hydrate(session, ids, {"workspaces"}, None, None)) == set(ids)
+
+
+async def test_a_canvas_renamed_in_its_folder_is_listed_once() -> None:
+    chat = await _chat()
+    await _drawn(chat, "before", "svg", "<svg><text>x</text></svg>")
+    folder = canvases.canvas_root() / chat.public_id
+    (folder / "before.svg").rename(folder / "after.svg")
+    async with SessionLocal() as session:
+        ws = await canvases.ensure_canvas_workspace(session)
+        pairs = [(f"{chat.public_id}/before.svg", f"{chat.public_id}/after.svg")]
+        await redirects.apply_moves(session, ws.id, ws.id, pairs)
+        await session.commit()
+        listed = await plugin_api.conversation_canvases(session, chat.public_id)
+    assert [c.name for c in listed] == ["after"]

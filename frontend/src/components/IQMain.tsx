@@ -13,6 +13,7 @@ import {
 import { api } from "../lib/api";
 import {
   CITATION_HREF,
+  canvasHitUrl,
   linkedCitations,
   navigableHit,
   openCanvasHit,
@@ -22,6 +23,7 @@ import type { IQNavHit } from "../lib/iq";
 import { sectionColor } from "../lib/sections";
 import type { IQAskResponse, IQHit, SearchResult, SearchSection } from "../lib/types";
 import { IQ_FIELD_META } from "./iqFieldMeta";
+import { newTabClickProps } from "./tabs/openInNewTab";
 import { Markdown } from "./Markdown";
 
 type Icon = ComponentType<{ size?: number; className?: string }>;
@@ -236,7 +238,7 @@ export function IQMain({ onOpenResult, seed = null }: Props) {
                 <button
                   key={`${hit.section}-${hit.entity_id}`}
                   type="button"
-                  onClick={() => open(hit)}
+                  {...newTabClickProps(canvasHitUrl(hit), () => open(hit))}
                   className={`flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-sm ${color.hoverCard}`}
                 >
                   <Icon size={14} className={color.accentText} />
@@ -372,7 +374,7 @@ function SourceRow({
       <button
         type="button"
         id={`iq-source-${hit.id}`}
-        onClick={() => onOpen(nav)}
+        {...newTabClickProps(canvasHitUrl(nav), () => onOpen(nav))}
         className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-surface"
       >
         {body}

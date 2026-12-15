@@ -225,7 +225,9 @@ async def conversation_canvases(
     places = [(ws, c.path) for c in canvases.list_canvases(owner.public_id)] if ws else []
     moved = await canvas_moves.moved_canvases(session, owner.public_id)
     places += [(m.workspace, m.path) for m in moved]
-    found = [entry for w, path in places if (entry := await _entry(w, path, owner)) is not None]
+    # A canvas renamed in its own folder is both listed there and redirected to.
+    unique = {(w.id, path): (w, path) for w, path in places}.values()
+    found = [entry for w, path in unique if (entry := await _entry(w, path, owner)) is not None]
     return sorted(found, key=_changed, reverse=True)
 
 
