@@ -369,7 +369,12 @@ class AssistantAnswer:
 
 
 async def ask_assistant(
-    chat_id: int, prompt: str, *, timeout: float = 120, wait: float = 120
+    chat_id: int,
+    prompt: str,
+    *,
+    timeout: float = 120,
+    wait: float = 120,
+    kind: str | None = None,
 ) -> AssistantAnswer:
     """Run one turn of Precursor's assistant in a plugin's chat, with the user's tools.
 
@@ -380,10 +385,17 @@ async def ask_assistant(
     to ``wait`` seconds (a parked approval is not: the new turn moves on from
     it). The turn itself gets ``timeout`` seconds; past that it is stopped, its
     prompt stays in the chat without a reply, and this raises.
+
+    ``kind`` marks the stored prompt as the plugin's (``"jarvis.delegated"``),
+    as ``append_chat_message``'s does, so the chat view doesn't show a request
+    the plugin wrote as one the user typed. The model still reads it as a user
+    turn.
     """
     # deferred: turn imports most services
     from precursor.backend.services import turn
 
+    if kind is not None:
+        check_message_kind(kind)
     deadline = anyio.current_time() + wait
     try:
         for attempt in range(_BUSY_ATTEMPTS):
@@ -394,7 +406,7 @@ async def ask_assistant(
                 # failure. Broadcast: a plugin route's caller window has no optimistic
                 # copy of this turn, so it must hear its message and approval events.
                 with anyio.move_on_after(timeout) as scope, broadcast_events():
-                    result = await turn.run_chat_turn(chat_id, prompt)
+                    result = await turn.run_chat_turn(chat_id, prompt, message_kind=kind)
                 if scope.cancelled_caught:
                     raise PluginConversationError("No answer in time: the turn was stopped.")
                 break

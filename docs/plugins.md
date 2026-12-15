@@ -108,7 +108,9 @@ exported like the rest:
   other. A turn already running there is waited for (`wait=`, 120 s); the turn
   itself gets `timeout=` (120 s), past which it is stopped and its prompt stays
   in the chat without a reply. A Stop, a timeout or a chat still busy raise
-  `PluginConversationError`.
+  `PluginConversationError`. `kind="my-plugin.delegated"` stores the prompt with
+  that [message kind](#message-kinds), so a request the plugin wrote doesn't
+  show as one the user typed.
 - `create_chat(session, owner, title=, system_prompt=)` starts a new chat on the
   plugin's own list (one per voice session, say); `owned_chats(session, owner)`
   lists the ones still in the app, last used (newest message) first
@@ -321,9 +323,11 @@ host. An overlay that throws is hidden (and logged); the rest of the app stays.
 ### Message kinds
 
 Lines a plugin stores with `append_chat_message(..., kind=...)` would otherwise
-read like the assistant's own turns. A kind tells them apart: the backend stores
-it on the message (`Message.kind`) and returns it in the chat's messages, and the
-frontend names its sender with the label and icon the plugin registered:
+read like the assistant's own turns, and a prompt it hands over with
+`ask_assistant(..., kind=...)` like one the user typed. A kind tells them
+apart: the backend stores it on the message (`Message.kind`) and returns it in
+the chat's messages, and the frontend names its sender with the label and icon
+the plugin registered:
 
 ```tsx
 import * as host from "@precursor/host";
