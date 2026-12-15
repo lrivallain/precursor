@@ -69,10 +69,9 @@ from precursor.backend.services.mcp.client import (
     AUTH_PAUSE_TIMEOUT_SECONDS,
     MCPToolAuthRequired,
     MCPToolDef,
-    describe_transport_failure,
     get_mcp_client_manager,
-    is_transport_failure,
 )
+from precursor.backend.services.mcp.failures import describe_transport_failure, is_transport_failure
 from precursor.backend.services.mcp.workspace_links import link_from_result
 from precursor.backend.services.meeting_analysis import live_chat_grounding
 from precursor.backend.services.message_links import (

@@ -1887,7 +1887,7 @@ async def resolve_workiq_bearer_token(
         # tokens are dead, so return None (skip attaching WorkIQ) rather than
         # logging a misleading transport failure and handing the agent an expired
         # bearer that would just 401 and re-trigger the sign-in prompt.
-        from precursor.backend.services.mcp.client import _describe_exception, _find_in_exception
+        from precursor.backend.services.mcp.failures import _describe_exception, _find_in_exception
 
         if _find_in_exception(exc, WorkIQAuthRequiredError) is not None:
             auth_trace.record(
@@ -1929,7 +1929,7 @@ async def resolve_workiq_bearer_token(
 
 def _short_error(exc: BaseException) -> str:
     """One-line ``Type: message`` rendering for the trace, capped in length."""
-    from precursor.backend.services.mcp.client import _describe_exception
+    from precursor.backend.services.mcp.failures import _describe_exception
 
     message = _describe_exception(exc).replace("\n", " ").strip()
     if isinstance(exc, BaseExceptionGroup) or message == type(exc).__name__:
@@ -1995,7 +1995,7 @@ async def _try_silent_reauth(
     except Exception as exc:
         # The streamable-http transport wraps callback errors in a
         # ``BaseExceptionGroup``; unwrap to spot the deliberate "needs UI" signal.
-        from precursor.backend.services.mcp.client import _find_in_exception
+        from precursor.backend.services.mcp.failures import _find_in_exception
 
         if _find_in_exception(exc, WorkIQInteractionRequiredError) is not None:
             logger.info("%s: silent re-auth needs interaction; prompting.", profile.server)

@@ -64,6 +64,15 @@ class ServerWorker:
         """Block until the session has initialized; returns its tools or raises."""
         return await self._ready
 
+    def unawaited(self) -> ServerWorker:
+        """Mark a connect nobody waits on (a background retry).
+
+        Its failure is already recorded on the entry; retrieving it here keeps
+        asyncio from logging "Future exception was never retrieved".
+        """
+        self._ready.add_done_callback(lambda ready: ready.cancelled() or ready.exception())
+        return self
+
     async def call(self, raw_name: str, args: dict[str, Any]) -> Any:
         if self._task.done():
             raise RuntimeError(f"MCP server '{self.name}' session is not running")

@@ -408,7 +408,7 @@ async def reauthenticate_workiq_server(
         is_agent365_server,
         profile_for,
     )
-    from precursor.backend.services.mcp.client import _describe_exception, _find_in_exception
+    from precursor.backend.services.mcp.failures import _describe_exception, _find_in_exception
     from precursor.backend.services.mcp.workiq_preview import (
         PREVIEW_PROFILE,
         WorkIQAuthCancelledError,

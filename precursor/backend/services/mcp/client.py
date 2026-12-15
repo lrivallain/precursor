@@ -31,6 +31,14 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from precursor.backend.config import get_settings
+from precursor.backend.services.mcp.connect_backoff import ConnectBackoff
+from precursor.backend.services.mcp.failures import (
+    _describe_exception,
+    _find_in_exception,
+    _looks_like_unknown_tool,
+    describe_transport_failure,
+    is_transport_failure,
+)
 from precursor.backend.services.mcp.server_worker import ServerWorker as _ServerWorker
 from precursor.backend.services.mcp.transport import streamable_http_session
 
@@ -58,76 +66,6 @@ class MCPToolAuthRequired(RuntimeError):
         super().__init__(message)
         self.server = server
         self.message = message
-
-
-def _find_in_exception(exc: BaseException, exc_type: type[BaseException]) -> BaseException | None:
-    """Locate an ``exc_type`` instance within ``exc``.
-
-    The MCP SDK's streamable-http transport runs inside an anyio task group, so
-    an exception raised in a callback (e.g. our ``WorkIQAuthRequiredError`` from
-    the OAuth redirect handler) surfaces wrapped in a ``BaseExceptionGroup``.
-    Walk the group members plus the ``__cause__``/``__context__`` chain so the
-    real cause is still recognised instead of degrading to a generic error.
-    """
-    seen: set[int] = set()
-
-    def _walk(node: BaseException | None) -> BaseException | None:
-        if node is None or id(node) in seen:
-            return None
-        seen.add(id(node))
-        if isinstance(node, exc_type):
-            return node
-        if isinstance(node, BaseExceptionGroup):
-            for sub in node.exceptions:
-                hit = _walk(sub)
-                if hit is not None:
-                    return hit
-        for chained in (node.__cause__, node.__context__):
-            hit = _walk(chained)
-            if hit is not None:
-                return hit
-        return None
-
-    return _walk(exc)
-
-
-def _describe_exception(exc: BaseException) -> str:
-    """Return a concise, human-readable summary of ``exc``.
-
-    The MCP SDK's streamable-http transport runs inside an anyio task group, so
-    a failed connect/sign-in surfaces as a ``BaseExceptionGroup`` whose ``str()``
-    is the opaque "unhandled errors in a TaskGroup (N sub-exceptions)". Flatten
-    the group into its leaf exceptions (following the ``__cause__``/``__context__``
-    chain) and join their messages so callers can surface the real reason instead
-    of the useless wrapper.
-    """
-    seen: set[int] = set()
-    leaves: list[str] = []
-
-    def _leaf_text(node: BaseException) -> str:
-        message = str(node).strip()
-        return message or type(node).__name__
-
-    def _walk(node: BaseException | None) -> None:
-        if node is None or id(node) in seen:
-            return
-        seen.add(id(node))
-        if isinstance(node, BaseExceptionGroup):
-            for sub in node.exceptions:
-                _walk(sub)
-            return
-        # A timeout reaches here as ``ConnectTimeout`` chained onto anyio's
-        # deadline cancellation, whose "Cancelled via cancel scope …" text is the
-        # mechanism, not the cause. Keep walking past it without reporting it.
-        if not isinstance(node, asyncio.CancelledError):
-            text = _leaf_text(node)
-            if text not in leaves:
-                leaves.append(text)
-        for chained in (node.__cause__, node.__context__):
-            _walk(chained)
-
-    _walk(exc)
-    return "; ".join(leaves) if leaves else _leaf_text(exc)
 
 
 ConnectionState = Literal[
@@ -218,6 +156,9 @@ class MCPServerEntry:
     plugin_id: str | None = None
     state: ConnectionState = "disconnected"
     error: str | None = None
+    # The last failed connect, so turns skip the server and retry it in the
+    # background instead of waiting on it every time (``connect_backoff``).
+    backoff: ConnectBackoff = field(default_factory=ConnectBackoff)
     tools: list[MCPToolDef] = field(default_factory=list)
     # True when ``tools`` came from the persisted catalogue rather than a live
     # session in this process. The catalogue is good enough to render Settings
@@ -856,6 +797,9 @@ class MCPClientManager:
         """Close + drop any warm worker for ``name`` (e.g. after reconfiguring)."""
         async with self._pool_lock:
             worker = self._workers.pop(name, None)
+        entry = self._servers.get(name)
+        if entry is not None:
+            entry.backoff.clear()  # reconfigured: the next turn tries it again
         if worker is not None:
             await worker.aclose()
 
@@ -926,6 +870,7 @@ class MCPClientManager:
 
         entry.state = "connecting"
         entry.error = None
+        opened = False
         try:
             if entry.transport == "streamable_http":
                 if not entry.url:
@@ -951,6 +896,7 @@ class MCPClientManager:
                     tools = await self._fetch_tools(name, session)
                     await self._adopt_tools(entry, tools)
                     entry.state = "connected"
+                    opened = True
                     yield session, tools
             elif entry.transport == "stdio":
                 if not entry.command:
@@ -966,36 +912,14 @@ class MCPClientManager:
                     tools = await self._fetch_tools(name, session)
                     await self._adopt_tools(entry, tools)
                     entry.state = "connected"
+                    opened = True
                     yield session, tools
             else:
                 raise RuntimeError(
                     f"MCP server '{name}' has unsupported transport {entry.transport!r}"
                 )
         except Exception as exc:
-            # A WorkIQ preview connect that needs an interactive sign-in is a
-            # distinct, recoverable state (surface a "Re-authenticate" prompt)
-            # rather than a generic transport failure. The error may arrive
-            # wrapped in an anyio ExceptionGroup, so unwrap to find it.
-            from precursor.backend.services.mcp.workiq_preview import WorkIQAuthRequiredError
-
-            auth_exc = _find_in_exception(exc, WorkIQAuthRequiredError)
-            if auth_exc is not None:
-                entry.state = "needs_auth"
-                entry.error = str(auth_exc)
-                # Record the verdict so the *next* connect for this credential
-                # short-circuits instantly instead of stalling on the same doomed
-                # handshake — this is what makes the second request after a lapse
-                # fast even when the keep-alive is disabled.
-                from precursor.backend.services.mcp import auth_trace
-
-                auth_trace.begin_episode(name, "a live connect found the credential dead")
-                self.mark_auth_required(name)
-            else:
-                entry.state = "error"
-                # ``str()`` of the SDK's task-group wrapper is just "unhandled
-                # errors in a TaskGroup" — useless on the card and in the log.
-                entry.error = _describe_exception(exc)
-            logger.warning("MCP session for %s failed: %s", name, entry.error)
+            self._record_session_failure(entry, exc, opened=opened)
             raise
         finally:
             # The transport session is closed when the context exits, but for
@@ -1004,6 +928,37 @@ class MCPClientManager:
             # flapping back to "disconnected".
             if entry.state == "connected":
                 entry.state = "ready"
+
+    def _record_session_failure(
+        self, entry: MCPServerEntry, exc: Exception, *, opened: bool
+    ) -> None:
+        """Set ``entry``'s state after its session failed, before or after connecting."""
+        # A WorkIQ preview connect that needs an interactive sign-in is a
+        # distinct, recoverable state (surface a "Re-authenticate" prompt)
+        # rather than a generic transport failure. The error may arrive
+        # wrapped in an anyio ExceptionGroup, so unwrap to find it.
+        from precursor.backend.services.mcp.workiq_preview import WorkIQAuthRequiredError
+
+        auth_exc = _find_in_exception(exc, WorkIQAuthRequiredError)
+        if auth_exc is not None:
+            entry.state = "needs_auth"
+            entry.error = str(auth_exc)
+            # Record the verdict so the *next* connect for this credential
+            # short-circuits instantly instead of stalling on the same doomed
+            # handshake — this is what makes the second request after a lapse
+            # fast even when the keep-alive is disabled.
+            from precursor.backend.services.mcp import auth_trace
+
+            auth_trace.begin_episode(entry.name, "a live connect found the credential dead")
+            self.mark_auth_required(entry.name)
+        else:
+            entry.state = "error"
+            # ``str()`` of the SDK's task-group wrapper is just "unhandled
+            # errors in a TaskGroup" — useless on the card and in the log.
+            entry.error = _describe_exception(exc)
+            if not opened:  # a session that dies later gets reconnected as usual
+                entry.backoff.record_failure(entry.error)
+        logger.warning("MCP session for %s failed: %s", entry.name, entry.error)
 
     async def acquire(
         self,
@@ -1025,15 +980,23 @@ class MCPClientManager:
         tools from the prompt — which is what made the model answer from memory
         instead of calling the tool. Those tools connect lazily on first use (see
         :meth:`ActiveTools.ensure_server`).
+
+        A server whose last connect failed is not waited for: it is reported
+        unavailable at once and retried in the background (see
+        :meth:`_skip_failing`).
         """
         pool_disabled = get_settings().mcp_idle_ttl_seconds <= 0
         bundle = ActiveTools(manager=self, ephemeral=pool_disabled, github_token=github_token)
+        failed: list[tuple[str, str]] = []
 
         async with self._pool_lock:
             targets: dict[str, _ServerWorker] = {}
             for name in server_names:
                 entry = self._servers.get(name)
                 worker = self._workers.get(name)
+                if entry is not None and self._skip_failing(entry, worker, github_token):
+                    failed.append((name, entry.backoff.error or "connection failed"))
+                    continue
                 token_stale = (
                     entry is not None
                     and entry.headers_provider is not None
@@ -1056,18 +1019,39 @@ class MCPClientManager:
         )
         for (name, worker), result in zip(targets.items(), results, strict=True):
             if isinstance(result, BaseException):
-                bundle.unavailable.append((name, str(result)))
+                failed.append((name, str(result)))
                 async with self._pool_lock:
                     if self._workers.get(name) is worker:
                         del self._workers[name]
-                if advertise_cached:
-                    self._advertise_cached(bundle, name)
                 continue
             for tool in result:
                 bundle.tools.append(tool)
                 bundle.tool_to_server[tool.qualified_name] = (name, tool.name)
                 bundle.workers[name] = worker
+        for name, error in failed:
+            bundle.unavailable.append((name, error))
+            if advertise_cached:
+                self._advertise_cached(bundle, name)
         return bundle
+
+    def _skip_failing(
+        self, entry: MCPServerEntry, worker: _ServerWorker | None, github_token: str
+    ) -> bool:
+        """Whether a turn should skip ``entry`` because its last connect failed.
+
+        Once its backoff window has passed, one reconnect starts in the
+        background: a pooled worker nobody waits on, which the next turn uses if
+        it connects. Without a pool there is nowhere to keep it, so the turn
+        itself retries. Called under ``_pool_lock``.
+        """
+        backoff = entry.backoff
+        if not backoff.failing:
+            return False
+        if backoff.due() and (worker is None or not worker.alive):
+            if get_settings().mcp_idle_ttl_seconds <= 0:
+                return False
+            self._workers[entry.name] = _ServerWorker(self, entry.name, github_token).unawaited()
+        return True
 
     def _advertise_cached(self, bundle: ActiveTools, name: str) -> None:
         """Add ``name``'s last-known catalogue to a bundle it couldn't connect to."""
@@ -1130,6 +1114,7 @@ class MCPClientManager:
 
         entry.tools = tools
         entry.tools_from_cache = False
+        entry.backoff.clear()
         await tool_cache.remember(entry.name, tools)
 
     async def refresh_tools(self, name: str) -> list[MCPToolDef] | None:
@@ -1226,89 +1211,6 @@ class MCPClientManager:
             "oauth": (entry.name == "workiq" and self._workiq_preview)
             or is_agent365_server(entry.name),
         }
-
-
-_UNKNOWN_TOOL_MARKERS = (
-    "unknown tool",
-    "tool not found",
-    "no such tool",
-    "method not found",
-    "is not a registered tool",
-)
-
-
-def _looks_like_unknown_tool(exc: BaseException) -> bool:
-    """Whether ``exc`` reads as "that tool does not exist on this server".
-
-    MCP servers report a missing tool inconsistently (a JSON-RPC "Method not
-    found", a plain ``ValueError``, an SDK ``MCPError``), and none of it is
-    typed, so match on the message. A false positive only costs one extra
-    ``list_tools`` plus a retry that fails the same way.
-    """
-    text = _describe_exception(exc).lower()
-    return any(marker in text for marker in _UNKNOWN_TOOL_MARKERS)
-
-
-_DEAD_SESSION_MARKERS = (
-    # The SDK synthesises this JSON-RPC error when the endpoint answers a POST
-    # with HTTP 404, i.e. it no longer recognises our ``Mcp-Session-Id``. The
-    # wording reads like a local lapse, which is why it has to be matched here
-    # rather than left to leak to the model as-is.
-    "session terminated",
-    # Our own ``_ServerWorker`` reporting that its session task has gone.
-    "session is not running",
-    "session closed",
-    # httpx2/anyio transport teardown against a flapping endpoint.
-    "server disconnected",
-    "peer closed connection",
-    "connection reset",
-    "remote protocol error",
-    "all connection attempts failed",
-)
-
-
-def _http_status_in(exc: BaseException) -> int | None:
-    """The HTTP status behind ``exc``, when an HTTP error response caused it.
-
-    MCP 2 reports a failed POST as an ``MCPError`` stand-in, which
-    :mod:`~precursor.backend.services.mcp.transport` re-tags with the status;
-    only the GET stream still raises ``httpx2.HTTPStatusError``.
-    """
-    import httpx2
-
-    from precursor.backend.services.mcp.transport import MCPHTTPStatusError
-
-    tagged = _find_in_exception(exc, MCPHTTPStatusError)
-    if isinstance(tagged, MCPHTTPStatusError):
-        return tagged.status
-    hit = _find_in_exception(exc, httpx2.HTTPStatusError)
-    return hit.response.status_code if isinstance(hit, httpx2.HTTPStatusError) else None
-
-
-def is_transport_failure(exc: BaseException) -> bool:
-    """Whether ``exc`` means "the session died", not "the call was wrong".
-
-    Covers a remote 404 (the endpoint forgot our session), any 5xx, and the
-    socket-level teardowns that a flapping endpoint produces. None of these say
-    anything about the *arguments*, so the caller should recycle the session and
-    retry rather than let the model re-plan around a phantom problem.
-    """
-    status = _http_status_in(exc)
-    if status is not None and (status == 404 or status >= 500):
-        return True
-    text = _describe_exception(exc).lower()
-    return any(marker in text for marker in _DEAD_SESSION_MARKERS)
-
-
-def describe_transport_failure(exc: BaseException) -> str:
-    """A plain-English reason for a transport failure, safe to show the model."""
-    status = _http_status_in(exc)
-    if status is not None:
-        return f"the remote MCP endpoint returned HTTP {status}"
-    text = _describe_exception(exc)
-    if "session terminated" in text.lower():
-        return "the remote MCP endpoint no longer recognises our session (HTTP 404)"
-    return f"the MCP session dropped ({text})"
 
 
 @dataclass(slots=True)
