@@ -308,8 +308,16 @@ topic and chat and returns an unregister function:
 Slash commands and messages with attachments always take the normal send. Text
 typed while a handler runs stays in the composer.
 
+`ChatView` and `registerComposerPlugin` are newer than `HOST_API_VERSION` 2:
+import the module as a namespace and use them only if present
+(`const { ChatView } = precursor;` then `ChatView ? … : fallback`). A named
+import of a missing export fails when the module loads, which drops the whole
+plugin on an older host.
+
 ```tsx
-registerComposerPlugin({
+import * as precursor from "@precursor/host";
+
+precursor.registerComposerPlugin?.({
   id: "jarvis",
   Strip: ({ conversation }) => (isLive(conversation.publicId) ? <Heard /> : null),
   onSend: (text, { publicId }) => isLive(publicId) && (say(text), true),

@@ -389,6 +389,12 @@ A section that holds a conversation (a voice session kept as a chat, say)
 renders the chat with the app's own view instead of a transcript of its own, and
 joins its composer for what the transcript doesn't keep.
 
+`ChatView` and `registerComposerPlugin` are newer than `HOST_API_VERSION` 2:
+import the module as a namespace, as in the examples below (named `precursor`
+there so it doesn't shadow the section's `host` prop), and use them only if
+present. A named import of a missing export fails when the module loads,
+which drops the whole plugin on an older host.
+
 **`ChatView`** shows a chat by its public id exactly as the Chats section does:
 messages, streaming, tool calls, approvals, canvases, permalinks and the
 composer. It is loaded, kept current from the event bus (messages written by
@@ -398,10 +404,17 @@ chat's own, shared with any other view of the same chat. Give it a flex parent
 with a height (`flex flex-col min-h-0`).
 
 ```tsx
-import { ChatView } from "@precursor/host";
+import * as precursor from "@precursor/host";
 
+const { ChatView } = precursor; // at module scope
+
+// in the section's component:
 <div className="flex min-h-0 flex-1 flex-col">
-  <ChatView publicId={session.public_id} onArchived={() => host.navigate([])} />
+  {ChatView ? (
+    <ChatView publicId={session.public_id} onArchived={() => host.navigate([])} />
+  ) : (
+    <MyOwnTranscript />
+  )}
 </div>
 ```
 
@@ -416,7 +429,8 @@ Chats section, Topics and any `ChatView`. Call it once at module scope; it
 returns a function that unregisters.
 
 ```tsx
-import { registerComposerPlugin, type ComposerStripProps } from "@precursor/host";
+import * as precursor from "@precursor/host";
+import type { ComposerStripProps } from "@precursor/host";
 
 function VoiceStrip({ conversation }: ComposerStripProps) {
   const live = useVoiceSession();
@@ -424,7 +438,7 @@ function VoiceStrip({ conversation }: ComposerStripProps) {
   return <div className="rounded border border-border px-3 py-1 text-xs">{live.heard}</div>;
 }
 
-registerComposerPlugin({
+precursor.registerComposerPlugin?.({
   id: "jarvis",
   Strip: VoiceStrip,
   onSend: (text, { publicId }) => {
