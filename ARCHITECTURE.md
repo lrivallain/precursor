@@ -104,6 +104,7 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | Call the app's REST API from a stdio MCP tool (work that lives in the app's event loop); the route's handler in-process when the tool runs in the app, else the route over loopback | `app_call`, `app_post`; `route_call(method, path, local, payload)` | `services/mcp/precursor_tools/_app.py` |
 | Give a plugin conversations, tools and chats of its own (owned chats, a headless assistant turn, the tool servers' list) | `plugin_api`: `create_chat` / `owned_chats`, `ask_assistant`, `tool_servers` | `services/plugin_chats.py`, `services/plugin_conversations.py`, `services/plugin_tools.py` |
 | Create a topic / an agent outside its router | `topic_create.create_topic`, `agents.spawn.spawn_agent` (`require_runtime` checks Agents mode) | `services/topic_create.py`, `services/agents/spawn.py` |
+| Delete a chat for good outside its router (step-plan links, canvases and their moves go with it) | `chat_delete.delete_chat(session, chat)` | `services/chat_delete.py` |
 
 Conventions that keep this reusable:
 
