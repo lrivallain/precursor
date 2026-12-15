@@ -6,10 +6,11 @@ import asyncio
 from typing import Any
 
 import pytest
+from sqlalchemy import func, select
 
 from precursor import plugin_api
 from precursor.backend.db import SessionLocal, init_db
-from precursor.backend.models import Chat, Topic
+from precursor.backend.models import Chat, Message, Topic
 from precursor.backend.services import stt
 from precursor.backend.services.speech_settings import SpeechConfig
 from precursor.backend.services.sub_sessions import runner
@@ -100,6 +101,100 @@ async def test_messages_are_appended_and_read_back_in_order() -> None:
 
         with pytest.raises(plugin_api.PluginConversationError):
             await plugin_api.append_chat_message(session, 10**9, "user", "lost")
+
+
+async def test_a_plugin_kind_is_stored_and_read_by_its_role() -> None:
+    from precursor.backend.services.conversation_turn import load_model_history
+
+    async with SessionLocal() as session:
+        ref = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")
+        await plugin_api.append_chat_message(
+            session, ref.id, "user", "Bonjour", kind="jarvis.voice"
+        )
+        await plugin_api.append_chat_message(
+            session, ref.id, "assistant", "Salut !", kind="jarvis.voice"
+        )
+        rows = (
+            await session.scalars(
+                select(Message).where(Message.chat_id == ref.id).order_by(Message.id)
+            )
+        ).all()
+        assert [(m.role.value, m.kind) for m in rows] == [
+            ("user", "jarvis.voice"),
+            ("assistant", "jarvis.voice"),
+        ]
+        history = await load_model_history(session, "chat", ref.id)
+    assert [(m.role, m.content) for m in history] == [("user", "Bonjour"), ("assistant", "Salut !")]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "compaction",
+        "wakeup",
+        "voice",
+        "Jarvis.voice",
+        "jarvis.",
+        ".voice",
+        "jarvis voice",
+        "a." + "b" * 31,
+    ],
+)
+async def test_a_kind_must_be_namespaced_and_fit(kind: str) -> None:
+    async with SessionLocal() as session:
+        ref = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")
+        with pytest.raises(plugin_api.PluginConversationError):
+            await plugin_api.append_chat_message(session, ref.id, "user", "Bonjour", kind=kind)
+        count = await session.scalar(
+            select(func.count()).select_from(Message).where(Message.chat_id == ref.id)
+        )
+    assert count == 0
+
+
+def test_a_plugin_kind_reaches_the_chat_messages_payload() -> None:
+    from fastapi.testclient import TestClient
+
+    from precursor.backend.main import create_app
+
+    with TestClient(create_app()) as client:
+
+        async def _go() -> int:
+            async with SessionLocal() as session:
+                ref = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")
+                await plugin_api.append_chat_message(
+                    session, ref.id, "assistant", "Salut !", kind="my-plugin.spoken_2"
+                )
+                return ref.id
+
+        chat_id = asyncio.run(_go())
+        rows = client.get(f"/api/chats/{chat_id}/messages").json()
+    assert [(m["role"], m["kind"]) for m in rows] == [("assistant", "my-plugin.spoken_2")]
+
+
+def test_a_bare_steps_turn_falls_back_to_a_line_a_plugin_heard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from precursor.backend.main import create_app
+    from tests.test_step_plans import _fake_llm
+
+    _fake_llm(monkeypatch)
+    with TestClient(create_app()) as client:
+
+        async def _go() -> int:
+            async with SessionLocal() as session:
+                ref = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")
+                await plugin_api.append_chat_message(session, ref.id, "user", "Typed earlier")
+                await plugin_api.append_chat_message(
+                    session, ref.id, "user", "Plan the migration", kind="jarvis.heard"
+                )
+                await plugin_api.append_chat_message(session, ref.id, "user", "/steps")
+                return ref.id
+
+        chat_id = asyncio.run(_go())
+        plan = client.post("/api/step-plans", json={"chat_id": chat_id, "propose": False}).json()
+    assert plan["source_text"] == "Plan the migration"
 
 
 async def test_recent_conversations_lists_topics_and_chats_but_not_archived_or_excluded() -> None:

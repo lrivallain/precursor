@@ -99,10 +99,11 @@ def test_turn_index_truncates_long_prompts() -> None:
         assert turn["reply"] == ""
 
 
+# A plugin's kind (a line a voice assistant heard) is a prompt like a plain one.
 @pytest.mark.parametrize(
-    "message_kind", [MESSAGE_KIND_STEP_AUTOMATION, MESSAGE_KIND_STEP_USER_REQUEST]
+    "message_kind", [MESSAGE_KIND_STEP_AUTOMATION, MESSAGE_KIND_STEP_USER_REQUEST, "jarvis.voice"]
 )
-def test_step_prompts_remain_timeline_turns_and_can_be_rewound(message_kind: str) -> None:
+def test_prompt_kinds_remain_timeline_turns_and_can_be_rewound(message_kind: str) -> None:
     with TestClient(create_app()) as client:
         cid, base = _container(client, "chat", "Step prompt")
 
