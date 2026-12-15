@@ -10,7 +10,7 @@ import pytest
 from precursor import plugin_api
 from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.models import Chat
-from precursor.backend.services import plugin_tools
+from precursor.backend.services import canvases, plugin_tools, turn_lifecycle
 from tests.support import unique_id
 
 
@@ -65,6 +65,25 @@ async def test_only_an_empty_chat_is_discarded() -> None:
     assert [c.chat.public_id for c in listed] == [used.public_id]
 
 
+async def test_discarding_a_chat_removes_its_canvases() -> None:
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        chat = await plugin_api.create_chat(session, owner, title="Drawn")
+        canvas = await plugin_api.write_html_canvas(session, chat.public_id, "Chart", "<p>x</p>")
+        assert (canvases.canvas_root() / canvas.path).exists()
+        assert await plugin_api.discard_chat(session, owner, chat.public_id)
+    assert not (canvases.canvas_root() / canvas.path).exists()
+
+
+async def test_a_chat_with_a_turn_starting_is_kept() -> None:
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        chat = await plugin_api.create_chat(session, owner, title="Busy")
+        with turn_lifecycle.reserved("chat", chat.id):
+            assert not await plugin_api.discard_chat(session, owner, chat.public_id)
+        assert await session.get(Chat, chat.id) is not None
+
+
 async def test_a_plugin_cannot_touch_a_chat_it_does_not_own() -> None:
     async with SessionLocal() as session:
         chat = await plugin_api.create_chat(session, unique_id("a"), title="A")
@@ -87,16 +106,19 @@ async def test_tool_servers_are_the_enabled_ones_with_known_tools(
         entry("off", "connected", ["x"]),
         entry("broken", "error", ["y"]),
         entry("empty", "connected", []),
+        entry("precursor", "connected", ["post_message", "read_workspace_file"]),
     ]
     manager = SimpleNamespace(list_entries=lambda: entries)
     monkeypatch.setattr(plugin_tools, "get_mcp_client_manager", lambda: manager)
 
     async def enabled(_session: Any) -> dict[str, bool]:
-        return {"home": True, "broken": True, "empty": True}
+        return {"home": True, "broken": True, "empty": True, "precursor": True}
 
     monkeypatch.setattr(plugin_tools, "resolve_mcp_enabled", enabled)
     async with SessionLocal() as session:
         servers = await plugin_api.tool_servers(session)
     assert [(s.name, [(t.name, t.description) for t in s.tools]) for s in servers] == [
-        ("home", [("get_state", "get_state does things.")])
+        ("home", [("get_state", "get_state does things.")]),
+        # Only what an ask_assistant turn keeps of Precursor's own server.
+        ("precursor", [("read_workspace_file", "read_workspace_file does things.")]),
     ]

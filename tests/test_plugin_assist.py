@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -9,7 +12,13 @@ import pytest
 from precursor import plugin_api
 from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.models import Message, MessageRole, Topic
-from precursor.backend.services import canvases, conversation_idle, plugin_canvases
+from precursor.backend.services import (
+    canvas_moves,
+    canvases,
+    conversation_idle,
+    plugin_canvases,
+    turn_lifecycle,
+)
 from precursor.backend.services.iq import retrieve as retrieve_module
 from precursor.backend.services.llm.one_shot import OneShotResult
 from precursor.backend.services.sub_sessions import runner
@@ -58,7 +67,49 @@ async def test_send_to_conversation_starts_a_turn(monkeypatch: pytest.MonkeyPatc
         with pytest.raises(plugin_api.PluginConversationError):
             await plugin_api.send_to_conversation(session, "nope", "Go on")
     assert ref.public_id == topic.public_id
-    assert started in (["Go on"], [])  # [] when the run limit queued it
+    assert started == ["Go on"]
+
+
+async def _busy_chat(seconds: float) -> tuple[Any, asyncio.Task[None]]:
+    """A plugin chat with a turn reserved for ``seconds`` by a task of its own
+    (a reservation is released in the context that took it)."""
+    async with SessionLocal() as session:
+        chat = await plugin_api.ensure_chat(session, unique_id("owner"), title="Busy")
+    held = asyncio.Event()
+
+    async def hold() -> None:
+        with turn_lifecycle.reserved("chat", chat.id):
+            held.set()
+            await asyncio.sleep(seconds)
+
+    task = asyncio.create_task(hold())
+    await held.wait()
+    return chat, task
+
+
+async def _release(task: asyncio.Task[None]) -> None:
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_send_to_conversation_waits_for_a_busy_chat(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[str] = []
+    monkeypatch.setattr(runner, "start_turn", lambda conv, prompt, **_kw: started.append(prompt))
+    chat, holding = await _busy_chat(0.3)
+    async with SessionLocal() as session:
+        await plugin_api.send_to_conversation(session, chat.public_id, "Go on", wait=10)
+    await holding
+    assert started == ["Go on"]
+
+
+async def test_send_to_conversation_gives_up_on_a_chat_still_busy() -> None:
+    chat, holding = await _busy_chat(30)
+    try:
+        async with SessionLocal() as session:
+            with pytest.raises(plugin_api.PluginConversationError, match="still busy"):
+                await plugin_api.send_to_conversation(session, chat.public_id, "Go on", wait=0.2)
+    finally:
+        await _release(holding)
 
 
 async def test_search_hits_maps_iq_hits(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -89,6 +140,24 @@ async def test_write_html_canvas_is_served_and_embeddable() -> None:
     assert canvas.url == f"/raw/canvas/{ref.public_id}/{canvas.name}.canvas.html"
     assert canvas.embed == f"```canvas\n{canvas.path}\n```"
     assert (canvases.canvas_root() / canvas.path).read_text(encoding="utf-8").endswith("hi</p>")
+
+
+async def test_write_html_canvas_refuses_an_unknown_conversation_or_a_moved_canvas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with SessionLocal() as session:
+        with pytest.raises(plugin_api.CanvasError, match="No conversation"):
+            await plugin_api.write_html_canvas(session, str(uuid.uuid4()), "x", "<p/>")
+        ref = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")
+
+        async def moved(_session: Any, _conv: str, name: str) -> Any:
+            return SimpleNamespace(
+                name=name, workspace=SimpleNamespace(slug="notes"), path="a.html"
+            )
+
+        monkeypatch.setattr(canvas_moves, "locate", moved)
+        with pytest.raises(plugin_api.CanvasError, match="moved"):
+            await plugin_api.write_html_canvas(session, ref.public_id, "chart", "<p/>")
 
 
 async def test_generate_text_uses_the_app_model(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,3 +207,41 @@ async def test_ask_assistant_refusals_are_plugin_errors(
     with pytest.raises(plugin_api.PluginConversationError):
         await plugin_api.ask_assistant(1, "x")
     assert len(tries) == (3 if error == "busy" else 1)
+
+
+async def test_ask_assistant_waits_for_the_turn_running_in_the_chat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from precursor.backend.services import turn
+
+    seen_busy: list[bool] = []
+
+    async def fake_turn(chat_id: int, _prompt: str) -> Any:
+        seen_busy.append(turn_lifecycle.is_busy("chat", chat_id))
+        return SimpleNamespace(reply="ok", awaiting_approval=False)
+
+    monkeypatch.setattr(turn, "run_chat_turn", fake_turn)
+    chat, holding = await _busy_chat(0.3)
+    answer = await plugin_api.ask_assistant(chat.id, "x", wait=10)
+    await holding
+    assert answer.reply == "ok"
+    assert seen_busy == [False]
+
+
+async def test_ask_assistant_times_the_turn_apart_from_the_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from precursor.backend.services import turn
+
+    async def slow_turn(_chat_id: int, _prompt: str) -> Any:
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(turn, "run_chat_turn", slow_turn)
+    chat, holding = await _busy_chat(30)
+    try:
+        with pytest.raises(plugin_api.PluginConversationError, match="still answering"):
+            await plugin_api.ask_assistant(chat.id, "x", wait=0.2)
+    finally:
+        await _release(holding)
+    with pytest.raises(plugin_api.PluginConversationError, match="No answer in time"):
+        await plugin_api.ask_assistant(chat.id, "x", timeout=0.2)

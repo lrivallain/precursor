@@ -52,7 +52,7 @@ class ChatLine:
     content: str
 
 
-def _ref(kind: ConversationKind, row: Topic | Chat) -> ConversationRef:
+def conversation_ref(kind: ConversationKind, row: Topic | Chat) -> ConversationRef:
     return ConversationRef(
         kind=kind,
         id=row.id,
@@ -103,7 +103,7 @@ async def ensure_chat(
         if session.new or session.dirty:
             await session.commit()
             await publish_chat_changed(chat.id)
-    return _ref("chat", chat)
+    return conversation_ref("chat", chat)
 
 
 async def append_chat_message(
@@ -167,7 +167,7 @@ async def recent_conversations(
     ]
     # SQLite hands back naive datetimes, rows created in this session aware ones.
     rows.sort(key=lambda kr: kr[1].updated_at.replace(tzinfo=None), reverse=True)
-    return [_ref(kind, row) for kind, row in rows[:limit]]
+    return [conversation_ref(kind, row) for kind, row in rows[:limit]]
 
 
 async def search_content(query: str, limit: int = 8) -> str:
@@ -266,26 +266,50 @@ async def read_conversation(
     ]
 
 
+#: Another starter may take the conversation between "free" and our start: try again.
+_BUSY_ATTEMPTS = 3
+
+
 async def send_to_conversation(
-    session: AsyncSession, public_id: str, message: str
+    session: AsyncSession, public_id: str, message: str, *, wait: float = 120
 ) -> ConversationRef:
     """Send ``message`` to an existing topic, chat or agent as a new turn.
 
-    Queued behind a turn already running there; refusals raise
+    A topic or chat busy with a turn, or waiting on an approval, is waited for
+    (up to ``wait`` seconds). An agent at work, a full sub-session run limit, a
+    conversation still busy after ``wait`` and an unknown id raise
     ``PluginConversationError``.
     """
-    from precursor.backend.services.sub_sessions.common import SubSessionError
+    # deferred: sub_sessions imports most services
+    from precursor.backend.services import conversation_idle
+    from precursor.backend.services.sub_sessions.common import SubSessionError, load
     from precursor.backend.services.sub_sessions.spawn import send
 
+    conv = await load(session, public_id)
+    if conv is None:
+        raise PluginConversationError(f"No topic, chat or agent with id {public_id!r}.")
+    waits = conv.kind in ("topic", "chat")
     try:
-        conv, _, _ = await send(session, public_id, message, notify=False)
+        with anyio.fail_after(wait):
+            for attempt in range(_BUSY_ATTEMPTS):
+                if waits:
+                    await conversation_idle.wait_until_free(
+                        "topic" if conv.kind == "topic" else "chat", conv.id
+                    )
+                try:
+                    await send(session, public_id, message, notify=False)
+                    break
+                except SubSessionError as exc:
+                    if (
+                        not (waits and str(exc).startswith("busy:"))
+                        or attempt == _BUSY_ATTEMPTS - 1
+                    ):
+                        raise
     except SubSessionError as exc:
         raise PluginConversationError(str(exc)) from exc
+    except TimeoutError as exc:
+        raise PluginConversationError(f"{conv.kind} {public_id!r} is still busy.") from exc
     return ConversationRef(conv.kind, conv.id, conv.public_id, conv.title, conv.url)
-
-
-#: Another starter may take the chat between "free" and our start: try again.
-_BUSY_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -296,32 +320,40 @@ class AssistantAnswer:
     awaiting_approval: bool
 
 
-async def ask_assistant(chat_id: int, prompt: str, *, timeout: float = 120) -> AssistantAnswer:
+async def ask_assistant(
+    chat_id: int, prompt: str, *, timeout: float = 120, wait: float = 120
+) -> AssistantAnswer:
     """Run one turn of Precursor's assistant in a plugin's chat, with the user's tools.
 
     The turn is a regular headless one (``turn.run_chat_turn``): the prompt and
     the reply are stored in the chat, the user's MCP servers are on, and a tool
     that needs approval parks the turn there (``awaiting_approval``) for the
-    user to answer in the app. A turn already running there is waited for (a
-    parked approval is not: the new turn moves on from it).
+    user to answer in the app. A turn already running there is waited for, up
+    to ``wait`` seconds (a parked approval is not: the new turn moves on from
+    it). The turn itself gets ``timeout`` seconds; past that it is stopped, its
+    prompt stays in the chat without a reply, and this raises.
     """
     # deferred: turn imports most services
     from precursor.backend.services import conversation_idle, turn
 
     try:
-        with anyio.fail_after(timeout):
-            for attempt in range(_BUSY_ATTEMPTS):
-                await conversation_idle.wait_until_free("chat", chat_id, approvals_wait=False)
-                try:
+        for attempt in range(_BUSY_ATTEMPTS):
+            try:
+                with anyio.fail_after(wait):
+                    await conversation_idle.wait_until_free("chat", chat_id, approvals_wait=False)
+            except TimeoutError as exc:
+                raise PluginConversationError("That chat is still answering something.") from exc
+            try:
+                with anyio.fail_after(timeout):
                     result = await turn.run_chat_turn(chat_id, prompt)
-                    break
-                except TurnBusy:
-                    if attempt == _BUSY_ATTEMPTS - 1:
-                        raise
+                break
+            except TurnBusy:
+                if attempt == _BUSY_ATTEMPTS - 1:
+                    raise
     except TurnBusy as exc:
         raise PluginConversationError("That chat is already answering something.") from exc
     except TurnStopped as exc:
         raise PluginConversationError("The turn was stopped.") from exc
     except TimeoutError as exc:
-        raise PluginConversationError("No answer in time.") from exc
+        raise PluginConversationError("No answer in time: the turn was stopped.") from exc
     return AssistantAnswer(result.reply or "", result.awaiting_approval)

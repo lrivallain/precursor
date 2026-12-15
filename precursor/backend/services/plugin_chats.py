@@ -17,13 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
 from precursor.backend.models import Chat, Message
+from precursor.backend.services import chat_delete, turn_lifecycle
 from precursor.backend.services.app_settings import _get_db_value
 from precursor.backend.services.events import publish_chat_changed
 from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.plugin_conversations import (
     ConversationRef,
     PluginConversationError,
-    _ref,
+    conversation_ref,
 )
 from precursor.backend.services.setting_rows import store_setting
 from precursor.backend.services.slugs import allocate_unique_slug
@@ -55,7 +56,10 @@ async def create_chat(
 ) -> ConversationRef:
     """A new chat on ``owner``'s list (newest first). Commits ``session``."""
     async with _LOCK:
-        chat = Chat(title=title, slug=await allocate_unique_slug(session, uuid4().hex, Chat))
+        chat = Chat(
+            title=title.strip()[:200] or "Chat",
+            slug=await allocate_unique_slug(session, uuid4().hex, Chat),
+        )
         if system_prompt is not None:
             chat.description = system_prompt
             chat.description_as_system_prompt = True
@@ -65,7 +69,7 @@ async def create_chat(
         await store_setting(session, _key(owner), ids)
         await session.commit()
     await publish_chat_changed(chat.id)
-    return _ref("chat", chat)
+    return conversation_ref("chat", chat)
 
 
 async def owned_chats(session: AsyncSession, owner: str, limit: int = 50) -> list[OwnedChat]:
@@ -75,6 +79,8 @@ async def owned_chats(session: AsyncSession, owner: str, limit: int = 50) -> lis
         return []
     last_message = (
         select(Message.chat_id, func.max(Message.created_at).label("at"))
+        .join(Chat, Chat.id == Message.chat_id)
+        .where(Chat.public_id.in_(ids))
         .group_by(Message.chat_id)
         .subquery()
     )
@@ -88,7 +94,7 @@ async def owned_chats(session: AsyncSession, owner: str, limit: int = 50) -> lis
             .limit(max(1, limit))
         )
     ).all()
-    return [OwnedChat(_ref("chat", c), c.created_at, at) for c, at in rows]
+    return [OwnedChat(conversation_ref("chat", c), c.created_at, at) for c, at in rows]
 
 
 async def _owned(session: AsyncSession, owner: str, public_id: str) -> Chat:
@@ -121,17 +127,19 @@ async def discard_chat(session: AsyncSession, owner: str, public_id: str) -> boo
     """Delete one of ``owner``'s chats if nothing was said in it; True when deleted.
 
     For a session opened and left without a word, which would otherwise pile
-    up in the plugin's list and the app's archive.
+    up in the plugin's list and the app's archive. A chat with a turn running
+    or starting is kept. Its canvases go with it, as when the user deletes a chat.
     """
     async with _LOCK:
         chat = await _owned(session, owner, public_id)
-        if await session.scalar(select(exists().where(Message.chat_id == chat.id))):
+        if turn_lifecycle.is_busy("chat", chat.id) or await session.scalar(
+            select(exists().where(Message.chat_id == chat.id))
+        ):
             return False
         chat_id = chat.id
-        await session.delete(chat)
         await store_setting(
             session, _key(owner), [i for i in await _ids(session, owner) if i != public_id]
         )
-        await session.commit()
+        await chat_delete.delete_chat(session, chat)
     await publish_chat_changed(chat_id)
     return True

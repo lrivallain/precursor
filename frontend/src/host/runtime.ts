@@ -147,7 +147,8 @@ export type {
  * backend's `precursor.plugin_api.PLUGIN_API_VERSION` is the parallel number
  * for the Python contract and moves independently.
  *
- * Additions since 2 (no bump; check before use): `registerOverlay`,
+ * Additions since 2 (no bump; reach them through `import * as host` and check
+ * before use, a named import of a missing export fails to load): `registerOverlay`,
  * `SectionHost.openChat`, `openAgent`, `setPageTitle`.
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and

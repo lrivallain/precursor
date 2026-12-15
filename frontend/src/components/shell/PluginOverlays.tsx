@@ -1,11 +1,27 @@
-import { useMemo } from "react";
+import { Component, useMemo, type ReactNode } from "react";
 import { resolveOverlays, type OverlayHost, type SectionPlugin } from "../../lib/plugins";
+import { parseAppRoute } from "../../lib/routes";
 import { useRoute } from "../../lib/useRoute";
 import { workspaceRegistry } from "../../lib/workspaceRegistry";
 
-/** The first path segment: the section on screen (`/jarvis/…` → `jarvis`). */
-export function sectionOf(pathname: string): string {
-  return pathname.split("/").filter(Boolean)[0] ?? "";
+/**
+ * Keeps one plugin's overlay from taking the whole window down: AppShell
+ * mounts it on every page, so a throw there would otherwise blank the app.
+ */
+class OverlayBoundary extends Component<{ id: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown): void {
+    console.error(`Plugin overlay "${this.props.id}" failed and was hidden:`, error);
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 /**
@@ -14,7 +30,7 @@ export function sectionOf(pathname: string): string {
  */
 export function PluginOverlays({ sections }: { sections: SectionPlugin[] }) {
   const route = useRoute();
-  const activeSection = sectionOf(route.pathname);
+  const activeSection = parseAppRoute(route).mode;
   const list = useMemo(() => resolveOverlays(sections.map((s) => s.id)), [sections]);
   const host = useMemo<OverlayHost>(
     () => ({
@@ -26,8 +42,10 @@ export function PluginOverlays({ sections }: { sections: SectionPlugin[] }) {
   if (list.length === 0) return null;
   return (
     <>
-      {list.map(({ id, Component }) => (
-        <Component key={id} host={host} />
+      {list.map(({ id, Component: Overlay }) => (
+        <OverlayBoundary key={id} id={id}>
+          <Overlay host={host} />
+        </OverlayBoundary>
       ))}
     </>
   );
