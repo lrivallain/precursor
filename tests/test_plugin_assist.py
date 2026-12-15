@@ -9,7 +9,7 @@ import pytest
 from precursor import plugin_api
 from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.models import Message, MessageRole, Topic
-from precursor.backend.services import canvases, plugin_canvases
+from precursor.backend.services import canvases, conversation_idle, plugin_canvases
 from precursor.backend.services.iq import retrieve as retrieve_module
 from precursor.backend.services.llm.one_shot import OneShotResult
 from precursor.backend.services.sub_sessions import runner
@@ -129,5 +129,12 @@ async def test_ask_assistant_refusals_are_plugin_errors(
         raise TurnBusy("chat", 1) if error == "busy" else TurnStopped()
 
     monkeypatch.setattr(turn, "run_chat_turn", refused)
+    tries: list[int] = []
+
+    async def free(_kind: str, chat_id: int, **_kw: Any) -> None:
+        tries.append(chat_id)
+
+    monkeypatch.setattr(conversation_idle, "wait_until_free", free)
     with pytest.raises(plugin_api.PluginConversationError):
         await plugin_api.ask_assistant(1, "x")
+    assert len(tries) == (3 if error == "busy" else 1)

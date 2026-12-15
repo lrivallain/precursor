@@ -284,6 +284,10 @@ async def send_to_conversation(
     return ConversationRef(conv.kind, conv.id, conv.public_id, conv.title, conv.url)
 
 
+#: Another starter may take the chat between "free" and our start: try again.
+_BUSY_ATTEMPTS = 3
+
+
 @dataclass(frozen=True)
 class AssistantAnswer:
     """What Precursor's assistant replied, and whether an action awaits approval."""
@@ -298,13 +302,22 @@ async def ask_assistant(chat_id: int, prompt: str, *, timeout: float = 120) -> A
     The turn is a regular headless one (``turn.run_chat_turn``): the prompt and
     the reply are stored in the chat, the user's MCP servers are on, and a tool
     that needs approval parks the turn there (``awaiting_approval``) for the
-    user to answer in the app.
+    user to answer in the app. A turn already running there is waited for (a
+    parked approval is not: the new turn moves on from it).
     """
-    from precursor.backend.services import turn  # deferred: turn imports most services
+    # deferred: turn imports most services
+    from precursor.backend.services import conversation_idle, turn
 
     try:
         with anyio.fail_after(timeout):
-            result = await turn.run_chat_turn(chat_id, prompt)
+            for attempt in range(_BUSY_ATTEMPTS):
+                await conversation_idle.wait_until_free("chat", chat_id, approvals_wait=False)
+                try:
+                    result = await turn.run_chat_turn(chat_id, prompt)
+                    break
+                except TurnBusy:
+                    if attempt == _BUSY_ATTEMPTS - 1:
+                        raise
     except TurnBusy as exc:
         raise PluginConversationError("That chat is already answering something.") from exc
     except TurnStopped as exc:
