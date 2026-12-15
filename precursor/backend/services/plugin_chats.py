@@ -12,11 +12,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
-from precursor.backend.models import Chat
+from precursor.backend.models import Chat, Message
 from precursor.backend.services.app_settings import _get_db_value
 from precursor.backend.services.events import publish_chat_changed
 from precursor.backend.services.loop_lock import LoopLock
@@ -37,6 +37,7 @@ _LOCK = LoopLock()
 class OwnedChat:
     chat: ConversationRef
     created_at: datetime
+    #: When it was last used: its newest message, else its creation.
     updated_at: datetime
 
 
@@ -68,19 +69,26 @@ async def create_chat(
 
 
 async def owned_chats(session: AsyncSession, owner: str, limit: int = 50) -> list[OwnedChat]:
-    """``owner``'s chats still in the app (not deleted or archived), most recent first."""
+    """``owner``'s chats still in the app (not deleted or archived), last used first."""
     ids = await _ids(session, owner)
     if not ids:
         return []
+    last_message = (
+        select(Message.chat_id, func.max(Message.created_at).label("at"))
+        .group_by(Message.chat_id)
+        .subquery()
+    )
+    used = func.coalesce(last_message.c.at, Chat.created_at)
     rows = (
-        await session.scalars(
-            select(Chat)
+        await session.execute(
+            select(Chat, used)
+            .outerjoin(last_message, last_message.c.chat_id == Chat.id)
             .where(Chat.public_id.in_(ids), Chat.archived_at.is_(None))
-            .order_by(Chat.updated_at.desc())
+            .order_by(used.desc(), Chat.id.desc())
             .limit(max(1, limit))
         )
     ).all()
-    return [OwnedChat(_ref("chat", c), c.created_at, c.updated_at) for c in rows]
+    return [OwnedChat(_ref("chat", c), c.created_at, at) for c, at in rows]
 
 
 async def _owned(session: AsyncSession, owner: str, public_id: str) -> Chat:
@@ -107,3 +115,23 @@ async def archive_chat(session: AsyncSession, owner: str, public_id: str) -> Non
     chat.archived_at = utcnow()
     await session.commit()
     await publish_chat_changed(chat.id)
+
+
+async def discard_chat(session: AsyncSession, owner: str, public_id: str) -> bool:
+    """Delete one of ``owner``'s chats if nothing was said in it; True when deleted.
+
+    For a session opened and left without a word, which would otherwise pile
+    up in the plugin's list and the app's archive.
+    """
+    async with _LOCK:
+        chat = await _owned(session, owner, public_id)
+        if await session.scalar(select(exists().where(Message.chat_id == chat.id))):
+            return False
+        chat_id = chat.id
+        await session.delete(chat)
+        await store_setting(
+            session, _key(owner), [i for i in await _ids(session, owner) if i != public_id]
+        )
+        await session.commit()
+    await publish_chat_changed(chat_id)
+    return True

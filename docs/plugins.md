@@ -106,9 +106,10 @@ exported like the rest:
   raise `PluginConversationError`.
 - `create_chat(session, owner, title=, system_prompt=)` starts a new chat on the
   plugin's own list (one per voice session, say); `owned_chats(session, owner)`
-  lists the ones still in the app (`OwnedChat`: the chat, created and updated
-  times), most recent first; `rename_chat` and `archive_chat` act on them and
-  refuse a chat the plugin doesn't own.
+  lists the ones still in the app, last used (newest message) first
+  (`OwnedChat`: the chat, created and last-used times); `rename_chat`,
+  `archive_chat` and `discard_chat` (deletes it only if nothing was said in
+  it) act on them and refuse a chat the plugin doesn't own.
 - `tool_servers(session)` describes the user's enabled tool servers
   (`ToolServer`: name and `ToolInfo` name and first line of description), so a
   plugin's own model knows when to hand a request to `ask_assistant`.

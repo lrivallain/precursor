@@ -55,6 +55,7 @@ from precursor.backend.services.plugin_chats import (
     OwnedChat,
     archive_chat,
     create_chat,
+    discard_chat,
     owned_chats,
     rename_chat,
 )
@@ -118,6 +119,7 @@ __all__ = [
     "ask_assistant",
     "canvas_guide",
     "create_chat",
+    "discard_chat",
     "ensure_chat",
     "find_conversation",
     "generate_text",

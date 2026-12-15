@@ -85,7 +85,7 @@ def register(registry: PluginRegistry) -> None:
 | `find_conversation`, `read_conversation`, `send_to_conversation` | look up a topic, chat or agent by public id, read its last lines, send it a turn |
 | `search_hits`, `SearchHit` | IQ's matches (kind, title, excerpt, link) for the plugin's own display |
 | `ask_assistant`, `AssistantAnswer` | one turn of the app's assistant in a plugin's chat, with the user's MCP servers; tells when a tool awaits approval |
-| `create_chat`, `owned_chats`, `rename_chat`, `archive_chat`, `OwnedChat` | chats a plugin starts and lists (one per session, say), limited to its own |
+| `create_chat`, `owned_chats`, `rename_chat`, `archive_chat`, `discard_chat`, `OwnedChat` | chats a plugin starts and lists (one per session, say), limited to its own; `discard_chat` deletes one nothing was said in |
 | `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and their tools, so a plugin's model knows when to delegate |
 | `generate_text`, `LLMCallFailed` | one tool-less completion with the app's chat model |
 | `write_html_canvas`, `CanvasRef`, `CanvasError`, `canvas_guide` | store an HTML canvas of a conversation (embed block, `/raw` URL) and the guide for writing one |

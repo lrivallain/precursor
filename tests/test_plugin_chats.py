@@ -27,8 +27,19 @@ async def test_a_plugin_lists_its_chats_newest_first_and_only_its_own() -> None:
         await plugin_api.create_chat(session, other, title="Not mine")
         listed = await plugin_api.owned_chats(session, owner)
         row = await session.get(Chat, first.id)
-    assert {c.chat.public_id for c in listed} == {first.public_id, second.public_id}
+    assert [c.chat.public_id for c in listed] == [second.public_id, first.public_id]
     assert row is not None and row.description_as_system_prompt
+
+
+async def test_the_chat_last_spoken_in_comes_first() -> None:
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        old = await plugin_api.create_chat(session, owner, title="Old")
+        await plugin_api.create_chat(session, owner, title="New")
+        await plugin_api.append_chat_message(session, old.id, "user", "Back to this one")
+        listed = await plugin_api.owned_chats(session, owner)
+    assert listed[0].chat.public_id == old.public_id
+    assert listed[0].updated_at >= listed[1].updated_at
 
 
 async def test_renamed_and_archived_chats() -> None:
@@ -39,6 +50,19 @@ async def test_renamed_and_archived_chats() -> None:
         assert (await plugin_api.owned_chats(session, owner))[0].chat.title == "Budget 2027"
         await plugin_api.archive_chat(session, owner, chat.public_id)
         assert await plugin_api.owned_chats(session, owner) == []
+
+
+async def test_only_an_empty_chat_is_discarded() -> None:
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        empty = await plugin_api.create_chat(session, owner, title="Empty")
+        used = await plugin_api.create_chat(session, owner, title="Used")
+        await plugin_api.append_chat_message(session, used.id, "user", "Bonjour")
+        assert await plugin_api.discard_chat(session, owner, empty.public_id)
+        assert not await plugin_api.discard_chat(session, owner, used.public_id)
+        assert await session.get(Chat, empty.id) is None
+        listed = await plugin_api.owned_chats(session, owner)
+    assert [c.chat.public_id for c in listed] == [used.public_id]
 
 
 async def test_a_plugin_cannot_touch_a_chat_it_does_not_own() -> None:
