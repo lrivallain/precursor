@@ -138,8 +138,11 @@ def _conversation(row: Topic | Chat) -> ConversationRef:
 
 
 async def _topic_or_chat(session: AsyncSession, public_id: str) -> Topic | Chat | None:
-    topic = await session.scalar(select(Topic).where(Topic.public_id == public_id))
-    return topic or await session.scalar(select(Chat).where(Chat.public_id == public_id))
+    topic: Topic | None = await session.scalar(select(Topic).where(Topic.public_id == public_id))
+    if topic is not None:
+        return topic
+    chat: Chat | None = await session.scalar(select(Chat).where(Chat.public_id == public_id))
+    return chat
 
 
 async def _owner_of(session: AsyncSession, ws: Workspace, path: str) -> Topic | Chat | None:
@@ -236,7 +239,8 @@ def _changed(entry: CanvasEntry) -> datetime:
 
 
 async def _workspace(session: AsyncSession, slug: str) -> Workspace | None:
-    return await session.scalar(select(Workspace).where(Workspace.slug == slug))
+    found: Workspace | None = await session.scalar(select(Workspace).where(Workspace.slug == slug))
+    return found
 
 
 async def find_canvases(query: str, limit: int = 8) -> list[CanvasEntry]:
@@ -315,7 +319,10 @@ def _live_ref(live: MeetingSession) -> Reference:
 async def _live(session: AsyncSession, live: int | str) -> MeetingSession | None:
     if isinstance(live, int):
         return await session.get(MeetingSession, live)
-    return await session.scalar(select(MeetingSession).where(MeetingSession.slug == live.strip()))
+    row: MeetingSession | None = await session.scalar(
+        select(MeetingSession).where(MeetingSession.slug == live.strip())
+    )
+    return row
 
 
 async def read_live_session(

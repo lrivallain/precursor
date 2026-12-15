@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import ColumnElement, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
@@ -209,6 +209,18 @@ def _section_filter(
     return (" AND " + " AND ".join(clauses)) if clauses else "", params
 
 
+def _in_scope(
+    gates: set[str] | None, containers: set[str] | None, kinds: set[str] | None
+) -> list[ColumnElement[bool]]:
+    """ORM filters keeping chunks within the caller's gates, containers and kinds."""
+    scope = ((IQChunk.section, gates), (IQChunk.container_kind, containers))
+    return [
+        column.in_(wanted)
+        for column, wanted in (*scope, (IQChunk.source_kind, kinds))
+        if wanted is not None
+    ]
+
+
 async def _lexical(
     session: AsyncSession,
     backend: str,
@@ -247,14 +259,9 @@ async def _lexical(
     # No full-text index: case-insensitive substring per token, ranked by how
     # many tokens a chunk contains. Accent-sensitive, but it always works.
     stmt = select(IQChunk.id, IQChunk.heading, IQChunk.text).where(
-        or_(*[IQChunk.text.ilike(f"%{t}%") | IQChunk.heading.ilike(f"%{t}%") for t in tokens])
+        or_(*[IQChunk.text.ilike(f"%{t}%") | IQChunk.heading.ilike(f"%{t}%") for t in tokens]),
+        *_in_scope(gates, containers, kinds),
     )
-    if gates is not None:
-        stmt = stmt.where(IQChunk.section.in_(gates))
-    if containers is not None:
-        stmt = stmt.where(IQChunk.container_kind.in_(containers))
-    if kinds is not None:
-        stmt = stmt.where(IQChunk.source_kind.in_(kinds))
     scored: list[tuple[int, int]] = []
     for cid, heading, body in (
         await session.execute(stmt.order_by(IQChunk.id.desc()).limit(_CANDIDATES * 4))
@@ -322,13 +329,7 @@ async def _hydrate(
     that moved since (a canvas moved to another workspace changes its gate, not
     its text) is checked against the gates again here.
     """
-    stmt = select(IQChunk).where(IQChunk.id.in_(ids))
-    if gates is not None:
-        stmt = stmt.where(IQChunk.section.in_(gates))
-    if containers is not None:
-        stmt = stmt.where(IQChunk.container_kind.in_(containers))
-    if kinds is not None:
-        stmt = stmt.where(IQChunk.source_kind.in_(kinds))
+    stmt = select(IQChunk).where(IQChunk.id.in_(ids), *_in_scope(gates, containers, kinds))
     return {c.id: c for c in (await session.execute(stmt)).scalars()}
 
 
@@ -401,17 +402,14 @@ async def _own_targets(
     ids = {c.source_id for c in chunks.values() if c.source_kind == "canvas"}
     if not ids:
         return {}, chunks
-    titles = dict(
-        (
-            await session.execute(
-                select(IQChunk.source_id, IQChunk.heading).where(
-                    IQChunk.source_kind == "canvas",
-                    IQChunk.source_id.in_(ids),
-                    IQChunk.chunk_no == 0,
-                )
-            )
-        ).all()
+    rows = await session.execute(
+        select(IQChunk.source_id, IQChunk.heading).where(
+            IQChunk.source_kind == "canvas",
+            IQChunk.source_id.in_(ids),
+            IQChunk.chunk_no == 0,
+        )
     )
+    titles: dict[int, str] = {sid: heading for sid, heading in rows.all()}
     shown = await artifact_canvases(session, ids)
     targets: dict[tuple[str, int], tuple[str, str | None]] = {
         ("canvas", sid): (titles.get(sid) or canvas.path.rsplit("/", 1)[-1], canvas.url)
