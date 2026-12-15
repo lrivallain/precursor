@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { agentStatusFlags, userPromptHistory } from "../../lib/agentCockpitModel";
-import { buildCockpitTimeline } from "../../lib/agentCockpitTimeline";
+import { buildCockpitTimeline, latestAnswerSuggestions } from "../../lib/agentCockpitTimeline";
 import { useShowPrefs } from "../../lib/agentShowPrefs";
 import { computeElapsedByEvent, computeModelByEvent } from "../../lib/agentWorkflow";
 import { useAgentCockpitActions } from "../../lib/useAgentCockpitActions";
@@ -348,6 +348,7 @@ export function AgentCockpit(p: AgentCockpitProps) {
           onSend={() => void actions.sendFollowUp()}
           onStop={actions.stop}
           userHistory={tl.userHistory}
+          replies={rowCtx.suggestionsDisabled ? [] : latestAnswerSuggestions(tl.timeline)}
           composer={p.composer}
           role={agent.role ?? null}
           onSetRole={(roleName) => void p.onSetRole?.(roleName)}

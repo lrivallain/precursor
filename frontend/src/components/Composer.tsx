@@ -18,6 +18,7 @@ import { ComposerCompactProvider, useIsCompactWidth } from "../lib/composerCompa
 import type { SlashCommand } from "../lib/commands";
 import type { Attachment } from "../lib/types";
 import { insertAtCaret } from "../lib/caretInsert";
+import { useReplyCycle } from "../lib/useReplyCycle";
 import { SlashCommandPicker } from "./SlashCommandPicker";
 import { AttachmentPreview } from "./AttachmentPreview";
 
@@ -67,6 +68,8 @@ interface Props {
    *  model + reasoning-effort pickers). Omitted for surfaces that don't use the
    *  global LLM model (e.g. SDK agent sessions). */
   toolbarStart?: React.ReactNode;
+  /** The model's suggested replies: Tab inserts them in an empty composer, Tab again cycles. */
+  replies?: readonly string[];
 }
 
 const STEER_PLACEHOLDER = "Add to the running turn: the model reads it at its next step…";
@@ -98,6 +101,7 @@ export function Composer({
   autoFocus = false,
   disabled = false,
   toolbarStart,
+  replies,
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -109,6 +113,7 @@ export function Composer({
   const [pickerIndex, setPickerIndex] = useState(0);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
+  const replyCycle = useReplyCycle(replies, value, onChange);
   const pickerOpen = suggestions.length > 0;
   useEffect(() => setPickerIndex(0), [value]);
 
@@ -262,6 +267,7 @@ export function Composer({
             if (canRevert) resetRefine();
             onChange(e.target.value);
           }}
+          onPointerDown={replyCycle.onPointerDown}
           onPaste={(e) => {
             if (!attachments) return;
             const items = e.clipboardData?.items;
@@ -301,6 +307,7 @@ export function Composer({
                 return;
               }
             }
+            if (replyCycle.onKeyDown(e)) return;
             if (e.key === "Escape" && streaming) {
               e.preventDefault();
               onStop();
@@ -359,7 +366,7 @@ export function Composer({
               ? ""
               : steering
                 ? STEER_PLACEHOLDER
-                : (placeholder ?? DEFAULT_PLACEHOLDER)
+                : (replyCycle.placeholder ?? placeholder ?? DEFAULT_PLACEHOLDER)
           }
           style={{ height }}
           disabled={disabled}

@@ -50,6 +50,14 @@ window, [workspace discussion](/features/workspaces#discussing-a-workspace), pho
 shrink to icons. The value moves to the tooltip and accessible name ("Model: GPT-5 ·
 Medium"). Applies to topics, chats, agents and the start screen.
 
+### Suggested replies
+
+A reply can end with a few suggested follow-ups, shown as chips under it: click one to
+send it as is. To edit one first, press **Tab** in the empty composer: the first
+suggestion, shown as the placeholder, fills the composer. Press **Tab** again for the
+next one (**Shift+Tab** goes back). Any other key, or a click in the text, keeps what
+is there and gives Tab back its usual role. Applies to topics, chats, workspaces and agents.
+
 ## Starting a chat
 
 **Start a new chat** (or the *New chat* card on home) is a full composer: prompt, model,

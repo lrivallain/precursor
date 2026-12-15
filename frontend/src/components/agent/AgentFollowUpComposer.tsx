@@ -34,6 +34,7 @@ export function AgentFollowUpComposer({
   onSend,
   onStop,
   userHistory,
+  replies,
   composer,
   role,
   onSetRole,
@@ -58,6 +59,8 @@ export function AgentFollowUpComposer({
   onSend: () => void;
   onStop: () => void;
   userHistory: string[];
+  /** The newest answer's suggested replies, for Tab in the composer. */
+  replies: readonly string[];
   composer: AgentComposerInfra;
   role: string | null;
   onSetRole: (roleName: string | null) => void;
@@ -82,6 +85,7 @@ export function AgentFollowUpComposer({
         disabled={!runtimeReady || turnActive || sending || Boolean(rewind.busy)}
         suggestions={suggestions}
         userHistory={userHistory}
+        replies={replies}
         speech={composer.speech}
         interimText={composer.interimText}
         height={composer.height}
