@@ -8,6 +8,7 @@ workspace) and whose it is. Precursor IQ links its canvas hits through it, and
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
@@ -74,11 +75,14 @@ async def artifact_canvases(session: AsyncSession, ids: Iterable[int]) -> dict[i
         .outerjoin(Chat, Chat.id == ConversationArtifact.chat_id)
         .where(ConversationArtifact.id.in_(wanted))
     )
+    found = rows.all()
+    # One trip off the event loop for every file check.
+    there = await asyncio.to_thread(lambda: [_is_there(ws, art.path) for art, ws, _, _ in found])
     out: dict[int, CanvasLink] = {}
-    for art, ws, topic, chat in rows.all():
+    for (art, ws, topic, chat), present in zip(found, there, strict=True):
         kind = kind_for(art.path)
         owner: Topic | Chat | None = topic or chat
-        if kind is None or owner is None or not _is_there(ws, art.path):
+        if kind is None or owner is None or not present:
             continue
         out[art.id] = CanvasLink(
             slug=ws.slug,
