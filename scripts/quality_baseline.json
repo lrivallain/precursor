@@ -17,7 +17,7 @@
     "precursor/backend/routers/workflows.py": 1055,
     "precursor/backend/services/agents/transfer.py": 894,
     "precursor/backend/services/app_settings.py": 1054,
-    "precursor/backend/services/conversation_turn.py": 893,
+    "precursor/backend/services/conversation_turn.py": 882,
     "precursor/backend/services/definitions/migration.py": 1068,
     "precursor/backend/services/mcp/client.py": 1451,
     "precursor/backend/services/mcp/drawio_server.py": 1013,
@@ -136,7 +136,7 @@
     "frontend/src/components/ConfirmDialog.tsx::eslint(max-lines-per-function)": 1,
     "frontend/src/components/ContextSection.tsx::eslint(complexity)": 1,
     "frontend/src/components/ContextSection.tsx::eslint(max-lines-per-function)": 1,
-    "frontend/src/components/ConversationTranscript.tsx::eslint(complexity)": 2,
+    "frontend/src/components/ConversationTranscript.tsx::eslint(complexity)": 1,
     "frontend/src/components/DefinitionsMigrationBanner.tsx::eslint(complexity)": 1,
     "frontend/src/components/DefinitionsMigrationWizard.tsx::eslint(complexity)": 2,
     "frontend/src/components/DetachedNotesController.tsx::eslint(max-lines-per-function)": 1,
@@ -270,7 +270,7 @@
     "frontend/src/lib/workflows.ts::eslint(complexity)": 2
   },
   "duplication": {
-    "duplicated-lines": 2376
+    "duplicated-lines": 2375
   },
   "untyped-responses": {
     "DELETE /api/plugins/installed/{plugin_id}": 1,

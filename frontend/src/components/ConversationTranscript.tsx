@@ -18,7 +18,9 @@ import { StepPlanTrace } from "./steps/StepPlanTrace";
 import type { PromptRewindActions } from "../lib/useConversation";
 import type { ReplyEditController } from "../lib/useReplyEdit";
 import { messagePermalink } from "../lib/routes";
+import { ASSISTANT_SENDER, messageKindSender, opensTurn, senderOf, useMessageKinds } from "../lib/messageKinds";
 import { SubSessionStrip } from "./SubSessionStrip";
+import { ComposerPluginStrips } from "./ComposerPluginStrips";
 import { WakeupBanner } from "./WakeupIndicator";
 
 interface TranscriptMessageProps {
@@ -50,18 +52,18 @@ interface TranscriptMessageProps {
   sideChats?: SideChatItem[];
   /** In-place editing of assistant replies (also enables selection actions). */
   replyEdit?: ReplyEditController;
+  /** A plugin speaks in this conversation: name the assistant's turns too. */
+  namedSpeakers?: boolean;
 }
 
 /** One persisted-conversation row: a tool call, or a user/assistant/system bubble. */
 export function TranscriptMessage(props: TranscriptMessageProps) {
   const { message: m, compacted, doomed, cutAbove } = props;
+  useMessageKinds();
   const row = renderRow(props);
   if (row === null) return null;
   // A turn's prompt anchors the timeline rail (see useTurnTimeline).
-  const anchor =
-    m.role === "user" &&
-    (!m.kind || m.kind === "step_automation" || m.kind === "step_user_request") &&
-    m.id > 0;
+  const anchor = opensTurn(m) && m.id > 0;
   if (!anchor && !compacted && !doomed && !cutAbove && !m.public_id) return row;
   const dim = doomed
     ? "opacity-35 grayscale transition-opacity"
@@ -113,6 +115,7 @@ function renderRow({
   onStartSideChat,
   sideChats,
   replyEdit,
+  namedSpeakers,
 }: TranscriptMessageProps) {
   if (m.kind === "compaction") {
     return (
@@ -163,6 +166,7 @@ function renderRow({
   // A deliverable marked by the model in a plan discussion is laid out as a card
   // rather than as raw marker comments.
   const split = m.role === "assistant" && !m.kind && !m.is_error ? splitArtifactReply(m.content) : null;
+  const sender = senderOf(m, namedSpeakers);
   const card = split ? (
     <ArtifactCard messageId={m.id} artifact={split.artifact} complete={split.complete} />
   ) : undefined;
@@ -171,7 +175,8 @@ function renderRow({
       permalink={discussionPermalink && m.public_id ? messagePermalink(discussionPermalink, m.public_id) : undefined}
       role={m.role}
       content={split ? split.text : m.content}
-      senderLabel={m.kind === "step_automation" ? "Step-by-step automation" : undefined}
+      senderLabel={sender?.label}
+      senderIcon={sender?.icon}
       reasoning={m.reasoning}
       attachments={m.attachments}
       collapsible={collapsible}
@@ -235,6 +240,8 @@ interface TranscriptTailProps {
   /** Tool calls the turn is parked on. */
   approvals?: ToolApproval[];
   onDecideApproval?: (approval: ToolApproval, decision: ToolApprovalDecision) => Promise<void>;
+  /** A plugin speaks in this conversation: name the reply being written too. */
+  namedSpeakers?: boolean;
 }
 
 /** The live reply while streaming, otherwise the last answer's suggestion chips. */
@@ -248,12 +255,14 @@ export function TranscriptTail({
   onStop,
   approvals,
   onDecideApproval,
+  namedSpeakers,
 }: TranscriptTailProps) {
   if (streaming) {
     return (
       <>
         <MessageBubble
           role="assistant"
+          senderLabel={namedSpeakers ? ASSISTANT_SENDER.label : undefined}
           content={stripSuggestionBlock(pendingContent)}
           reasoning={pendingReasoning}
           pending
@@ -275,14 +284,15 @@ export function TranscriptTail({
 
 function removedLabel(message: Message): string {
   if (message.kind === "compaction") return "Compaction summary";
-  if (message.kind === "step_automation") return "Automated plan prompt";
+  const sender = messageKindSender(message.kind);
+  if (sender) return `${sender.label} message`;
   if (message.kind === "wakeup") return "Wake-up prompt";
   if (message.kind === "sub_session") return "Sub-session report";
   if (message.role === "user") return "Your message";
   return message.role === "assistant" ? "Assistant reply" : "Message";
 }
 
-/** What sits above the composer: the paused banner, the sub-sessions and the undo-delete rows. */
+/** What sits above the composer: the paused banner, the sub-sessions, the plugins' strips and the undo-delete rows. */
 export function ComposerNotices({
   deletion,
   conversation,
@@ -294,6 +304,7 @@ export function ComposerNotices({
     <>
       <WakeupBanner kind={conversation.kind} id={conversation.id} />
       <SubSessionStrip publicId={conversation.publicId} />
+      <ComposerPluginStrips conversation={conversation} />
       <UndoDeleteToasts deletion={deletion} />
     </>
   );

@@ -1,32 +1,14 @@
-import { Component, useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import { resolveOverlays, type OverlayHost, type SectionPlugin } from "../../lib/plugins";
 import { parseAppRoute } from "../../lib/routes";
 import { useRoute } from "../../lib/useRoute";
 import { workspaceRegistry } from "../../lib/workspaceRegistry";
-
-/**
- * Keeps one plugin's overlay from taking the whole window down: AppShell
- * mounts it on every page, so a throw there would otherwise blank the app.
- */
-class OverlayBoundary extends Component<{ id: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  componentDidCatch(error: unknown): void {
-    console.error(`Plugin overlay "${this.props.id}" failed and was hidden:`, error);
-  }
-
-  render(): ReactNode {
-    return this.state.failed ? null : this.props.children;
-  }
-}
+import { PluginBoundary } from "../PluginBoundary";
 
 /**
  * Plugins' app-wide overlays (`registerOverlay`), mounted once by `AppShell`
- * inside the active tab's route source.
+ * inside the active tab's route source. Each sits in a `PluginBoundary`: it is
+ * on every page, so a throw would otherwise blank the app.
  */
 export function PluginOverlays({ sections }: { sections: SectionPlugin[] }) {
   const route = useRoute();
@@ -43,9 +25,9 @@ export function PluginOverlays({ sections }: { sections: SectionPlugin[] }) {
   return (
     <>
       {list.map(({ id, Component: Overlay }) => (
-        <OverlayBoundary key={id} id={id}>
+        <PluginBoundary key={id} what={`plugin overlay "${id}"`}>
           <Overlay host={host} />
-        </OverlayBoundary>
+        </PluginBoundary>
       ))}
     </>
   );

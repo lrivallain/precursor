@@ -11,6 +11,7 @@ topic, chat or agent of its own.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
@@ -20,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.models import Chat, Message, MessageRole, Topic
+from precursor.backend.models.message import PLUGIN_KIND_SEPARATOR
 from precursor.backend.services.app_settings import _get_db_value
 from precursor.backend.services.events import publish_chat_changed, publish_message_changed_chat
 from precursor.backend.services.links import app_base_url
@@ -106,16 +108,44 @@ async def ensure_chat(
     return conversation_ref("chat", chat)
 
 
+# ``Message.kind`` is a String(32). The dot keeps a plugin's kinds apart from
+# core's (``compaction``, ``wakeup``, ...), which never contain one.
+MESSAGE_KIND_MAX = 32
+_MESSAGE_KIND = re.compile(r"[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+")
+
+
+def check_message_kind(kind: str) -> str:
+    """``kind`` if a plugin may store it, else :class:`PluginConversationError`."""
+    if len(kind) > MESSAGE_KIND_MAX or not _MESSAGE_KIND.fullmatch(kind):
+        raise PluginConversationError(
+            f"message kind {kind!r} must be namespaced like 'myplugin{PLUGIN_KIND_SEPARATOR}voice'"
+            f" (lowercase letters, digits, '-' and '_', at most {MESSAGE_KIND_MAX} characters)"
+        )
+    return kind
+
+
 async def append_chat_message(
-    session: AsyncSession, chat_id: int, role: SpokenRole, content: str
+    session: AsyncSession,
+    chat_id: int,
+    role: SpokenRole,
+    content: str,
+    *,
+    kind: str | None = None,
 ) -> None:
-    """Store one finished line of an exchange the plugin ran itself."""
+    """Store one finished line of an exchange the plugin ran itself.
+
+    ``kind`` marks who said it (``"jarvis.voice"``), so the chat view can name
+    the speaker with the label and icon the plugin's frontend registered for
+    it. The model still reads the line by its role.
+    """
+    if kind is not None:
+        check_message_kind(kind)
     text = content.strip()
     if not text:
         return
     if await session.get(Chat, chat_id) is None:
         raise PluginConversationError("chat not found")
-    session.add(Message(chat_id=chat_id, role=MessageRole(role), content=text))
+    session.add(Message(chat_id=chat_id, role=MessageRole(role), content=text, kind=kind))
     await session.commit()
     await publish_message_changed_chat(chat_id)
 

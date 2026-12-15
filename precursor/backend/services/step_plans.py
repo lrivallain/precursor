@@ -51,7 +51,7 @@ from precursor.backend.models import (
     Topic,
     TopicSummary,
 )
-from precursor.backend.models.message import MESSAGE_KIND_STEP_USER_REQUEST
+from precursor.backend.models.message import MESSAGE_KIND_STEP_USER_REQUEST, PLUGIN_KIND_SEPARATOR
 from precursor.backend.models.step_plan import (
     AUTHOR_MODEL,
     AUTHOR_USER,
@@ -664,13 +664,13 @@ async def _source_for(
                     or_(
                         Message.kind.is_(None),
                         Message.kind == MESSAGE_KIND_STEP_USER_REQUEST,
+                        Message.kind.contains(PLUGIN_KIND_SEPARATOR),  # a line a plugin heard
                     ),
                 )
                 .order_by(Message.id.desc())
                 .limit(20)
             )
-            # A bare "/steps" turn carries no ask of its own: fall back to the
-            # latest message that does.
+            # A bare "/steps" turn asks nothing: fall back to the latest message that does.
             text = next(
                 (t for c in rows.scalars() if (t := _strip_steps_command(c or ""))),
                 "",
