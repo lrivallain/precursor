@@ -19,7 +19,6 @@ import math
 import re
 import time
 import unicodedata
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -362,16 +361,19 @@ async def _containers(
 
 
 async def _own_targets(
-    session: AsyncSession, chunks: Iterable[IQChunk]
-) -> dict[tuple[str, int], tuple[str, str | None]]:
-    """``(title, url)`` of hits shown as themselves rather than as their container.
+    session: AsyncSession, chunks: dict[int, IQChunk]
+) -> tuple[dict[tuple[str, int], tuple[str, str | None]], dict[int, IQChunk]]:
+    """``(title, url)`` of hits shown as themselves rather than as their container,
+    and ``chunks`` without those of a canvas whose file is gone.
 
     A canvas hit is titled after the canvas and links to it, opened beside its
     conversation; the conversation stays its container (``entity_id``, ``ref``).
+    A canvas deleted or replaced outside the app keeps its chunks until its row
+    is touched: it isn't shown meanwhile.
     """
-    ids = {c.source_id for c in chunks if c.source_kind == "canvas"}
+    ids = {c.source_id for c in chunks.values() if c.source_kind == "canvas"}
     if not ids:
-        return {}
+        return {}, chunks
     titles = dict(
         (
             await session.execute(
@@ -383,10 +385,15 @@ async def _own_targets(
             )
         ).all()
     )
-    return {
+    shown = await artifact_canvases(session, ids)
+    targets: dict[tuple[str, int], tuple[str, str | None]] = {
         ("canvas", sid): (titles.get(sid) or canvas.path.rsplit("/", 1)[-1], canvas.url)
-        for sid, canvas in (await artifact_canvases(session, ids)).items()
+        for sid, canvas in shown.items()
     }
+    kept = {
+        cid: c for cid, c in chunks.items() if c.source_kind != "canvas" or c.source_id in shown
+    }
+    return targets, kept
 
 
 # -- presentation -----------------------------------------------------------
@@ -508,7 +515,7 @@ async def retrieve(
         for c in chunks.values():
             wanted.setdefault(c.container_kind, set()).add(c.container_id)
         live_containers = await _containers(session, wanted)
-        own_targets = await _own_targets(session, chunks.values())
+        own_targets, chunks = await _own_targets(session, chunks)
         result.pending = await indexer.status_pending(session)
 
     now = utcnow()

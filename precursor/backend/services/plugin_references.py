@@ -272,7 +272,7 @@ async def read_canvas_text(session: AsyncSession, canvas: CanvasEntry | str) -> 
         else None
     )
     if read is None:
-        raise PluginConversationError("That canvas no longer exists.")
+        raise PluginConversationError("That canvas no longer exists, or is too large to read.")
     return read.text
 
 

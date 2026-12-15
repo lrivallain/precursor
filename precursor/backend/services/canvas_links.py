@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.config import CANVAS_WORKSPACE_SLUG
 from precursor.backend.models import Chat, ConversationArtifact, Topic, Workspace
 from precursor.backend.services import links
+from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services.canvases import CanvasKind, kind_for
+from precursor.backend.services.workspace_paths import browse_root
 
 
 def fence_body(slug: str, path: str) -> str:
@@ -49,8 +51,19 @@ class CanvasLink:
         return links.workspace_file_url(self.slug, self.path, chat=self.conversation_slug)
 
 
+def _is_there(ws: Workspace, path: str) -> bool:
+    try:
+        return fs.safe_join(browse_root(ws), path).is_file()
+    except fs.UnsafePathError:
+        return False
+
+
 async def artifact_canvases(session: AsyncSession, ids: Iterable[int]) -> dict[int, CanvasLink]:
-    """The canvases among artifact rows ``ids``, by row id."""
+    """The canvases among artifact rows ``ids`` whose file is still there, by row id.
+
+    A file deleted or replaced outside the app keeps its row (and its indexed
+    text) until something touches it: it is left out rather than linked.
+    """
     wanted = sorted(set(ids))
     if not wanted:
         return {}
@@ -65,7 +78,7 @@ async def artifact_canvases(session: AsyncSession, ids: Iterable[int]) -> dict[i
     for art, ws, topic, chat in rows.all():
         kind = kind_for(art.path)
         owner: Topic | Chat | None = topic or chat
-        if kind is None or owner is None:
+        if kind is None or owner is None or not _is_there(ws, art.path):
             continue
         out[art.id] = CanvasLink(
             slug=ws.slug,

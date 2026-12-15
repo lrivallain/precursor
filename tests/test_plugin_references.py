@@ -416,3 +416,31 @@ async def test_find_reference_reads_a_slashed_fence_and_an_agent_row_id() -> Non
         await session.refresh(agent)
         found = await plugin_api.find_reference(session, f"/agents/{agent.id}")
         assert found is not None and found.kind == "agent" and found.id == agent.id
+
+
+async def test_a_canvas_switched_to_another_kind_stops_matching_its_old_text() -> None:
+    chat = await _chat()
+    await _drawn(chat, "switch", "mermaid", "graph TD; quetzalcoat-->B")
+    # write_canvas replaces the same-named canvas of another kind (deletes the .mmd).
+    await _drawn(chat, "switch", "svg", "<svg><text>axolotlish</text></svg>")
+    assert not (await retrieve("quetzalcoat", kinds={"canvas"})).hits
+    assert (await retrieve("axolotlish", kinds={"canvas"})).hits
+
+
+async def test_moved_canvas_text_stays_strict_even_with_full_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chat = await _chat()
+    await _drawn(chat, "strict", "mermaid", "graph TD; kakapoid-->B")
+    await _move_out(chat, "strict.mmd", "strict.mmd")
+    await _indexed()
+    monkeypatch.setenv("PRECURSOR_MCP_FULL_ACCESS", "1")
+    try:
+        await set_app_setting("mcp_expose", {"iq": True, "workspaces": False})
+        out = await ps.retrieve("kakapoid")
+        assert all(h["source_kind"] != "canvas" for h in out["hits"])
+        await set_app_setting("mcp_expose", {"iq": True, "workspaces": True})
+        out = await ps.retrieve("kakapoid", sources=["workspaces"])
+        assert any(h["source_kind"] == "canvas" for h in out["hits"])
+    finally:
+        await set_app_setting("mcp_expose", {})

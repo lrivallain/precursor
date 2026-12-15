@@ -1,4 +1,4 @@
-import { parseWsRoute, type WsDiscussionRef } from "./routes";
+import { parseWsRoute, workspaceUrl, type WsDiscussionRef } from "./routes";
 import type { IQField, IQHit, SearchField, SearchResult, SearchSection } from "./types";
 import { openWorkspaceFile } from "./workspaceLink";
 
@@ -52,6 +52,12 @@ export function canvasHitTarget(
   }
   const { slug, path, discussion } = parseWsRoute(url);
   return slug && path ? { slug, path, discussion } : null;
+}
+
+/** The in-app address of a canvas hit's canvas (for a new tab); null for any other hit. */
+export function canvasHitUrl(hit: Pick<IQNavHit, "field" | "url">): string | null {
+  const target = canvasHitTarget(hit);
+  return target && workspaceUrl(target.slug, target.path, target.discussion);
 }
 
 /** Open a canvas hit on its canvas, beside its conversation; false for any other hit. */

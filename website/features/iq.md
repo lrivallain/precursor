@@ -34,7 +34,10 @@ re-index.
 Every write queues its row for re-indexing. A background indexer drains the
 queue, and each query drains a small batch first, so results include what you
 just wrote. An hourly reconcile catches bulk changes. The first start indexes
-everything in the background.
+everything in the background. A canvas is re-read when a conversation or the
+Files section writes it; one changed outside the app (a `git pull`, an external
+MCP client) is re-read at its next such write, and one deleted outside the app
+stops showing up in results.
 
 **Settings → Precursor IQ** shows the passage count, queue depth and full-text
 engine, has **Rebuild index**, and holds the embeddings and answer-model

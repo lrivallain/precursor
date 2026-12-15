@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canvasHitTarget, toSearchResult, type IQNavHit } from "./iq";
+import { canvasHitTarget, canvasHitUrl, toSearchResult, type IQNavHit } from "./iq";
 
 const hit = (field: IQNavHit["field"]): IQNavHit => ({
   section: "chats",
@@ -38,6 +38,13 @@ describe("canvasHitTarget", () => {
       path: "kept/a b.svg",
       discussion: { kind: "topic", ref: "t1" },
     });
+  });
+
+  it("gives the in-app address of the canvas, for a new tab", () => {
+    expect(canvasHitUrl({ field: "canvas", url: "/ws/notes/kept/a%20b.svg?topic=t1" })).toBe(
+      "/ws/notes/kept/a%20b.svg?topic=t1",
+    );
+    expect(canvasHitUrl({ field: "message", url })).toBeNull();
   });
 
   it("leaves other hits to their conversation", () => {
