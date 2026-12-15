@@ -954,6 +954,8 @@ class MCPClientManager:
 
             auth_trace.begin_episode(entry.name, "a live connect found the credential dead")
             self.mark_auth_required(entry.name)
+            # An earlier plain failure is out of date: the sign-in short-circuit takes over.
+            entry.backoff.clear()
         else:
             entry.state = "error"
             # ``str()`` of the SDK's task-group wrapper is just "unhandled

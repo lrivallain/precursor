@@ -335,6 +335,7 @@ async def test_a_sign_in_failure_is_left_to_the_auth_machinery(
     monkeypatch.setattr(client_mod, "streamable_http_session", needs_sign_in)
     manager = MCPClientManager()
     entry = manager.register_user_entry(name="web", transport="streamable_http", url="http://x/mcp")
+    entry.backoff.record_failure("an earlier network failure")  # superseded by the sign-in
     with pytest.raises(Exception):  # noqa: B017 - whichever wrapper the transport uses
         async with manager.open_session("web"):
             pass
