@@ -270,6 +270,23 @@ async def read_conversation(
 _BUSY_ATTEMPTS = 3
 
 
+async def _free_by(
+    kind: Literal["topic", "chat"], container_id: int, deadline: float, *, approvals_wait: bool
+) -> bool:
+    """Wait for the conversation to be free until ``deadline`` (``anyio.current_time``).
+
+    False when it is still busy then. Only the wait is bounded: what the caller
+    starts once it is free is not cut short half-way.
+    """
+    from precursor.backend.services import conversation_idle  # deferred: imports approvals
+
+    if not await conversation_idle.busy(kind, container_id, approvals_wait=approvals_wait):
+        return True
+    with anyio.move_on_after(max(0.0, deadline - anyio.current_time())) as scope:
+        await conversation_idle.wait_until_free(kind, container_id, approvals_wait=approvals_wait)
+    return not scope.cancelled_caught
+
+
 async def send_to_conversation(
     session: AsyncSession, public_id: str, message: str, *, wait: float = 120
 ) -> ConversationRef:
@@ -281,34 +298,25 @@ async def send_to_conversation(
     ``PluginConversationError``.
     """
     # deferred: sub_sessions imports most services
-    from precursor.backend.services import conversation_idle
     from precursor.backend.services.sub_sessions.common import SubSessionError, load
     from precursor.backend.services.sub_sessions.spawn import send
 
     conv = await load(session, public_id)
     if conv is None:
         raise PluginConversationError(f"No topic, chat or agent with id {public_id!r}.")
-    waits = conv.kind in ("topic", "chat")
-    try:
-        with anyio.fail_after(wait):
-            for attempt in range(_BUSY_ATTEMPTS):
-                if waits:
-                    await conversation_idle.wait_until_free(
-                        "topic" if conv.kind == "topic" else "chat", conv.id
-                    )
-                try:
-                    await send(session, public_id, message, notify=False)
-                    break
-                except SubSessionError as exc:
-                    if (
-                        not (waits and str(exc).startswith("busy:"))
-                        or attempt == _BUSY_ATTEMPTS - 1
-                    ):
-                        raise
-    except SubSessionError as exc:
-        raise PluginConversationError(str(exc)) from exc
-    except TimeoutError as exc:
-        raise PluginConversationError(f"{conv.kind} {public_id!r} is still busy.") from exc
+    kind: Literal["topic", "chat"] | None = (
+        "topic" if conv.kind == "topic" else "chat" if conv.kind == "chat" else None
+    )
+    deadline = anyio.current_time() + wait
+    for attempt in range(_BUSY_ATTEMPTS):
+        if kind is not None and not await _free_by(kind, conv.id, deadline, approvals_wait=True):
+            raise PluginConversationError(f"{conv.kind} {public_id!r} is still busy.")
+        try:
+            await send(session, public_id, message, notify=False)
+            break
+        except SubSessionError as exc:
+            if kind is None or not str(exc).startswith("busy:") or attempt == _BUSY_ATTEMPTS - 1:
+                raise PluginConversationError(str(exc)) from exc
     return ConversationRef(conv.kind, conv.id, conv.public_id, conv.title, conv.url)
 
 
@@ -334,15 +342,13 @@ async def ask_assistant(
     prompt stays in the chat without a reply, and this raises.
     """
     # deferred: turn imports most services
-    from precursor.backend.services import conversation_idle, turn
+    from precursor.backend.services import turn
 
+    deadline = anyio.current_time() + wait
     try:
         for attempt in range(_BUSY_ATTEMPTS):
-            try:
-                with anyio.fail_after(wait):
-                    await conversation_idle.wait_until_free("chat", chat_id, approvals_wait=False)
-            except TimeoutError as exc:
-                raise PluginConversationError("That chat is still answering something.") from exc
+            if not await _free_by("chat", chat_id, deadline, approvals_wait=False):
+                raise PluginConversationError("That chat is still answering something.")
             try:
                 with anyio.fail_after(timeout):
                     result = await turn.run_chat_turn(chat_id, prompt)

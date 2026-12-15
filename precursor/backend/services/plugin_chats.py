@@ -16,7 +16,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
-from precursor.backend.models import Chat, Message
+from precursor.backend.models import Chat, Message, NoteDraft, Reminder
 from precursor.backend.services import chat_delete, turn_lifecycle
 from precursor.backend.services.app_settings import _get_db_value
 from precursor.backend.services.events import publish_chat_changed
@@ -124,22 +124,38 @@ async def archive_chat(session: AsyncSession, owner: str, public_id: str) -> Non
 
 
 async def discard_chat(session: AsyncSession, owner: str, public_id: str) -> bool:
-    """Delete one of ``owner``'s chats if nothing was said in it; True when deleted.
+    """Delete one of ``owner``'s chats if it was never used; True when deleted.
 
     For a session opened and left without a word, which would otherwise pile
-    up in the plugin's list and the app's archive. A chat with a turn running
-    or starting is kept. Its canvases go with it, as when the user deletes a chat.
+    up in the plugin's list and the app's archive. Used means a message, or
+    something the user set on it in the app (a pin, a reminder, a notes
+    draft). A chat with a turn running or starting is kept too: the chat is
+    held while it is checked and deleted, so a turn can't start meanwhile.
+    Its canvases go with it, as when the user deletes a chat.
     """
     async with _LOCK:
         chat = await _owned(session, owner, public_id)
-        if turn_lifecycle.is_busy("chat", chat.id) or await session.scalar(
-            select(exists().where(Message.chat_id == chat.id))
-        ):
+        try:
+            with turn_lifecycle.reserved("chat", chat.id):
+                if await _used(session, chat):
+                    return False
+                chat_id = chat.id
+                await store_setting(
+                    session, _key(owner), [i for i in await _ids(session, owner) if i != public_id]
+                )
+                await chat_delete.delete_chat(session, chat)
+        except turn_lifecycle.TurnBusy:
             return False
-        chat_id = chat.id
-        await store_setting(
-            session, _key(owner), [i for i in await _ids(session, owner) if i != public_id]
-        )
-        await chat_delete.delete_chat(session, chat)
     await publish_chat_changed(chat_id)
     return True
+
+
+async def _used(session: AsyncSession, chat: Chat) -> bool:
+    if chat.pinned:
+        return True
+    return any(
+        [
+            await session.scalar(select(exists().where(model.chat_id == chat.id)))
+            for model in (Message, Reminder, NoteDraft)
+        ]
+    )

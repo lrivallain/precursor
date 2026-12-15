@@ -88,7 +88,7 @@ def register(registry: PluginRegistry) -> None:
 | `create_chat`, `owned_chats`, `rename_chat`, `archive_chat`, `discard_chat`, `OwnedChat` | chats a plugin starts and lists (one per session, say), limited to its own; `discard_chat` deletes one nothing was said in, with its canvases |
 | `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and their tools, so a plugin's model knows when to delegate |
 | `generate_text`, `LLMCallFailed` | one tool-less completion with the app's chat model |
-| `write_html_canvas`, `CanvasRef`, `CanvasError`, `canvas_guide` | store an HTML canvas of an existing conversation (embed block, `/raw` URL; commits; refuses a moved canvas) and the guide for writing one |
+| `write_html_canvas`, `CanvasRef`, `CanvasError`, `canvas_guide` | store an HTML canvas of an existing conversation (embed block, `/raw` URL; refuses a moved canvas) and the guide for writing one |
 | `resolve_speech_service_auth`, `SpeechServiceAuth`, `SpeechAuthError` | host and headers (key, or an Azure CLI Entra token lasting about an hour) to call the Azure Speech resource from the backend; fetch per connection, never send to the browser |
 | `PLUGIN_API_VERSION` | currently **1**; bumped on breaking changes |
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { registerOverlay, resolveOverlays } from "../../lib/plugins";
+import { registerOverlay, resolveOverlays } from "./plugins";
 
 describe("plugin overlays", () => {
   it("shows only the overlays of enabled sections, in their order", () => {

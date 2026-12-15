@@ -84,6 +84,17 @@ async def test_a_chat_with_a_turn_starting_is_kept() -> None:
         assert await session.get(Chat, chat.id) is not None
 
 
+async def test_a_chat_the_user_pinned_is_kept() -> None:
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        ref = await plugin_api.create_chat(session, owner, title="Pinned")
+        chat = await session.get(Chat, ref.id)
+        assert chat is not None
+        chat.pinned = True
+        await session.commit()
+        assert not await plugin_api.discard_chat(session, owner, ref.public_id)
+
+
 async def test_a_plugin_cannot_touch_a_chat_it_does_not_own() -> None:
     async with SessionLocal() as session:
         chat = await plugin_api.create_chat(session, unique_id("a"), title="A")

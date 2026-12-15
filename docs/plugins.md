@@ -124,7 +124,7 @@ exported like the rest:
   completion with the app's chat model (`LLMCallFailed` on error).
   `write_html_canvas(session, conversation_public_id, name, html)` stores an
   HTML canvas of a topic or chat and returns a `CanvasRef` (its ```canvas
-  `embed` block and the `/raw` `url` to frame it). It commits `session`, and
+  `embed` block and the `/raw` `url` to frame it). It may commit `session`, and
   raises `CanvasError` for an unknown conversation or a canvas the user moved
   to another workspace; `canvas_guide()` is the
   guide the app gives its own model for writing one (theme variables, SDK).

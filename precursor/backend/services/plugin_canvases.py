@@ -58,7 +58,9 @@ def canvas_guide() -> str:
 async def write_html_canvas(
     session: AsyncSession, conversation_public_id: str, name: str, html: str
 ) -> CanvasRef:
-    """Create or replace an HTML canvas of a topic or chat. Commits ``session``.
+    """Create or replace an HTML canvas of a topic or chat.
+
+    May commit ``session`` (the first time, when it creates the canvas workspace).
 
     Raises ``canvases.CanvasError`` (re-exported as ``CanvasError``) for a
     malformed or unknown conversation id, a bad name or size, or a canvas the

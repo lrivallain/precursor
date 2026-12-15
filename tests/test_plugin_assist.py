@@ -200,10 +200,11 @@ async def test_ask_assistant_refusals_are_plugin_errors(
     monkeypatch.setattr(turn, "run_chat_turn", refused)
     tries: list[int] = []
 
-    async def free(_kind: str, chat_id: int, **_kw: Any) -> None:
+    async def free(_kind: str, chat_id: int, **_kw: Any) -> bool:
         tries.append(chat_id)
+        return False
 
-    monkeypatch.setattr(conversation_idle, "wait_until_free", free)
+    monkeypatch.setattr(conversation_idle, "busy", free)
     with pytest.raises(plugin_api.PluginConversationError):
         await plugin_api.ask_assistant(1, "x")
     assert len(tries) == (3 if error == "busy" else 1)
