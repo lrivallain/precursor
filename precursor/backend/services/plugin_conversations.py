@@ -23,7 +23,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from precursor.backend.models import Chat, Message, MessageRole, Topic
 from precursor.backend.models.message import PLUGIN_KIND_SEPARATOR
 from precursor.backend.services.app_settings import _get_db_value
-from precursor.backend.services.events import publish_chat_changed, publish_message_changed_chat
+from precursor.backend.services.events import (
+    broadcast_events,
+    publish_chat_changed,
+    publish_message_changed_chat,
+)
 from precursor.backend.services.links import app_base_url
 from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.message_links import discussion_path
@@ -67,6 +71,11 @@ def conversation_ref(kind: ConversationKind, row: Topic | Chat) -> ConversationR
 # Two first calls at once (two voice sockets opening together) would both
 # create a chat and race on the setting row.
 _ENSURE_LOCK = LoopLock()
+
+#: Held by a plugin's line from its "chat exists" check to its commit, and by
+#: ``plugin_chats.discard_chat`` from its "never used" check to the delete, so
+#: a line can't land in a chat being discarded.
+PLUGIN_CHAT_WRITES = LoopLock()
 
 
 def _setting_key(owner: str) -> str:
@@ -143,10 +152,11 @@ async def append_chat_message(
     text = content.strip()
     if not text:
         return
-    if await session.get(Chat, chat_id) is None:
-        raise PluginConversationError("chat not found")
-    session.add(Message(chat_id=chat_id, role=MessageRole(role), content=text, kind=kind))
-    await session.commit()
+    async with PLUGIN_CHAT_WRITES:
+        if await session.get(Chat, chat_id) is None:
+            raise PluginConversationError("chat not found")
+        session.add(Message(chat_id=chat_id, role=MessageRole(role), content=text, kind=kind))
+        await session.commit()
     await publish_message_changed_chat(chat_id)
 
 
@@ -268,7 +278,7 @@ async def read_conversation(
     session: AsyncSession, public_id: str, limit: int = 20
 ) -> list[ChatLine]:
     """The last user and assistant lines of a topic, chat or agent, oldest first."""
-    from precursor.backend.services.sub_sessions.common import load, messages_after
+    from precursor.backend.services.sub_sessions.common import latest_agent_entries, load
 
     conv = await load(session, public_id)
     if conv is None:
@@ -287,7 +297,7 @@ async def read_conversation(
         )
         pairs = [(r.value, c) for r, c in found.all()][::-1]
     else:
-        entries = await messages_after(session, conv, None, 10_000)
+        entries = await latest_agent_entries(session, conv.id, max(1, limit))
         pairs = [(e["role"], e["content"]) for e in entries[-max(1, limit) :]]
     return [
         ChatLine(role="user" if role == "user" else "assistant", content=content)
@@ -342,7 +352,7 @@ async def send_to_conversation(
         if kind is not None and not await _free_by(kind, conv.id, deadline, approvals_wait=True):
             raise PluginConversationError(f"{conv.kind} {public_id!r} is still busy.")
         try:
-            await send(session, public_id, message, notify=False)
+            await send(session, public_id, message, notify=False, queue=False)
             break
         except SubSessionError as exc:
             if kind is None or not str(exc).startswith("busy:") or attempt == _BUSY_ATTEMPTS - 1:
@@ -380,8 +390,10 @@ async def ask_assistant(
             if not await _free_by("chat", chat_id, deadline, approvals_wait=False):
                 raise PluginConversationError("That chat is still answering something.")
             try:
-                # Not fail_after: a TimeoutError of the turn's own (a tool's) is its failure.
-                with anyio.move_on_after(timeout) as scope:
+                # Not fail_after: a TimeoutError of the turn's own (a tool's) is its
+                # failure. Broadcast: a plugin route's caller window has no optimistic
+                # copy of this turn, so it must hear its message and approval events.
+                with anyio.move_on_after(timeout) as scope, broadcast_events():
                     result = await turn.run_chat_turn(chat_id, prompt)
                 if scope.cancelled_caught:
                     raise PluginConversationError("No answer in time: the turn was stopped.")

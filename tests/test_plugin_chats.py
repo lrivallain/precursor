@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,7 +11,7 @@ import pytest
 from precursor import plugin_api
 from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.models import Chat
-from precursor.backend.services import canvases, plugin_tools, turn_lifecycle
+from precursor.backend.services import canvases, plugin_chats, plugin_tools, turn_lifecycle
 from tests.support import unique_id
 
 
@@ -145,3 +146,38 @@ async def test_tool_servers_are_the_enabled_ones_with_known_tools(
         # Only what an ask_assistant turn keeps of Precursor's own server.
         ("precursor", [("read_workspace_file", "read_workspace_file does things.")]),
     ]
+
+
+async def test_a_line_cannot_land_in_a_chat_being_discarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        ref = await plugin_api.create_chat(session, owner, title="Race")
+    checking, go_on = asyncio.Event(), asyncio.Event()
+    real_used = plugin_chats._used
+
+    async def slow_used(session: Any, chat: Any) -> bool:
+        checking.set()
+        await go_on.wait()
+        return await real_used(session, chat)
+
+    monkeypatch.setattr(plugin_chats, "_used", slow_used)
+
+    async def discard() -> bool:
+        async with SessionLocal() as session:
+            return await plugin_api.discard_chat(session, owner, ref.public_id)
+
+    async def append() -> None:
+        async with SessionLocal() as session:
+            await plugin_api.append_chat_message(session, ref.id, "user", "late")
+
+    discarding = asyncio.create_task(discard())
+    await checking.wait()
+    appending = asyncio.create_task(append())
+    await asyncio.sleep(0.05)
+    assert not appending.done()  # held until the discard is over
+    go_on.set()
+    assert await discarding
+    with pytest.raises(plugin_api.PluginConversationError):
+        await appending

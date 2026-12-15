@@ -236,15 +236,21 @@ def _rearm(row: SubSession, *, notify: bool) -> None:
 
 
 async def send(
-    session: AsyncSession, public_id: str, content: str, *, notify: bool = True
+    session: AsyncSession,
+    public_id: str,
+    content: str,
+    *,
+    notify: bool = True,
+    queue: bool = True,
 ) -> tuple[Conversation, SubSession | None, int]:
     """Send ``content`` as a new turn; returns the conversation, its link and the cursor
-    to read the answer from."""
+    to read the answer from. With ``queue=False``, a full run limit refuses a
+    sub-session too instead of queueing the turn."""
     if not content.strip():
         raise SubSessionError("content must not be empty")
     async with slot_lock, contextlib.AsyncExitStack() as held:
         conv, row, cursor, start = await _send_locked(
-            session, public_id, content, notify=notify, held=held
+            session, public_id, content, notify=notify, queue=queue, held=held
         )
         if start:
             runner.start_turn(conv, content)
@@ -259,6 +265,7 @@ async def _send_locked(
     content: str,
     *,
     notify: bool,
+    queue: bool = True,
     held: contextlib.AsyncExitStack,
 ) -> tuple[Conversation, SubSession | None, int, bool]:
     conv = await require(session, public_id)
@@ -280,13 +287,14 @@ async def _send_locked(
     cursor = await last_cursor(session, conv)
     limits = await resolve_sub_session_limits(session)
     full = await running_count(session) >= limits.max_running
+    if full and (row is None or not queue):
+        # Not a sub-session (nothing to queue it on), or the caller won't have
+        # its turn queued: the run limit refuses.
+        raise SubSessionError(
+            f"{limits.max_running} sub-session runs are already going (setting "
+            "sub_sessions_max_running). Try again once one finishes."
+        )
     if row is None:
-        # Not a sub-session: nothing to queue it on, so the run limit refuses.
-        if full:
-            raise SubSessionError(
-                f"{limits.max_running} sub-session runs are already going (setting "
-                "sub_sessions_max_running). Try again once one finishes."
-            )
         await budget.charge_root(session, conv.public_id, limits)
         await session.commit()
         return conv, None, cursor, True

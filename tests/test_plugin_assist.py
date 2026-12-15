@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -11,7 +12,7 @@ import pytest
 
 from precursor import plugin_api
 from precursor.backend.db import SessionLocal, init_db
-from precursor.backend.models import Message, MessageRole, Topic
+from precursor.backend.models import AgentEventRecord, AgentSession, Message, MessageRole, Topic
 from precursor.backend.services import (
     canvas_moves,
     canvases,
@@ -21,6 +22,7 @@ from precursor.backend.services import (
 )
 from precursor.backend.services.iq import retrieve as retrieve_module
 from precursor.backend.services.llm.one_shot import OneShotResult
+from precursor.backend.services.sub_sessions import common as sub_session_common
 from precursor.backend.services.sub_sessions import runner
 from tests.support import unique_id
 
@@ -246,3 +248,25 @@ async def test_ask_assistant_times_the_turn_apart_from_the_wait(
         await _release(holding)
     with pytest.raises(plugin_api.PluginConversationError, match="No answer in time"):
         await plugin_api.ask_assistant(chat.id, "x", timeout=0.2)
+
+
+async def test_read_conversation_of_an_agent_returns_its_newest_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sub_session_common, "_LATEST_BATCH", 3)
+    async with SessionLocal() as session:
+        agent = AgentSession(title=unique_id("agent"), task_prompt="x", status="completed")
+        session.add(agent)
+        await session.flush()
+        for i in range(10):
+            kind = "user_message" if i % 2 == 0 else "assistant_message"
+            text = json.dumps({"kind": kind, "text": f"line {i}"})
+            session.add(AgentEventRecord(agent_session_id=agent.id, payload=text))
+            session.add(AgentEventRecord(agent_session_id=agent.id, payload='{"kind":"tool"}'))
+        await session.commit()
+        lines = await plugin_api.read_conversation(session, agent.public_id, limit=3)
+    assert [(x.role, x.content) for x in lines] == [
+        ("assistant", "line 7"),
+        ("user", "line 8"),
+        ("assistant", "line 9"),
+    ]

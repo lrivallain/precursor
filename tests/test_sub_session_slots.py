@@ -270,3 +270,23 @@ async def test_a_stop_while_the_turn_records_its_end_still_records_it(
     row = await _row(child)
     # The turn had ended: a Stop meanwhile doesn't leave it to be swept as failed.
     assert (row.state, row.outcome) == ("done", "idle")
+
+
+async def test_a_send_that_must_not_queue_is_refused_at_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _limit("sub_sessions_max_running", 1)
+    release = _hold_turns(monkeypatch)
+    child = await _spawn(None)
+    release.set()
+    await _drain()
+    release = _hold_turns(monkeypatch)
+    _other_id, other = await _parent_chat("Other")
+    await _send(other)
+    assert await _running() == 1
+    async with SessionLocal() as session:
+        with pytest.raises(SubSessionError, match="sub_sessions_max_running"):
+            await svc.send(session, child, "again", queue=False)
+    assert (await _row(child)).state == "done"
+    release.set()
+    await _drain()

@@ -22,6 +22,7 @@ from precursor.backend.services.app_settings import _get_db_value
 from precursor.backend.services.events import publish_chat_changed
 from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.plugin_conversations import (
+    PLUGIN_CHAT_WRITES,
     ConversationRef,
     PluginConversationError,
     conversation_ref,
@@ -144,12 +145,15 @@ async def discard_chat(session: AsyncSession, owner: str, public_id: str) -> boo
             await session.commit()
             return False
         try:
+            # The reservation keeps a turn from starting; the write lock keeps
+            # the plugin's own lines (append_chat_message) out meanwhile.
             with turn_lifecycle.reserved("chat", chat.id):
-                if await _used(session, chat):
-                    return False
-                chat_id = chat.id
-                await store_setting(session, _key(owner), [i for i in ids if i != public_id])
-                await chat_delete.delete_chat(session, chat)
+                async with PLUGIN_CHAT_WRITES:
+                    if await _used(session, chat):
+                        return False
+                    chat_id = chat.id
+                    await store_setting(session, _key(owner), [i for i in ids if i != public_id])
+                    await chat_delete.delete_chat(session, chat)
         except turn_lifecycle.TurnBusy:
             return False
     await publish_chat_changed(chat_id)
