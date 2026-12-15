@@ -38,3 +38,16 @@ export function stripSuggestionBlock(text: string): string {
   if (!text || !/```suggest/i.test(text)) return text;
   return text.replace(SUGGEST_BLOCK_RE, "").trimEnd();
 }
+
+/**
+ * The suggestions the conversation offers now: the last answer's, unless a
+ * turn is streaming or waiting on a tool approval.
+ */
+export function offeredSuggestions(
+  visibleMessages: readonly { role: string; suggestions?: string[] | null }[],
+  busy: boolean,
+): string[] {
+  if (busy) return [];
+  const last = visibleMessages[visibleMessages.length - 1];
+  return last?.role === "assistant" ? (last.suggestions ?? []) : [];
+}

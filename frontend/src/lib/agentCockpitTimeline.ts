@@ -3,7 +3,7 @@ import { isAutonomyNudge, type ExchangeAnchor } from "./agentResults";
 import type { ShowPrefs } from "./agentShowPrefs";
 import { buildRows, type NodeRow, type WorkflowRow } from "./agentWorkflow";
 import { parseAgentDirectives, stripAgentDirectives } from "./directives";
-import { stripSuggestionBlock } from "./suggestions";
+import { parseSuggestions, stripSuggestionBlock } from "./suggestions";
 import type { AgentTurn } from "./useAgentRewind";
 import type { AgentEvent } from "./types";
 
@@ -283,4 +283,14 @@ export function buildCockpitTimeline(events: AgentEvent[], opts: CockpitTimeline
     if (built.answerKey) latestAnswerKey = built.answerKey;
   });
   return { ...segmentEntries(entries), anchors, latestAnswerKey, turns: buildTurns(exchanges) };
+}
+
+/** The suggested replies of the newest answer (the chips under it), for the composer's Tab. */
+export function latestAnswerSuggestions(timeline: Pick<CockpitTimeline, "segments" | "latestAnswerKey">): string[] {
+  if (!timeline.latestAnswerKey) return [];
+  for (const { entry } of timeline.segments) {
+    if (entry.key !== timeline.latestAnswerKey || entry.kind !== "row") continue;
+    return entry.row.type === "node" ? parseSuggestions(entry.row.ev.text ?? "") : [];
+  }
+  return [];
 }

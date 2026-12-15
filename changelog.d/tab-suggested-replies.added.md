@@ -1,0 +1,1 @@
+- **Tab through suggested replies.** When a reply suggests follow-ups, the first one shows as the composer's placeholder. Press Tab in the empty composer to insert it so you can edit it before sending, and Tab again for the next one (Shift+Tab goes back). Typing, moving the caret or clicking in the text stops the cycle. Works in topics, chats, workspaces and agents.

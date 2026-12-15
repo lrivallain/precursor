@@ -8,7 +8,7 @@ import { ReasoningDisclosure } from "./ReasoningDisclosure";
 import { ReplyEditor } from "./ReplyEditor";
 import { SuggestedReplies } from "./SuggestedReplies";
 import { ToolCallBubble } from "./ToolCallBubble";
-import { stripSuggestionBlock } from "../lib/suggestions";
+import { offeredSuggestions, stripSuggestionBlock } from "../lib/suggestions";
 import { parseToolMeta } from "../lib/toolMeta";
 import type { MessageDeletion, PendingDelete } from "../lib/useMessageDeletion";
 import { TURN_ANCHOR_ATTR } from "../lib/useTurnTimeline";
@@ -266,9 +266,9 @@ export function TranscriptTail({
   if (approvals && approvals.length > 0 && onDecideApproval) {
     return <ApprovalCards approvals={approvals} onDecide={onDecideApproval} />;
   }
-  const last = visibleMessages[visibleMessages.length - 1];
-  if (last?.role === "assistant" && last.suggestions?.length) {
-    return <SuggestedReplies items={last.suggestions} onPick={onPickSuggestion} />;
+  const offered = offeredSuggestions(visibleMessages, false);
+  if (offered.length > 0) {
+    return <SuggestedReplies items={offered} onPick={onPickSuggestion} />;
   }
   return null;
 }

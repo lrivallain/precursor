@@ -48,6 +48,7 @@ import type { ComposerAttachments } from "../components/Composer";
 import { useTabId } from "./tabContext";
 import { onSiblingChange, withTranscriptSync } from "./transcriptSync";
 import type { Message, WorkspaceTurnContext } from "./types";
+import { offeredSuggestions } from "./suggestions";
 
 /**
  * Erase a conversation's transcript and drop its client-side stream buffer, so a
@@ -131,6 +132,8 @@ export interface Conversation {
   };
   /** Tool calls the turn is parked on, awaiting the user's answer. */
   approvals: ApprovalsController;
+  /** The last answer's suggested replies while nothing else is in flight (Tab in the composer). */
+  offeredReplies: string[];
   notes: NotesDraftController;
   /** In-place edits of assistant replies. */
   replyEdit: ReplyEditController;
@@ -755,6 +758,7 @@ export function useConversation({
     deletion: { pendingDeletes, requestDeleteMessage, undoDelete },
     compaction: { compacting, markerId: compactionMarkerId, run: runCompact },
     approvals,
+    offeredReplies: offeredSuggestions(visibleMessages, streaming || approvals.approvals.length > 0),
     notes,
     replyEdit,
     reminders,

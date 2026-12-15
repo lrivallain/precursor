@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCockpitTimeline, excerpt, type CockpitTimelineOptions } from "./agentCockpitTimeline";
+import { buildCockpitTimeline, excerpt, latestAnswerSuggestions, type CockpitTimelineOptions } from "./agentCockpitTimeline";
 import { DEFAULT_SHOW_PREFS } from "./agentShowPrefs";
 import { assistant, ev, idle, user } from "./agentTestEvents";
 
@@ -103,5 +103,16 @@ describe("excerpt", () => {
     expect(excerpt("a\n  b")).toBe("a b");
     expect(excerpt("abcdef", 4)).toBe("abc…");
     expect(excerpt(null)).toBe("");
+  });
+});
+
+describe("latestAnswerSuggestions", () => {
+  it("reads the suggested replies of the newest answer", () => {
+    const events = [user("go"), assistant("done\n\n```suggest\n- next step\n- explain\n```"), idle()];
+    expect(latestAnswerSuggestions(buildCockpitTimeline(events, opts()))).toEqual(["next step", "explain"]);
+  });
+
+  it("is empty without an answer", () => {
+    expect(latestAnswerSuggestions(buildCockpitTimeline([user("go")], opts({ terminal: false, live: true })))).toEqual([]);
   });
 });

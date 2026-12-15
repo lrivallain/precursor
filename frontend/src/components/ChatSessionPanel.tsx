@@ -316,7 +316,7 @@ export function ChatSessionPanel({
               onStop={conv.stop}
               streaming={streaming}
               canSteer
-              suggestions={composer.suggestions}
+              suggestions={composer.suggestions} replies={conv.offeredReplies}
               userHistory={conv.userHistory}
               speech={composer.speech}
               interimText={composer.interimText}
