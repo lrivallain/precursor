@@ -58,6 +58,32 @@ async def test_ensure_chat_is_recreated_after_a_delete() -> None:
         assert again.public_id != first.public_id
 
 
+async def test_a_reused_id_is_not_adopted_after_a_delete() -> None:
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        first = await plugin_api.ensure_chat(session, owner, title="Voice", system_prompt="P")
+        await session.delete(await session.get(Chat, first.id))
+        await session.commit()
+        other = Chat(title=unique_id("other"), slug=unique_id("s"), description="mine")
+        session.add(other)
+        await session.commit()
+
+        again = await plugin_api.ensure_chat(session, owner, title="Voice", system_prompt="P")
+        await session.refresh(other)
+    assert again.public_id not in (first.public_id, other.public_id)
+    assert other.description == "mine"
+
+
+async def test_search_content_is_empty_without_hits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from precursor.backend.services.iq import retrieve as retrieve_module
+
+    async def nothing(query: str, **_kw: Any) -> Any:
+        return retrieve_module.RetrieveResult(query=query, markdown="No Precursor content matched.")
+
+    monkeypatch.setattr(retrieve_module, "retrieve", nothing)
+    assert await plugin_api.search_content("budget") == ""
+
+
 async def test_messages_are_appended_and_read_back_in_order() -> None:
     async with SessionLocal() as session:
         ref = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")

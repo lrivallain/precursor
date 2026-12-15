@@ -80,13 +80,19 @@ async def ensure_chat(
     chat, so call it with nothing else pending.
     """
     async with _ENSURE_LOCK:
-        chat_id = await _get_db_value(session, _setting_key(owner))
-        chat = await session.get(Chat, chat_id) if isinstance(chat_id, int) else None
+        # Kept by public id: SQLite reuses a deleted row's integer id, which
+        # would make the plugin adopt an unrelated chat created since.
+        public_id = await _get_db_value(session, _setting_key(owner))
+        chat = (
+            await session.scalar(select(Chat).where(Chat.public_id == public_id))
+            if isinstance(public_id, str)
+            else None
+        )
         if chat is None or chat.archived_at is not None:
             chat = Chat(title=title, slug=await allocate_unique_slug(session, uuid4().hex, Chat))
             session.add(chat)
             await session.flush()
-            await store_setting(session, _setting_key(owner), chat.id)
+            await store_setting(session, _setting_key(owner), chat.public_id)
         if system_prompt is not None and (
             chat.description != system_prompt or not chat.description_as_system_prompt
         ):
@@ -169,7 +175,8 @@ async def search_content(query: str, limit: int = 8) -> str:
     if not query.strip():
         return ""
     found = await retrieve(query, limit=limit)
-    return found.markdown
+    # With no hits, IQ still writes a "nothing matched" note: not grounding.
+    return found.markdown if found.hits else ""
 
 
 async def start_conversation(
