@@ -26,9 +26,11 @@ describe("message kinds", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     registerMessageKind("wakeup", { label: "Hijacked" });
     registerMessageKind("step_automation", { label: "Hijacked" });
+    registerMessageKind("My.Voice", { label: "Typo" });
     expect(messageKindSender("wakeup")).toBeUndefined();
+    expect(messageKindSender("My.Voice")).toBeUndefined();
     expect(messageKindSender("step_automation")?.label).toBe("Step-by-step automation");
-    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(3);
     warn.mockRestore();
   });
 

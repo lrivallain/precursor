@@ -220,7 +220,7 @@ import an older host lacks stops the bundle from loading.
 | --- | --- |
 | Format | `<plugin>.<name>`: lowercase letters, digits, `-`, `_`; at most 32 characters (else `PluginConversationError`; `registerMessageKind` ignores it). Core's kinds never hold a dot. |
 | Model, IQ, timeline | the row is read by its role; a `user` row opens a turn and can be rewound |
-| Chat view | label and icon on user and assistant rows; the assistant's own turns are named **Precursor** in a chat holding plugin rows; an unregistered kind shows its role's label |
+| Chat view | label and icon on user and assistant rows; the assistant's own turns are named **Precursor** in a chat holding plugin rows (among those loaded); an unregistered kind shows its role's label |
 
 ### `SectionHost`
 

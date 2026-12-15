@@ -26,6 +26,10 @@ export interface MessageKindSender {
 
 type KindRow = Pick<Message, "role" | "kind">;
 
+// The kinds the backend lets a plugin store (`check_message_kind`).
+const PLUGIN_KIND = /^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)+$/;
+const PLUGIN_KIND_MAX = 32;
+
 const kinds = new Map<string, MessageKindSender>();
 const changes = new Emitter();
 
@@ -40,7 +44,7 @@ function setSender(kind: string, sender: MessageKindSender): void {
  * core's rows; registering a kind again replaces its sender.
  */
 export function registerMessageKind(kind: string, sender: MessageKindSender): void {
-  if (!isPluginKind(kind)) {
+  if (kind.length > PLUGIN_KIND_MAX || !PLUGIN_KIND.test(kind)) {
     console.warn(`Precursor: message kind "${kind}" ignored; a plugin's kinds look like "my-plugin.voice".`);
     return;
   }
