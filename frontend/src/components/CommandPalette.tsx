@@ -21,6 +21,7 @@ import { sectionColor } from "../lib/sections";
 import type { SectionPlugin } from "../lib/plugins";
 import { Modal } from "./Modal";
 import { PaletteResultRow } from "./PaletteResultRow";
+import { openInBackgroundTab } from "./tabs/openInNewTab";
 import { Markdown } from "./Markdown";
 import { api } from "../lib/api";
 import type {
@@ -31,7 +32,9 @@ import type {
 import { agentNeedsAttention, sortAgentsByUrgency } from "../lib/agents";
 import {
   NAVIGABLE_SECTIONS,
+  canvasHitUrl,
   navigableHit,
+  openCanvasHit,
   plainCitations,
   toSearchResult,
   type IQNavHit,
@@ -391,7 +394,7 @@ export function CommandPalette({
   // sources are the rows. Keeps ↑/↓/Enter working over the whole list.
   const rowRuns = useMemo<(() => void)[]>(() => {
     const open = (r: IQNavHit) => () => {
-      onOpenResult(toSearchResult(r), inAskMode ? "" : query);
+      if (!openCanvasHit(r)) onOpenResult(toSearchResult(r), inAskMode ? "" : query);
       onClose();
     };
     if (inAskMode) return answerSources.map(({ hit }) => open(hit));
@@ -492,7 +495,9 @@ export function CommandPalette({
       onHover={() => setActive(index)}
       onRun={() => rowRuns[index]?.()}
       onRunInTab={onOpenResultInTab && (() => {
-        onOpenResultInTab(toSearchResult(r), inAskMode ? "" : query);
+        const canvas = canvasHitUrl(r);
+        if (canvas) openInBackgroundTab(canvas);
+        else onOpenResultInTab(toSearchResult(r), inAskMode ? "" : query);
         onClose();
       })}
     />

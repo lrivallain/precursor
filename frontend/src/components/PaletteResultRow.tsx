@@ -1,22 +1,9 @@
 import type { ComponentType, MouseEvent, ReactNode } from "react";
-import {
-  AlignLeft,
-  AudioLines,
-  Bot,
-  Lightbulb,
-  MessageSquare,
-  MessagesSquare,
-  NotebookText,
-  Paperclip,
-  Radio,
-  Sparkles,
-  StickyNote,
-  Type,
-  User,
-} from "lucide-react";
+import { Bot, MessageSquare, MessagesSquare, Radio } from "lucide-react";
 import type { IQNavHit } from "../lib/iq";
 import { sectionColor } from "../lib/sections";
-import type { IQField, SearchSection } from "../lib/types";
+import type { SearchSection } from "../lib/types";
+import { IQ_FIELD_META } from "./iqFieldMeta";
 import { wantsNewTab } from "./tabs/openInNewTab";
 
 // Section → icon for a content hit's left badge (tinted via sectionColor).
@@ -25,26 +12,6 @@ const SECTION_ICON: Record<SearchSection, ComponentType<{ size?: number; classNa
   chats: MessageSquare,
   live: Radio,
   agents: Bot,
-};
-
-// Which field matched → badge label + icon. Title hits are grouped separately;
-// the icon still disambiguates the origin of a hit at a glance.
-const FIELD_META: Record<
-  IQField,
-  { label: string; icon: ComponentType<{ size?: number; className?: string }> }
-> = {
-  title: { label: "Title", icon: Type },
-  description: { label: "Description", icon: AlignLeft },
-  message: { label: "Message", icon: MessageSquare },
-  prompt: { label: "Prompt", icon: User },
-  answer: { label: "Answer", icon: Sparkles },
-  transcript: { label: "Transcript", icon: AudioLines },
-  insight: { label: "Insight", icon: Lightbulb },
-  notes: { label: "Notes", icon: StickyNote },
-  summary: { label: "Summary", icon: Sparkles },
-  brief: { label: "Brief", icon: NotebookText },
-  attachment: { label: "Attachment", icon: Paperclip },
-  memory: { label: "Memory", icon: StickyNote },
 };
 
 // Words worth highlighting: the query's terms, not the whole phrase, since IQ
@@ -124,7 +91,7 @@ export function PaletteResultRow({ hit: r, index, citation, active: isActive, qu
   const tint = sectionColor(r.section).icon;
   const accent = sectionColor(r.section).accentText;
   const SectionIcon = SECTION_ICON[r.section];
-  const meta = FIELD_META[r.field];
+  const meta = IQ_FIELD_META[r.field];
   const FieldIcon = meta.icon;
   const onClick = (e: MouseEvent) => {
     if (onRunInTab && wantsNewTab(e)) {

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import ColumnElement, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
@@ -37,6 +37,7 @@ from precursor.backend.models import (
     Topic,
 )
 from precursor.backend.services import links
+from precursor.backend.services.canvas_links import artifact_canvases
 from precursor.backend.services.iq import indexer
 from precursor.backend.services.iq.embeddings import (
     DIMENSIONS,
@@ -83,6 +84,13 @@ _ACCESSORS = {
     "memory": "list_memories",
 }
 
+# Sources read by a tool of their own rather than their container's, by
+# (source kind, gate): a canvas moved to another workspace is a workspace file.
+_SOURCE_ACCESSORS = {
+    ("canvas", "canvas"): "read_canvas",
+    ("canvas", "workspaces"): "read_workspace_file",
+}
+
 _FIELD_LABELS = {
     "title": "title",
     "description": "description",
@@ -96,6 +104,7 @@ _FIELD_LABELS = {
     "brief": "topic brief",
     "memory": "memory",
     "attachment": "attachment",
+    "canvas": "canvas",
 }
 
 _KIND_LABELS = {
@@ -181,7 +190,7 @@ class RetrieveResult:
 
 
 def _section_filter(
-    gates: set[str] | None, containers: set[str] | None
+    gates: set[str] | None, containers: set[str] | None, kinds: set[str] | None = None
 ) -> tuple[str, dict[str, Any]]:
     clauses: list[str] = []
     params: dict[str, Any] = {}
@@ -193,7 +202,23 @@ def _section_filter(
         names = [f":k{i}" for i in range(len(containers))]
         clauses.append(f"c.container_kind IN ({', '.join(names)})")
         params.update({f"k{i}": k for i, k in enumerate(sorted(containers))})
+    if kinds is not None:
+        names = [f":s{i}" for i in range(len(kinds))]
+        clauses.append(f"c.source_kind IN ({', '.join(names)})")
+        params.update({f"s{i}": k for i, k in enumerate(sorted(kinds))})
     return (" AND " + " AND ".join(clauses)) if clauses else "", params
+
+
+def _in_scope(
+    gates: set[str] | None, containers: set[str] | None, kinds: set[str] | None
+) -> list[ColumnElement[bool]]:
+    """ORM filters keeping chunks within the caller's gates, containers and kinds."""
+    scope = ((IQChunk.section, gates), (IQChunk.container_kind, containers))
+    return [
+        column.in_(wanted)
+        for column, wanted in (*scope, (IQChunk.source_kind, kinds))
+        if wanted is not None
+    ]
 
 
 async def _lexical(
@@ -202,10 +227,11 @@ async def _lexical(
     tokens: list[str],
     gates: set[str] | None,
     containers: set[str] | None,
+    kinds: set[str] | None = None,
 ) -> list[int]:
     if not tokens:
         return []
-    where, params = _section_filter(gates, containers)
+    where, params = _section_filter(gates, containers, kinds)
     params["n"] = _CANDIDATES
     if backend == "fts5":
         match = " OR ".join(f'"{t}"*' if len(t) >= _PREFIX_MIN else f'"{t}"' for t in tokens)
@@ -233,12 +259,9 @@ async def _lexical(
     # No full-text index: case-insensitive substring per token, ranked by how
     # many tokens a chunk contains. Accent-sensitive, but it always works.
     stmt = select(IQChunk.id, IQChunk.heading, IQChunk.text).where(
-        or_(*[IQChunk.text.ilike(f"%{t}%") | IQChunk.heading.ilike(f"%{t}%") for t in tokens])
+        or_(*[IQChunk.text.ilike(f"%{t}%") | IQChunk.heading.ilike(f"%{t}%") for t in tokens]),
+        *_in_scope(gates, containers, kinds),
     )
-    if gates is not None:
-        stmt = stmt.where(IQChunk.section.in_(gates))
-    if containers is not None:
-        stmt = stmt.where(IQChunk.container_kind.in_(containers))
     scored: list[tuple[int, int]] = []
     for cid, heading, body in (
         await session.execute(stmt.order_by(IQChunk.id.desc()).limit(_CANDIDATES * 4))
@@ -256,6 +279,7 @@ async def _semantic(
     query: str,
     gates: set[str] | None,
     containers: set[str] | None,
+    kinds: set[str] | None = None,
 ) -> list[int] | None:
     """Vector candidates, or ``None`` when embeddings are off/unavailable."""
     from precursor.backend.services.app_settings import (
@@ -287,8 +311,26 @@ async def _semantic(
         containers=containers,
         limit=_CANDIDATES,
         min_score=_MIN_SIMILARITY,
+        kinds=kinds,
     )
     return [cid for cid, _ in ranked]
+
+
+async def _hydrate(
+    session: AsyncSession,
+    ids: list[int],
+    gates: set[str] | None,
+    containers: set[str] | None,
+    kinds: set[str] | None,
+) -> dict[int, IQChunk]:
+    """The candidate chunks as they are now, still inside the caller's scope.
+
+    The vector cache keeps a chunk's section from when it was embedded: a chunk
+    that moved since (a canvas moved to another workspace changes its gate, not
+    its text) is checked against the gates again here.
+    """
+    stmt = select(IQChunk).where(IQChunk.id.in_(ids), *_in_scope(gates, containers, kinds))
+    return {c.id: c for c in (await session.execute(stmt)).scalars()}
 
 
 # -- containers -------------------------------------------------------------
@@ -344,6 +386,39 @@ async def _containers(
         for m in (await session.execute(select(Memory).where(Memory.id.in_(ids)))).scalars():
             out[("memory", m.id)] = _Container(f"Memory ({m.kind})", None, None, None)
     return out
+
+
+async def _own_targets(
+    session: AsyncSession, chunks: dict[int, IQChunk]
+) -> tuple[dict[tuple[str, int], tuple[str, str | None]], dict[int, IQChunk]]:
+    """``(title, url)`` of hits shown as themselves rather than as their container,
+    and ``chunks`` without those of a canvas whose file is gone.
+
+    A canvas hit is titled after the canvas and links to it, opened beside its
+    conversation; the conversation stays its container (``entity_id``, ``ref``).
+    A canvas deleted or replaced outside the app keeps its chunks until its row
+    is touched: it isn't shown meanwhile.
+    """
+    ids = {c.source_id for c in chunks.values() if c.source_kind == "canvas"}
+    if not ids:
+        return {}, chunks
+    rows = await session.execute(
+        select(IQChunk.source_id, IQChunk.heading).where(
+            IQChunk.source_kind == "canvas",
+            IQChunk.source_id.in_(ids),
+            IQChunk.chunk_no == 0,
+        )
+    )
+    titles: dict[int, str] = {sid: heading for sid, heading in rows.all()}
+    shown = await artifact_canvases(session, ids)
+    targets: dict[tuple[str, int], tuple[str, str | None]] = {
+        ("canvas", sid): (titles.get(sid) or canvas.path.rsplit("/", 1)[-1], canvas.url)
+        for sid, canvas in shown.items()
+    }
+    kept = {
+        cid: c for cid, c in chunks.items() if c.source_kind != "canvas" or c.source_id in shown
+    }
+    return targets, kept
 
 
 # -- presentation -----------------------------------------------------------
@@ -420,12 +495,14 @@ async def retrieve(
     limit: int = 10,
     per_container: int = 3,
     drain_budget: float = 1.0,
+    kinds: set[str] | None = None,
 ) -> RetrieveResult:
     """Rank indexed content for ``query``.
 
     ``gates`` limits hits to chunks whose MCP exposure section is in the set
     (``None`` = everything, the in-app view). ``containers`` limits the kinds of
-    entity returned (e.g. the palette leaves memory out). A bounded drain runs
+    entity returned (e.g. the palette leaves memory out), ``kinds`` the source
+    kinds (``SOURCE_KINDS``, e.g. only canvases). A bounded drain runs
     first so results reflect writes the background ticker hasn't reached yet.
     """
     query = (query or "").strip()
@@ -440,8 +517,8 @@ async def retrieve(
     async with SessionLocal() as session:
         backend = await indexer.lexical_backend(session)
         result.lexical_backend = backend
-        lexical = await _lexical(session, backend, tokens, gates, containers)
-        semantic = await _semantic(session, query, gates, containers)
+        lexical = await _lexical(session, backend, tokens, gates, containers, kinds)
+        semantic = await _semantic(session, query, gates, containers, kinds)
         result.semantic = semantic is not None
 
         fused: dict[int, float] = {}
@@ -453,16 +530,12 @@ async def retrieve(
             result.markdown = grounding_markdown(query, [])
             return result
 
-        chunks = {
-            c.id: c
-            for c in (
-                await session.execute(select(IQChunk).where(IQChunk.id.in_(list(fused))))
-            ).scalars()
-        }
+        chunks = await _hydrate(session, list(fused), gates, containers, kinds)
         wanted: dict[str, set[int]] = {}
         for c in chunks.values():
             wanted.setdefault(c.container_kind, set()).add(c.container_id)
         live_containers = await _containers(session, wanted)
+        own_targets, chunks = await _own_targets(session, chunks)
         result.pending = await indexer.status_pending(session)
 
     now = utcnow()
@@ -491,6 +564,9 @@ async def retrieve(
             continue
         per[ckey] = per.get(ckey, 0) + 1
         container = live_containers[ckey]
+        title, url = own_targets.get(
+            (chunk.source_kind, chunk.source_id), (container.title, container.url)
+        )
         section = CONTAINER_SECTIONS.get(chunk.container_kind, chunk.container_kind)
         body = chunk.text or ""
         # A heading-only chunk (a title with no body yet) can only have
@@ -507,15 +583,17 @@ async def retrieve(
                 entity_id=chunk.container_id,
                 ref=container.ref,
                 path=container.path,
-                title=container.title,
-                snippet=container.title if is_title or title_only else _snippet(body, tokens),
-                excerpt=_excerpt(body) or container.title,
+                title=title,
+                snippet=title if is_title or title_only else _snippet(body, tokens),
+                excerpt=_excerpt(body) or title,
                 role=chunk.role,
                 is_title=is_title,
                 score=score,
                 updated_at=_as_utc(chunk.source_updated_at),
-                url=container.url,
-                accessor=_ACCESSORS.get(section),
+                url=url,
+                accessor=_SOURCE_ACCESSORS.get(
+                    (chunk.source_kind, chunk.section), _ACCESSORS.get(section)
+                ),
             )
         )
         if len(result.hits) >= limit:

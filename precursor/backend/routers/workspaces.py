@@ -44,7 +44,7 @@ from precursor.backend.schemas import (
     WorkspaceCreate,
     WorkspaceRead,
 )
-from precursor.backend.services import canvas_folders, workspace_move
+from precursor.backend.services import artifacts, canvas_folders, workspace_move
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_git as git
 from precursor.backend.services import workspace_git_conflicts as git_conflicts
@@ -231,6 +231,7 @@ async def write_file(
         fs.write_text(browse_root(ws), path, payload.content)
     except fs.UnsafePathError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    await artifacts.touch_files(session, ws.id, path)
     if kind_for(Path(path).name) is not None:
         # A definition file saved here should apply now, not a second later.
         definition_overlay.invalidate()
@@ -291,6 +292,7 @@ async def delete_file_endpoint(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except (FileNotFoundError, IsADirectoryError) as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found") from exc
+    await artifacts.touch_files(session, ws.id, path)
 
 
 @router.delete("/{workspace_id}/folder", status_code=status.HTTP_204_NO_CONTENT)
@@ -318,6 +320,7 @@ async def delete_folder_endpoint(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except (FileNotFoundError, NotADirectoryError) as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Folder not found") from exc
+    await artifacts.touch_files(session, ws.id, path, folder=True)
     if _holds_definitions(root):
         # Definition files may have gone with it: don't wait for the cache.
         definition_overlay.invalidate()

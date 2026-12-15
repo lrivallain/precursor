@@ -8,8 +8,6 @@ unauthenticated by design (local single-user app).
 
 from __future__ import annotations
 
-from urllib.parse import quote
-
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +16,7 @@ from precursor.backend.db import get_session
 from precursor.backend.routers.workspaces import browse_root, get_workspace_by_slug
 from precursor.backend.services import workspace_fs as fs
 from precursor.backend.services import workspace_redirects as redirects
+from precursor.backend.services.links import raw_path
 
 router = APIRouter(prefix="/raw", tags=["raw"])
 
@@ -42,9 +41,7 @@ async def raw_file(
         found = await redirects.resolve_in(session, ws, file_path)
         if found.status != "moved" or found.workspace is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
-        url = "/raw/" + "/".join(
-            quote(seg, safe="") for seg in [found.workspace.slug, *found.path.split("/")]
-        )
+        url = raw_path(found.workspace.slug, found.path)
         if request.url.query:
             url += f"?{request.url.query}"
         return RedirectResponse(url, status.HTTP_307_TEMPORARY_REDIRECT)

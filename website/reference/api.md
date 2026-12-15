@@ -369,7 +369,7 @@ All but `status` answer `404` when `PRECURSOR_IQ_ENABLED=false`.
 
 | Route | Returns |
 | --- | --- |
-| `GET /api/iq/retrieve?q=&limit=&sections=` | ranked `hits` (citation `id`, `section`, `ref`, `url`, `snippet`, `score`, …), a grounding `markdown` block, `lexical_backend` (`fts5` \| `tsvector` \| `like`), `semantic`, `pending`. Unknown section → `422`. |
+| `GET /api/iq/retrieve?q=&limit=&sections=` | ranked `hits` (citation `id`, `section`, `field`, `source_kind`, `ref`, `url`, `snippet`, `score`, …; a canvas hit has `field` `canvas`, the canvas's title and a `url` that opens it), a grounding `markdown` block, `lexical_backend` (`fts5` \| `tsvector` \| `like`), `semantic`, `pending`. Unknown section → `422`. |
 | `POST /api/iq/ask` `{question, sections?}` | cited `answer`, `model`, `citations`, `sources`; no model call when nothing matches; `502` on provider failure |
 | `GET /api/iq/status` | index counts, embedding state |
 | `POST /api/iq/embeddings/test` `{provider?, model?}` | `ok`, `dimensions`, `latency_ms` or `detail` |
