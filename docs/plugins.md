@@ -86,7 +86,8 @@ exported like the rest:
 - `ensure_chat(session, owner, title=, system_prompt=)` returns the plugin's own
   chat (a `ConversationRef`), created on first use or after a delete or archive,
   its system prompt re-applied each call (it commits the session); `append_chat_message` stores a finished line and
-  `recent_chat_messages` reads the last ones back.
+  `recent_chat_messages` reads the last ones back. `append_chat_message(..., kind="my-plugin.voice")`
+  marks who said a line, so the chat view can name it (see [Message kinds](#message-kinds)).
 - `recent_conversations` lists the topics and chats the user touched last, and
   `search_content(query)` returns IQ's cited excerpts for a query.
 - `start_conversation(session, kind, prompt, title=)` hands a subject over to a
@@ -242,6 +243,33 @@ subprocess — so a tool server can read what the panel wrote.
 > schema telling it which key is a credential. A plugin needing a token should
 > keep it out of this store.
 
+
+### Message kinds
+
+Lines a plugin stores with `append_chat_message(..., kind=...)` would otherwise
+read like the assistant's own turns. A kind tells them apart: the backend stores
+it on the message (`Message.kind`) and returns it in the chat's messages, and the
+frontend names its sender with the label and icon the plugin registered:
+
+```tsx
+import { registerMessageKind } from "@precursor/host";
+import { Orb } from "./Orb"; // any component taking { size?, className? }
+
+registerMessageKind("my-plugin.voice", { label: "My assistant", icon: Orb });
+```
+
+- A kind is **namespaced**, `<plugin>.<name>`: lowercase letters, digits, `-`
+  and `_`, at most 32 characters. Core's own kinds (`compaction`, `wakeup`, …)
+  never hold a dot, so the two can't collide; anything else raises
+  `PluginConversationError`.
+- The model still reads such a row **by its role** (`user` or `assistant`), IQ
+  indexes it like any other, and a `user` row opens a turn in the timeline and
+  can be rewound like a typed prompt.
+- The label shows on user and assistant rows alike. In a chat holding a
+  plugin's rows, the assistant's own turns are named **Precursor**, so both
+  speakers are.
+- A kind with no registration (the plugin's frontend isn't loaded) falls back to
+  its role's label. Core names its step-by-step automation prompts the same way.
 
 ### `SectionHost`
 

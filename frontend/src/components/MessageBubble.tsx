@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -26,6 +26,7 @@ import { matchBuiltinCommand } from "../lib/commands";
 import { useSkills } from "../lib/skillsStore";
 import { errorNoticeBody, isErrorNotice } from "../lib/systemNotice";
 import type { Attachment, MessageRole, Skill } from "../lib/types";
+import type { MessageKindIconProps } from "../lib/messageKinds";
 import { parseStepPlanNote } from "../lib/stepPlans";
 import { Markdown } from "./Markdown";
 import { StepPlanLink, StepPlanNoteHeader } from "./steps/StepPlanNoteHeader";
@@ -38,6 +39,8 @@ interface Props {
   role: MessageRole;
   content: string;
   senderLabel?: string;
+  /** Drawn before the sender label (a plugin's logo for its message kind). */
+  senderIcon?: ComponentType<MessageKindIconProps>;
   // For assistant turns: the model's thinking, shown in a collapsed area above
   // the reply (streaming in while the turn is pending).
   reasoning?: string | null;
@@ -110,7 +113,7 @@ function matchSkillInvocation(
   return { skill, argument: (m[2] ?? "").trim() };
 }
 
-export function MessageBubble({ role, content, senderLabel, reasoning, pending, attachments, onDelete, permalink, onStop, collapsible, agentSessionId, createdAt, model, provider, elapsedMs, isError, onRetry, highlighted, onRewindHere, onEditResend, revealActions, onStartSideChat, footer, quotableId, onEditReply, editor, edited }: Props) {
+export function MessageBubble({ role, content, senderLabel, senderIcon, reasoning, pending, attachments, onDelete, permalink, onStop, collapsible, agentSessionId, createdAt, model, provider, elapsedMs, isError, onRetry, highlighted, onRewindHere, onEditResend, revealActions, onStartSideChat, footer, quotableId, onEditReply, editor, edited }: Props) {
   const isUser = role === "user";
   const skills = useSkills();
   const skillInvocation =
@@ -205,9 +208,7 @@ export function MessageBubble({ role, content, senderLabel, reasoning, pending, 
       <div
         className="flex flex-col items-end gap-1 group min-w-0"
       >
-        <div className="text-[11px] uppercase tracking-wide text-muted">
-          {senderLabel ?? roleLabel[role]}
-        </div>
+        <SenderLabel label={senderLabel ?? roleLabel[role]} icon={senderIcon} />
         <div className="relative rounded-lg border border-border bg-accent/10 max-w-full">
           {(permalink || onDelete) && (
             <div className="hover-reveal absolute -top-2 -left-2 z-10 flex items-center gap-1 rounded-full bg-surface border border-border px-1 py-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
@@ -267,7 +268,7 @@ export function MessageBubble({ role, content, senderLabel, reasoning, pending, 
       className={`group flex flex-col gap-1 min-w-0 ${isUser ? "items-end" : "items-start"} ${planNote ? "w-full" : ""}`}
     >
       <div className="flex items-center gap-2">
-        <div className="text-[11px] uppercase tracking-wide text-muted">{senderLabel ?? roleLabel[role]}</div>
+        <SenderLabel label={senderLabel ?? roleLabel[role]} icon={senderIcon} />
         {agentSessionId != null && <AgentExchangeBadge agentSessionId={agentSessionId} />}
       </div>
       <div
@@ -592,6 +593,15 @@ function OriginalReply({
  * is unambiguous *which* prompt gets replayed. The retry drops the failed tail
  * (partial answer, tool rows, the error notice) and re-runs this exact turn.
  */
+function SenderLabel({ label, icon: Icon }: { label: string; icon?: ComponentType<MessageKindIconProps> }) {
+  return (
+    <div className="flex items-center gap-1 text-[11px] uppercase tracking-wide text-muted">
+      {Icon && <Icon size={12} className="shrink-0" />}
+      {label}
+    </div>
+  );
+}
+
 function RetryButton({ onRetry }: { onRetry: () => void }) {
   return (
     <button

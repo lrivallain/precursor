@@ -31,6 +31,25 @@ MESSAGE_KIND_COMPACTION = "compaction"
 MESSAGE_KIND_STEP_AUTOMATION = "step_automation"
 MESSAGE_KIND_STEP_USER_REQUEST = "step_user_request"
 
+# A plugin's own kinds are namespaced (``<plugin>.<name>``, e.g. ``jarvis.voice``);
+# core's never contain the separator, so the two can't collide.
+PLUGIN_KIND_SEPARATOR = "."
+
+
+def is_plugin_kind(kind: str | None) -> bool:
+    return kind is not None and PLUGIN_KIND_SEPARATOR in kind
+
+
+def opens_turn(role: MessageRole, kind: str | None) -> bool:
+    """Whether a row is a prompt that starts a turn (timeline, rewind).
+
+    A plugin-kind user row is a line someone said, so it counts like a plain one.
+    """
+    return role == MessageRole.USER and (
+        kind in (None, MESSAGE_KIND_STEP_AUTOMATION, MESSAGE_KIND_STEP_USER_REQUEST)
+        or is_plugin_kind(kind)
+    )
+
 
 class Message(Base, TimestampMixin):
     __tablename__ = "messages"

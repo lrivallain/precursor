@@ -102,6 +102,10 @@ export type {
   SettingsPagePlugin,
 } from "../lib/plugins";
 
+// Name the sender of a plugin's message kind (`jarvis.voice`) in the chat view.
+export { registerMessageKind } from "../lib/messageKinds";
+export type { MessageKindIconProps, MessageKindSender } from "../lib/messageKinds";
+
 // Per-plugin settings: one opaque JSON blob core stores but never reads.
 export { usePluginSettings } from "../lib/pluginSettings";
 export type { PluginSettingsState } from "../lib/pluginSettings";
