@@ -276,6 +276,7 @@ export function ChatSessionPanel({
               onStop={conv.stop}
               approvals={conv.approvals.approvals}
               onDecideApproval={conv.approvals.decide}
+              namedSpeakers={namedSpeakers}
             />
           </div>
         </div>

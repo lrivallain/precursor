@@ -18,7 +18,7 @@ import { StepPlanTrace } from "./steps/StepPlanTrace";
 import type { PromptRewindActions } from "../lib/useConversation";
 import type { ReplyEditController } from "../lib/useReplyEdit";
 import { messagePermalink } from "../lib/routes";
-import { messageKindSender, opensTurn, senderOf, useMessageKinds } from "../lib/messageKinds";
+import { ASSISTANT_SENDER, messageKindSender, opensTurn, senderOf, useMessageKinds } from "../lib/messageKinds";
 import { SubSessionStrip } from "./SubSessionStrip";
 import { ComposerPluginStrips } from "./ComposerPluginStrips";
 import { WakeupBanner } from "./WakeupIndicator";
@@ -240,6 +240,8 @@ interface TranscriptTailProps {
   /** Tool calls the turn is parked on. */
   approvals?: ToolApproval[];
   onDecideApproval?: (approval: ToolApproval, decision: ToolApprovalDecision) => Promise<void>;
+  /** A plugin speaks in this conversation: name the reply being written too. */
+  namedSpeakers?: boolean;
 }
 
 /** The live reply while streaming, otherwise the last answer's suggestion chips. */
@@ -253,12 +255,14 @@ export function TranscriptTail({
   onStop,
   approvals,
   onDecideApproval,
+  namedSpeakers,
 }: TranscriptTailProps) {
   if (streaming) {
     return (
       <>
         <MessageBubble
           role="assistant"
+          senderLabel={namedSpeakers ? ASSISTANT_SENDER.label : undefined}
           content={stripSuggestionBlock(pendingContent)}
           reasoning={pendingReasoning}
           pending
