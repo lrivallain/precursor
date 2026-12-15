@@ -27,22 +27,26 @@ class ConnectBackoff:
     error: str | None = None
     failures: int = 0
     retry_at: float = 0.0
+    # The GitHub token the failed connect used: another one is worth a try now.
+    token: str = ""
 
     @property
     def failing(self) -> bool:
         return self.error is not None
 
-    def record_failure(self, error: str, *, now: float | None = None) -> None:
+    def record_failure(self, error: str, *, token: str = "", now: float | None = None) -> None:
         self.failures += 1
         doublings = min(self.failures - 1, 8)
         window = min(FIRST_WINDOW_SECONDS * 2**doublings, MAX_WINDOW_SECONDS)
         self.retry_at = (time.monotonic() if now is None else now) + window
         self.error = error or "connection failed"
+        self.token = token
 
     def clear(self) -> None:
         self.error = None
         self.failures = 0
         self.retry_at = 0.0
+        self.token = ""
 
     def due(self, *, now: float | None = None) -> bool:
         """Whether a failing server's window has passed, so it is worth a retry."""

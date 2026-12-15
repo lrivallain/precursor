@@ -60,6 +60,12 @@ class ServerWorker:
     def alive(self) -> bool:
         return not self._task.done()
 
+    @property
+    def connected(self) -> bool:
+        """Whether the session is up: started, initialized, and still running."""
+        ready = self._ready
+        return self.alive and ready.done() and not ready.cancelled() and ready.exception() is None
+
     async def wait_ready(self) -> list[MCPToolDef]:
         """Block until the session has initialized; returns its tools or raises."""
         return await self._ready

@@ -738,6 +738,7 @@ class MCPClientManager:
         entry.error = None
         entry.tools = []
         entry.tools_from_cache = False
+        entry.backoff.clear()
         # A fresh provider (or a revert to stdio) means "signable now" — drop any
         # short-circuit verdict so the reauth probe actually connects.
         self.clear_auth_required("workiq")
@@ -762,6 +763,7 @@ class MCPClientManager:
         entry.error = None if url else TENANT_REQUIRED_MESSAGE
         entry.tools = []
         entry.tools_from_cache = False
+        entry.backoff.clear()
         # Installing a fresh provider means the credential is signable again —
         # drop any short-circuit verdict so the reauth probe connects for real
         # instead of being fast-failed back to ``needs_auth``.
@@ -792,16 +794,17 @@ class MCPClientManager:
         entry.error = None
         entry.tools = []
         entry.tools_from_cache = False
+        entry.backoff.clear()
 
     async def retire_worker(self, name: str) -> None:
         """Close + drop any warm worker for ``name`` (e.g. after reconfiguring)."""
         async with self._pool_lock:
             worker = self._workers.pop(name, None)
-        entry = self._servers.get(name)
-        if entry is not None:
-            entry.backoff.clear()  # reconfigured: the next turn tries it again
         if worker is not None:
             await worker.aclose()
+        # Cleared after the close, which may record one last failure of the old config.
+        if (entry := self._servers.get(name)) is not None:
+            entry.backoff.clear()  # reconfigured: the next turn tries it again
 
     async def recycle_worker(self, name: str, worker: _ServerWorker) -> None:
         """Bin one specific worker whose session died at the transport level.
@@ -919,7 +922,7 @@ class MCPClientManager:
                     f"MCP server '{name}' has unsupported transport {entry.transport!r}"
                 )
         except Exception as exc:
-            self._record_session_failure(entry, exc, opened=opened)
+            self._record_session_failure(entry, exc, opened=opened, token=github_token)
             raise
         finally:
             # The transport session is closed when the context exits, but for
@@ -930,7 +933,7 @@ class MCPClientManager:
                 entry.state = "ready"
 
     def _record_session_failure(
-        self, entry: MCPServerEntry, exc: Exception, *, opened: bool
+        self, entry: MCPServerEntry, exc: Exception, *, opened: bool, token: str
     ) -> None:
         """Set ``entry``'s state after its session failed, before or after connecting."""
         # A WorkIQ preview connect that needs an interactive sign-in is a
@@ -957,7 +960,7 @@ class MCPClientManager:
             # errors in a TaskGroup" — useless on the card and in the log.
             entry.error = _describe_exception(exc)
             if not opened:  # a session that dies later gets reconnected as usual
-                entry.backoff.record_failure(entry.error)
+                entry.backoff.record_failure(entry.error, token=token)
         logger.warning("MCP session for %s failed: %s", entry.name, entry.error)
 
     async def acquire(
@@ -994,7 +997,9 @@ class MCPClientManager:
             for name in server_names:
                 entry = self._servers.get(name)
                 worker = self._workers.get(name)
-                if entry is not None and self._skip_failing(entry, worker, github_token):
+                if entry is not None and self._skip_failing(
+                    entry, worker, github_token, pool_disabled
+                ):
                     failed.append((name, entry.backoff.error or "connection failed"))
                     continue
                 token_stale = (
@@ -1035,20 +1040,27 @@ class MCPClientManager:
         return bundle
 
     def _skip_failing(
-        self, entry: MCPServerEntry, worker: _ServerWorker | None, github_token: str
+        self,
+        entry: MCPServerEntry,
+        worker: _ServerWorker | None,
+        github_token: str,
+        pool_disabled: bool,
     ) -> bool:
         """Whether a turn should skip ``entry`` because its last connect failed.
 
         Once its backoff window has passed, one reconnect starts in the
         background: a pooled worker nobody waits on, which the next turn uses if
         it connects. Without a pool there is nowhere to keep it, so the turn
-        itself retries. Called under ``_pool_lock``.
+        itself retries. A live session in the pool, or a GitHub token other than
+        the one that failed, is tried as usual. Called under ``_pool_lock``.
         """
         backoff = entry.backoff
-        if not backoff.failing:
+        if not backoff.failing or (worker is not None and worker.connected):
+            return False
+        if entry.headers_provider is not None and backoff.token != github_token:
             return False
         if backoff.due() and (worker is None or not worker.alive):
-            if get_settings().mcp_idle_ttl_seconds <= 0:
+            if pool_disabled:
                 return False
             self._workers[entry.name] = _ServerWorker(self, entry.name, github_token).unawaited()
         return True

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import socket
 import sys
 import time
@@ -50,26 +51,46 @@ def _broken_manager(hang_seconds: float) -> MCPClientManager:
     return manager
 
 
-class _Flaky:
-    """A fake ``_open_transport`` that fails until ``healthy`` is set."""
+class _Session:
+    async def initialize(self) -> None:
+        return None
 
-    def __init__(self, manager: MCPClientManager) -> None:
-        self.manager = manager
+    async def list_tools(self):
+        return SimpleNamespace(
+            tools=[
+                SimpleNamespace(name="ping", description="", input_schema=None, annotations=None)
+            ]
+        )
+
+
+class _Flaky:
+    """An HTTP server that refuses connects until ``healthy`` is set.
+
+    Only the transport is faked: the real ``_open_transport`` records the
+    failures and clears them.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.healthy = False
         self.opens = 0
-        manager._open_transport = self.open  # type: ignore[assignment]
+        self.tokens: list[str] = []
+        monkeypatch.setattr(client_mod, "streamable_http_session", self.open)
+        self.manager = MCPClientManager()
+        self.entry = self.manager.register_user_entry(
+            name="flaky", transport="streamable_http", url="http://flaky/mcp"
+        )
 
     @asynccontextmanager
-    async def open(self, name: str, *, github_token: str = ""):
+    async def open(self, url, *, headers=None, auth=None):
         self.opens += 1
-        entry = self.manager._servers[name]
         if not self.healthy:
-            entry.backoff.record_failure("connection refused")
-            raise RuntimeError("connection refused")
-        tools = [_tool(name)]
-        entry.tools = tools
-        entry.backoff.clear()
-        yield SimpleNamespace(), tools
+            raise ConnectionRefusedError("connection refused")
+        yield _Session()
+
+
+@pytest.fixture
+def flaky(monkeypatch: pytest.MonkeyPatch) -> _Flaky:
+    return _Flaky(monkeypatch)
 
 
 # -- the record itself -------------------------------------------------------
@@ -125,10 +146,8 @@ async def test_turn_after_a_failure_does_not_wait_for_broken_servers() -> None:
         await manager.aclose()
 
 
-async def test_retry_runs_in_the_background_and_the_next_turn_uses_it() -> None:
-    manager = MCPClientManager()
-    manager.register_user_entry(name="flaky", transport="stdio", command="x")
-    flaky = _Flaky(manager)
+async def test_retry_runs_in_the_background_and_the_next_turn_uses_it(flaky: _Flaky) -> None:
+    manager = flaky.manager
     try:
         await manager.acquire(["flaky"])
         assert flaky.opens == 1
@@ -153,11 +172,9 @@ async def test_retry_runs_in_the_background_and_the_next_turn_uses_it() -> None:
 
 
 async def test_failed_background_retry_widens_the_window(
-    caplog: pytest.LogCaptureFixture,
+    flaky: _Flaky, caplog: pytest.LogCaptureFixture
 ) -> None:
-    manager = MCPClientManager()
-    entry = manager.register_user_entry(name="flaky", transport="stdio", command="x")
-    flaky = _Flaky(manager)
+    manager, entry = flaky.manager, flaky.entry
     try:
         await manager.acquire(["flaky"])
         entry.backoff.retry_at = 0.0
@@ -173,19 +190,20 @@ async def test_failed_background_retry_widens_the_window(
         flaky.healthy = False
         await manager.acquire(["flaky"])
         await manager.acquire(["flaky"])
-        await asyncio.sleep(0)
+        await asyncio.wait({manager._workers["flaky"]._task})
         assert flaky.opens == 3
     finally:
         await manager.aclose()
+    # asyncio reports an unretrieved failure when the future is collected.
+    del retry
+    gc.collect()
     assert "never retrieved" not in caplog.text
 
 
 async def test_without_a_pool_the_turn_retries_itself_once_due(
-    monkeypatch: pytest.MonkeyPatch,
+    flaky: _Flaky, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    manager = MCPClientManager()
-    entry = manager.register_user_entry(name="flaky", transport="stdio", command="x")
-    flaky = _Flaky(manager)
+    manager, entry = flaky.manager, flaky.entry
     monkeypatch.setattr(client_mod, "get_settings", lambda: SimpleNamespace(mcp_idle_ttl_seconds=0))
     await manager.acquire(["flaky"])
     await manager.acquire(["flaky"])
@@ -197,10 +215,8 @@ async def test_without_a_pool_the_turn_retries_itself_once_due(
     await bundle.aclose()
 
 
-async def test_retiring_a_server_lets_the_next_turn_try_it() -> None:
-    manager = MCPClientManager()
-    entry = manager.register_user_entry(name="flaky", transport="stdio", command="x")
-    flaky = _Flaky(manager)
+async def test_retiring_a_server_lets_the_next_turn_try_it(flaky: _Flaky) -> None:
+    manager, entry = flaky.manager, flaky.entry
     try:
         await manager.acquire(["flaky"])
         flaky.healthy = True
@@ -212,10 +228,8 @@ async def test_retiring_a_server_lets_the_next_turn_try_it() -> None:
         await manager.aclose()
 
 
-async def test_lazy_connect_on_a_tool_call_ignores_the_window() -> None:
-    manager = MCPClientManager()
-    manager.register_user_entry(name="flaky", transport="stdio", command="x")
-    flaky = _Flaky(manager)
+async def test_lazy_connect_on_a_tool_call_ignores_the_window(flaky: _Flaky) -> None:
+    manager = flaky.manager
     try:
         await manager.acquire(["flaky"])
         flaky.healthy = True
@@ -226,19 +240,45 @@ async def test_lazy_connect_on_a_tool_call_ignores_the_window() -> None:
         await manager.aclose()
 
 
+async def test_a_new_github_token_is_tried_at_once(flaky: _Flaky) -> None:
+    manager, entry = flaky.manager, flaky.entry
+    entry.headers_provider = lambda token: {"Authorization": f"Bearer {token}"}
+    try:
+        await manager.acquire(["flaky"], github_token="expired")
+        assert entry.backoff.failing and flaky.opens == 1
+        await manager.acquire(["flaky"], github_token="expired")
+        assert flaky.opens == 1
+
+        flaky.healthy = True
+        bundle = await manager.acquire(["flaky"], github_token="fresh")
+        assert not bundle.unavailable and flaky.opens == 2
+        assert not entry.backoff.failing
+    finally:
+        await manager.aclose()
+
+
+async def test_a_live_pooled_session_is_used_despite_a_failed_probe(flaky: _Flaky) -> None:
+    manager, entry = flaky.manager, flaky.entry
+    flaky.healthy = True
+    try:
+        await manager.acquire(["flaky"])
+        entry.backoff.record_failure("a one-shot probe failed")
+        bundle = await manager.acquire(["flaky"])
+        assert not bundle.unavailable and flaky.opens == 1
+    finally:
+        await manager.aclose()
+
+
+def test_reconfiguring_a_built_in_forgets_its_failure() -> None:
+    manager = MCPClientManager()
+    entry = manager.get("playwright")
+    assert entry is not None
+    entry.backoff.record_failure("npx missing")
+    manager.configure_playwright(browser="chromium", profile_dir="")
+    assert not entry.backoff.failing
+
+
 # -- what _open_transport records ---------------------------------------------
-
-
-class _Session:
-    async def initialize(self) -> None:
-        return None
-
-    async def list_tools(self):
-        return SimpleNamespace(
-            tools=[
-                SimpleNamespace(name="ping", description="", input_schema=None, annotations=None)
-            ]
-        )
 
 
 async def test_a_session_that_drops_after_connecting_is_not_backed_off(

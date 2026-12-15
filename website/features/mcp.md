@@ -95,11 +95,11 @@ interactive sign-in are skipped. Tune with `PRECURSOR_MCP_WARMUP_*`
 An enabled server that fails to connect (it is down, its command is missing, or
 it hangs) is **not waited for again on every turn**. After a failed connect,
 turns report it unavailable at once with its last error and still offer its
-stored tools, so calling one of them tries to connect right then. It is retried
-in the background, 30 seconds later at first, then at doubling intervals up to
-10 minutes; once it connects, the next turn uses it. Editing the server,
-re-enabling it or reloading its tools in **Settings → MCP servers** tries it
-again straight away.
+stored tools, so calling one of them tries to connect right then. The first
+turn 30 seconds after the failure retries it in the background (then after
+doubling intervals, up to 10 minutes); once it connects, the next turn uses it.
+Editing the server, re-enabling it, reloading its tools in **Settings → MCP
+servers** or signing in to GitHub again tries it straight away.
 
 ### When a remote server drops mid-turn
 
