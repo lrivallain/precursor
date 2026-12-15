@@ -79,6 +79,13 @@ export interface SectionHost {
   /** Leave the section and open a Precursor topic. */
   openTopic: (topicId: number) => void;
   /**
+   * Leave the section and open a chat, or an agent (by its numeric id).
+   * Added without an API bump, so call them as `host.openChat?.(…)` and
+   * `host.openAgent?.(…)` to keep working on older hosts.
+   */
+  openChat: (chatId: number) => void;
+  openAgent: (agentId: number) => void;
+  /**
    * Open the Settings modal, on a plugin's own page when one is named.
    *
    * Pass the settings-page id (usually the plugin's own); the host handles

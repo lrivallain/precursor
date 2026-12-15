@@ -79,6 +79,27 @@ with its typed errors, the shared issue read models, and the
 endpoints return exactly the same errors as core's. `PLUGIN_API_VERSION` is
 bumped on any breaking change.
 
+A plugin that talks to the user outside the chat view (a voice assistant, say)
+keeps its exchanges as an ordinary chat, so they are listed, searched and
+exported like the rest:
+
+- `ensure_chat(session, owner, title=, system_prompt=)` returns the plugin's own
+  chat (a `ConversationRef`), created on first use or after a delete or archive,
+  its system prompt re-applied each call (it commits the session); `append_chat_message` stores a finished line and
+  `recent_chat_messages` reads the last ones back.
+- `recent_conversations` lists the topics and chats the user touched last, and
+  `search_content(query)` returns IQ's cited excerpts for a query.
+- `start_conversation(session, kind, prompt, title=)` hands a subject over to a
+  new topic, chat or agent and runs its first turn, queued when the app's run
+  limit is full; a refusal (Agents mode off, an empty prompt) raises
+  `PluginConversationError`.
+- `resolve_speech_service_auth(session)` gives the host and headers (the key as
+  `api-key` and `Ocp-Apim-Subscription-Key`, or an Entra bearer from the Azure
+  CLI sign-in) to call the Azure Speech resource set in Settings from the
+  backend, and its language. Fetch them per connection (the bearer lasts about
+  an hour) and never pass them to the browser or a log. It raises
+  `SpeechAuthError` when no credential can be had.
+
 ## MCP tools
 
 ```python
@@ -234,6 +255,7 @@ Every section component receives a `host` — the only thing core promises it:
 | `openTopic(id)` | Leave the section and open a topic. |
 | `openSettings(pageId?)` | Open the Settings modal, on a plugin's own page when named. |
 | `setPageTitle(title)` | Name the open item in the browser tab (`<title> · <label> · Precursor`); `null` falls back to the label. Newer than `HOST_API_VERSION` 2, so call it as `host.setPageTitle?.(…)`. |
+| `openChat(chatId)`, `openAgent(agentId)` | Leave the section and open a chat or an agent. Newer than `HOST_API_VERSION` 2, so call them as `host.openChat?.(…)`. |
 | `settings` | App settings, or `null` while they load. |
 
 ### `@precursor/host`

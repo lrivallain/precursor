@@ -1,0 +1,199 @@
+"""Conversations a plugin can own, read, search and start (``plugin_api``).
+
+A plugin that talks to the user outside the regular chat view (a voice
+assistant, say) still wants its exchanges to be ordinary conversations: listed
+in the sidebar, searchable by IQ, exported with the rest. These helpers give it
+that without reaching into the models: one chat per plugin key, kept by id in
+an ``AppSetting``, messages appended as they happen, the user's recent work and
+IQ search for context, and sub-session spawning to hand a subject over to a
+topic, chat or agent of its own.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from precursor.backend.models import Chat, Message, MessageRole, Topic
+from precursor.backend.services.app_settings import _get_db_value
+from precursor.backend.services.events import publish_chat_changed, publish_message_changed_chat
+from precursor.backend.services.links import app_base_url
+from precursor.backend.services.loop_lock import LoopLock
+from precursor.backend.services.message_links import discussion_path
+from precursor.backend.services.setting_rows import store_setting
+from precursor.backend.services.slugs import allocate_unique_slug
+
+ConversationKind = Literal["topic", "chat", "agent"]
+SpokenRole = Literal["user", "assistant"]
+
+
+class PluginConversationError(Exception):
+    """A refusal to show the user as is (limits, Agents mode off, bad input)."""
+
+
+@dataclass(frozen=True)
+class ConversationRef:
+    kind: ConversationKind
+    id: int
+    public_id: str
+    title: str
+    url: str
+
+
+@dataclass(frozen=True)
+class ChatLine:
+    role: SpokenRole
+    content: str
+
+
+def _ref(kind: ConversationKind, row: Topic | Chat) -> ConversationRef:
+    return ConversationRef(
+        kind=kind,
+        id=row.id,
+        public_id=row.public_id,
+        title=row.title,
+        url=app_base_url() + discussion_path(kind, row.public_id),
+    )
+
+
+# Two first calls at once (two voice sockets opening together) would both
+# create a chat and race on the setting row.
+_ENSURE_LOCK = LoopLock()
+
+
+def _setting_key(owner: str) -> str:
+    return f"plugin_chat:{owner}"
+
+
+async def ensure_chat(
+    session: AsyncSession, owner: str, *, title: str, system_prompt: str | None = None
+) -> ConversationRef:
+    """The chat ``owner`` keeps, created on first use or after a delete or archive.
+
+    ``system_prompt``, when given, is re-applied on every call (as the chat's
+    description, used as its system prompt), so a plugin upgrade reaches
+    existing installs. Commits ``session`` when it creates or updates the
+    chat, so call it with nothing else pending.
+    """
+    async with _ENSURE_LOCK:
+        # Kept by public id: SQLite reuses a deleted row's integer id, which
+        # would make the plugin adopt an unrelated chat created since.
+        public_id = await _get_db_value(session, _setting_key(owner))
+        chat = (
+            await session.scalar(select(Chat).where(Chat.public_id == public_id))
+            if isinstance(public_id, str)
+            else None
+        )
+        if chat is None or chat.archived_at is not None:
+            chat = Chat(title=title, slug=await allocate_unique_slug(session, uuid4().hex, Chat))
+            session.add(chat)
+            await session.flush()
+            await store_setting(session, _setting_key(owner), chat.public_id)
+        if system_prompt is not None and (
+            chat.description != system_prompt or not chat.description_as_system_prompt
+        ):
+            chat.description = system_prompt
+            chat.description_as_system_prompt = True
+        if session.new or session.dirty:
+            await session.commit()
+            await publish_chat_changed(chat.id)
+    return _ref("chat", chat)
+
+
+async def append_chat_message(
+    session: AsyncSession, chat_id: int, role: SpokenRole, content: str
+) -> None:
+    """Store one finished line of an exchange the plugin ran itself."""
+    text = content.strip()
+    if not text:
+        return
+    if await session.get(Chat, chat_id) is None:
+        raise PluginConversationError("chat not found")
+    session.add(Message(chat_id=chat_id, role=MessageRole(role), content=text))
+    await session.commit()
+    await publish_message_changed_chat(chat_id)
+
+
+async def recent_chat_messages(
+    session: AsyncSession, chat_id: int, limit: int = 20
+) -> list[ChatLine]:
+    """The chat's last user and assistant lines, oldest first."""
+    found = await session.execute(
+        select(Message.role, Message.content)
+        .where(
+            Message.chat_id == chat_id,
+            Message.role.in_((MessageRole.USER, MessageRole.ASSISTANT)),
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(max(1, limit))
+    )
+    lines = [
+        ChatLine(role="user" if role == MessageRole.USER else "assistant", content=content)
+        for role, content in found.all()
+        if content
+    ]
+    return lines[::-1]
+
+
+async def recent_conversations(
+    session: AsyncSession, limit: int = 10, *, exclude_chat_id: int | None = None
+) -> list[ConversationRef]:
+    """The topics and chats updated last (renamed, re-described, ...), most recent first.
+
+    Workflow step chats are internal and left out, as in the chat list.
+    """
+    limit = max(1, limit)
+    topics = await session.execute(
+        select(Topic)
+        .where(Topic.archived_at.is_(None))
+        .order_by(Topic.updated_at.desc())
+        .limit(limit)
+    )
+    chat_query = select(Chat).where(
+        Chat.archived_at.is_(None), Chat.step_id.is_(None), Chat.step_plan_id.is_(None)
+    )
+    if exclude_chat_id is not None:
+        chat_query = chat_query.where(Chat.id != exclude_chat_id)
+    chats = await session.execute(chat_query.order_by(Chat.updated_at.desc()).limit(limit))
+    rows: list[tuple[ConversationKind, Topic | Chat]] = [
+        *(("topic", t) for t in topics.scalars()),
+        *(("chat", c) for c in chats.scalars()),
+    ]
+    # SQLite hands back naive datetimes, rows created in this session aware ones.
+    rows.sort(key=lambda kr: kr[1].updated_at.replace(tzinfo=None), reverse=True)
+    return [_ref(kind, row) for kind, row in rows[:limit]]
+
+
+async def search_content(query: str, limit: int = 8) -> str:
+    """IQ's grounding text for ``query`` (cited excerpts), ``""`` when nothing matches."""
+    from precursor.backend.services.iq.retrieve import retrieve
+
+    if not query.strip():
+        return ""
+    found = await retrieve(query, limit=limit)
+    # With no hits, IQ still writes a "nothing matched" note: not grounding.
+    return found.markdown if found.hits else ""
+
+
+async def start_conversation(
+    session: AsyncSession, kind: ConversationKind, prompt: str, *, title: str | None = None
+) -> ConversationRef:
+    """Create a topic, chat or agent and start its first turn on ``prompt``.
+
+    Runs as a sub-session with no parent: when the app's run limit is full,
+    the conversation is created and its turn queued rather than refused.
+    """
+    from precursor.backend.services.sub_sessions.common import SubSessionError
+    from precursor.backend.services.sub_sessions.spawn import spawn
+
+    try:
+        conv, _ = await spawn(session, kind=kind, prompt=prompt, title=title, notify_parent=False)
+    except SubSessionError as exc:  # also Agents mode off, an unknown role
+        raise PluginConversationError(str(exc)) from exc
+    return ConversationRef(
+        kind=conv.kind, id=conv.id, public_id=conv.public_id, title=conv.title, url=conv.url
+    )

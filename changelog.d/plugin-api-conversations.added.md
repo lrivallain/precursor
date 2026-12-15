@@ -1,0 +1,1 @@
+- **Plugins can own conversations and reach Azure Speech.** `precursor.plugin_api` now lets a plugin keep its own chat, read the user's recent topics and chats, search them with IQ, start a new topic, chat or agent, and authenticate to the Azure Speech resource from the backend; plugin sections can open a chat or an agent (`host.openChat`, `host.openAgent`).
