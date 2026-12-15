@@ -28,6 +28,7 @@ import { useReadSync } from "../../lib/useReadSync";
 import { RouteSourceProvider } from "../../lib/useRoute";
 import { useWorkspaceEvents } from "../../lib/useWorkspaceEvents";
 import { workspaceRegistry, type ArchiveHandlers } from "../../lib/workspaceRegistry";
+import { PluginOverlays } from "./PluginOverlays";
 import { ShellContext, type ShellServices } from "./shellContext";
 
 const active = workspaceRegistry;
@@ -148,6 +149,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
         )}
         {archiveOpen && <ArchivePanel onClose={() => setArchiveOpen(false)} {...archiveHandlers} />}
+        <PluginOverlays sections={enabledSections} />
       </div>
       </RouteSourceProvider>
     </ShellContext.Provider>

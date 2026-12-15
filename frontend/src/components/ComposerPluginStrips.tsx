@@ -1,23 +1,7 @@
-import { Component, useMemo, type ComponentType, type ReactNode } from "react";
+import { useMemo, type ComponentType } from "react";
 import { composerPluginStore, type ComposerStripProps, type ConversationRef } from "../lib/composerPlugins";
 import { useStoreVersion } from "../lib/externalStore";
-
-/** A plugin's strip that throws renders nothing rather than taking the composer down. */
-class StripBoundary extends Component<{ id: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  componentDidCatch(error: unknown): void {
-    console.error(`Precursor: the composer strip of plugin "${this.props.id}" failed`, error);
-  }
-
-  render(): ReactNode {
-    return this.state.failed ? null : this.props.children;
-  }
-}
+import { PluginBoundary } from "./PluginBoundary";
 
 // One key per strip component, so one registered again (a fixed build, hot
 // reload) gets a fresh boundary instead of the failed one.
@@ -39,9 +23,12 @@ export function ComposerPluginStrips({ conversation }: { conversation: Conversat
     <>
       {composerPluginStore.all().map(({ id: pluginId, Strip }) =>
         Strip ? (
-          <StripBoundary key={`${pluginId}:${stripKey(Strip)}`} id={pluginId}>
+          <PluginBoundary
+            key={`${pluginId}:${stripKey(Strip)}`}
+            what={`the composer strip of plugin "${pluginId}"`}
+          >
             <Strip conversation={ref} />
-          </StripBoundary>
+          </PluginBoundary>
         ) : null,
       )}
     </>

@@ -239,6 +239,37 @@ async def messages_after(
     ]
 
 
+#: Agent events read per round when walking back from the newest.
+_LATEST_BATCH = 500
+
+
+async def latest_agent_entries(
+    session: AsyncSession, agent_id: int, limit: int
+) -> list[dict[str, Any]]:
+    """An agent's last ``limit`` user and assistant turns, oldest first.
+
+    Walks back from the newest event in batches, so it reads only what it needs
+    (``messages_after`` reads forward from a cursor).
+    """
+    found: list[dict[str, Any]] = []
+    before: int | None = None
+    while len(found) < limit:
+        query = (
+            select(AgentEventRecord)
+            .where(AgentEventRecord.agent_session_id == agent_id)
+            .order_by(AgentEventRecord.id.desc())
+            .limit(_LATEST_BATCH)
+        )
+        if before is not None:
+            query = query.where(AgentEventRecord.id < before)
+        batch = list((await session.execute(query)).scalars())
+        if not batch:
+            break
+        found.extend(e for r in batch if (e := _agent_entry(r)) is not None)
+        before = batch[-1].id
+    return found[:limit][::-1]
+
+
 async def last_cursor(session: AsyncSession, conv: Conversation) -> int:
     """The id of the conversation's newest message (or agent event); 0 when empty."""
     if conv.kind == "agent":

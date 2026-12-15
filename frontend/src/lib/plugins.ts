@@ -299,3 +299,40 @@ export function resolveSettingsPages(
     .sort((a, b) => sectionOrder(a.descriptor) - sectionOrder(b.descriptor))
     .map((x) => x.page);
 }
+
+/**
+ * What an overlay gets from core: where the user is, and a way to take them
+ * to the plugin's section.
+ */
+export interface OverlayHost {
+  /** The section on screen in the focused tab (a core mode or a plugin section id). */
+  activeSection: string;
+  /** Open a section in the focused tab (the plugin's own, typically). */
+  openSection: (id: string) => void;
+}
+
+/**
+ * A small app-wide surface a plugin keeps on screen whatever the user is
+ * looking at: a floating mini player, a status chip. Mounted once per window,
+ * so it survives navigation, tab switches and its section unmounting.
+ */
+export interface OverlayPlugin {
+  /** The plugin's section id: the overlay shows only while that section is enabled. */
+  id: string;
+  /** Renders nothing when it has nothing to show. Keep it small and out of the way. */
+  Component: ComponentType<{ host: OverlayHost }>;
+}
+
+const overlays = new Map<string, OverlayPlugin>();
+
+/** Register an overlay. Call at module scope from the plugin's entry. */
+export function registerOverlay(overlay: OverlayPlugin): void {
+  overlays.set(overlay.id, overlay);
+}
+
+/** The registered overlays whose section is enabled, in the sections' order. */
+export function resolveOverlays(enabledSectionIds: string[]): OverlayPlugin[] {
+  return enabledSectionIds
+    .map((id) => overlays.get(id))
+    .filter((o): o is OverlayPlugin => o != null);
+}

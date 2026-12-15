@@ -22,7 +22,7 @@ from precursor.backend.schemas import (
     TopicNoteSend,
 )
 from precursor.backend.schemas.topic import TopicRead
-from precursor.backend.services import canvas_moves, canvases, side_chat_notes, step_plans
+from precursor.backend.services import chat_delete, side_chat_notes, step_plans
 from precursor.backend.services import roles as roles_service
 from precursor.backend.services.collections import (
     resolve_collection_default_role,
@@ -201,17 +201,7 @@ async def delete_chat(
     chat = await session.get(Chat, chat_id)
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
-    parent_topic_id = chat.parent_topic_id
-    detached_plans = await step_plans.detach_chat(session, chat_id)
-    public_id = chat.public_id
-    await session.delete(chat)
-    await session.commit()
-    canvases.remove_conversation_canvases(public_id)
-    await canvas_moves.forget_conversation(session, public_id)
-    for plan_id in detached_plans:
-        await publish_step_plan_changed(plan_id)
-    if parent_topic_id is not None:
-        await publish_topic_changed(parent_topic_id)
+    await chat_delete.delete_chat(session, chat)
 
 
 @router.post("/{chat_id}/discard", status_code=status.HTTP_204_NO_CONTENT)

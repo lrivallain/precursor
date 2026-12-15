@@ -85,6 +85,13 @@ def register(registry: PluginRegistry) -> None:
 | `conversation_canvases`, `find_canvases`, `get_canvas`, `read_canvas_text`, `embed_canvas`, `CanvasEntry` | a topic's or chat's canvases (moved ones included), canvases found through IQ, one resolved from its fence, the words it shows; `embed_canvas` shows an existing canvas in another topic or chat (an assistant message with its fence, which follows moves) |
 | `read_live_session`, `LiveSessionDigest`, `LiveInsight`, `TranscriptLine` | a live session's summary, notes, insights and last transcript lines, by id or slug |
 | `start_conversation`, `PluginConversationError` | hand a subject over to a new topic, chat or agent (its turn is queued when the run limit is full) |
+| `find_conversation`, `read_conversation`, `send_to_conversation` | look up a topic, chat or agent by public id, read its last lines, send it a turn (a busy topic or chat is waited for) |
+| `search_hits`, `SearchHit` | IQ's matches (kind, title, excerpt, link) for the plugin's own display |
+| `ask_assistant`, `AssistantAnswer` | one turn of the app's assistant in a plugin's chat, with the user's MCP servers; tells when a tool awaits approval; a turn past its `timeout` is stopped |
+| `create_chat`, `owned_chats`, `rename_chat`, `archive_chat`, `discard_chat`, `OwnedChat` | chats a plugin starts and lists (one per session, say), limited to its own; `discard_chat` deletes one nothing was said in, with its canvases |
+| `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and their tools, so a plugin's model knows when to delegate |
+| `generate_text`, `LLMCallFailed` | one tool-less completion with the app's chat model |
+| `write_html_canvas`, `CanvasRef`, `CanvasError`, `canvas_guide` | store an HTML canvas of an existing conversation (embed block, `/raw` URL; refuses a moved canvas) and the guide for writing one |
 | `resolve_speech_service_auth`, `SpeechServiceAuth`, `SpeechAuthError` | host and headers (key, or an Azure CLI Entra token lasting about an hour) to call the Azure Speech resource from the backend; fetch per connection, never send to the browser |
 | `PLUGIN_API_VERSION` | currently **1**; bumped on breaking changes |
 
@@ -202,6 +209,27 @@ values = await read_plugin_settings(session, "my-plugin")  # inside a request
 The document is returned to the client verbatim: core can't know which key is a
 credential, so nothing is redacted.
 :::
+
+### Overlays
+
+A plugin can keep a small surface on screen whatever the user looks at (a
+floating mini player while a voice session runs, a status chip):
+
+```tsx
+import * as host from "@precursor/host";
+
+host.registerOverlay?.({ id: "my-plugin", Component: MiniPlayer });
+```
+
+`id` is the plugin's section id: the overlay shows only while that section is
+enabled. It is mounted once per window, so it survives navigation and tab
+switches, and gets `host.activeSection` (the section on screen in the focused
+tab) and `host.openSection(id)`. Keep state that must outlive the section in a
+module-level store, not in the section's components, which unmount when the
+user leaves it. Newer than `HOST_API_VERSION` 2: import the module as a
+namespace, as above, and call it only if present. A named import of a missing
+export fails when the module loads, which drops the whole plugin on an older
+host. An overlay that throws is hidden (and logged); the rest of the app stays.
 
 ### Message kinds
 

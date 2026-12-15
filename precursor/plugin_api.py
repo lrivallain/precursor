@@ -34,6 +34,7 @@ from precursor.backend.services.app_settings import (
     resolve_global_github_repo,
     resolve_issue_associations_enabled,
 )
+from precursor.backend.services.canvases import CanvasError
 from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.github_client import (
     GitHubClient,
@@ -44,15 +45,37 @@ from precursor.backend.services.github_context import (
     require_github_repo,
     require_github_token,
 )
+from precursor.backend.services.plugin_canvases import (
+    CanvasRef,
+    LLMCallFailed,
+    canvas_guide,
+    generate_text,
+    write_html_canvas,
+)
+from precursor.backend.services.plugin_chats import (
+    OwnedChat,
+    archive_chat,
+    create_chat,
+    discard_chat,
+    owned_chats,
+    rename_chat,
+)
 from precursor.backend.services.plugin_conversations import (
+    AssistantAnswer,
     ChatLine,
     ConversationRef,
     PluginConversationError,
+    SearchHit,
     append_chat_message,
+    ask_assistant,
     ensure_chat,
+    find_conversation,
+    read_conversation,
     recent_chat_messages,
     recent_conversations,
     search_content,
+    search_hits,
+    send_to_conversation,
     start_conversation,
 )
 from precursor.backend.services.plugin_references import (
@@ -70,6 +93,7 @@ from precursor.backend.services.plugin_references import (
     read_canvas_text,
     read_live_session,
 )
+from precursor.backend.services.plugin_tools import ToolInfo, ToolServer, tool_servers
 from precursor.backend.services.stt import (
     SpeechAuthError,
     SpeechServiceAuth,
@@ -82,7 +106,10 @@ PLUGIN_API_VERSION = 1
 
 __all__ = [
     "PLUGIN_API_VERSION",
+    "AssistantAnswer",
     "CanvasEntry",
+    "CanvasError",
+    "CanvasRef",
     "ChatLine",
     "ConversationRef",
     "FrontendExtension",
@@ -92,33 +119,48 @@ __all__ = [
     "IssueComment",
     "IssueDetail",
     "IssueLabel",
+    "LLMCallFailed",
     "LiveInsight",
     "LiveSessionDigest",
+    "OwnedChat",
     "PluginConversationError",
     "PluginRegistry",
     "Reference",
+    "SearchHit",
     "SessionLocal",
     "Settings",
     "SpeechAuthError",
     "SpeechServiceAuth",
+    "ToolInfo",
+    "ToolServer",
     "Topic",
     "TranscriptLine",
     "append_chat_message",
+    "archive_chat",
+    "ask_assistant",
+    "canvas_guide",
     "conversation_canvases",
+    "create_chat",
+    "discard_chat",
     "embed_canvas",
     "ensure_chat",
     "find_canvases",
+    "find_conversation",
     "find_reference",
+    "generate_text",
     "get_canvas",
     "get_plugin_settings",
     "get_session",
     "get_settings",
     "message_reference",
+    "owned_chats",
     "read_canvas_text",
+    "read_conversation",
     "read_live_session",
     "read_plugin_settings",
     "recent_chat_messages",
     "recent_conversations",
+    "rename_chat",
     "require_github_repo",
     "require_github_token",
     "resolve_github_token",
@@ -126,5 +168,9 @@ __all__ = [
     "resolve_issue_associations_enabled",
     "resolve_speech_service_auth",
     "search_content",
+    "search_hits",
+    "send_to_conversation",
     "start_conversation",
+    "tool_servers",
+    "write_html_canvas",
 ]
