@@ -33,6 +33,7 @@ from precursor.backend.services.app_settings import (
     resolve_global_github_repo,
     resolve_issue_associations_enabled,
 )
+from precursor.backend.services.canvases import CanvasError
 from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.github_client import (
     GitHubClient,
@@ -43,15 +44,27 @@ from precursor.backend.services.github_context import (
     require_github_repo,
     require_github_token,
 )
+from precursor.backend.services.plugin_canvases import (
+    CanvasRef,
+    LLMCallFailed,
+    canvas_guide,
+    generate_text,
+    write_html_canvas,
+)
 from precursor.backend.services.plugin_conversations import (
     ChatLine,
     ConversationRef,
     PluginConversationError,
+    SearchHit,
     append_chat_message,
     ensure_chat,
+    find_conversation,
+    read_conversation,
     recent_chat_messages,
     recent_conversations,
     search_content,
+    search_hits,
+    send_to_conversation,
     start_conversation,
 )
 from precursor.backend.services.stt import (
@@ -66,6 +79,8 @@ PLUGIN_API_VERSION = 1
 
 __all__ = [
     "PLUGIN_API_VERSION",
+    "CanvasError",
+    "CanvasRef",
     "ChatLine",
     "ConversationRef",
     "FrontendExtension",
@@ -75,18 +90,24 @@ __all__ = [
     "IssueComment",
     "IssueDetail",
     "IssueLabel",
+    "LLMCallFailed",
     "PluginConversationError",
     "PluginRegistry",
+    "SearchHit",
     "SessionLocal",
     "Settings",
     "SpeechAuthError",
     "SpeechServiceAuth",
     "Topic",
     "append_chat_message",
+    "canvas_guide",
     "ensure_chat",
+    "find_conversation",
+    "generate_text",
     "get_plugin_settings",
     "get_session",
     "get_settings",
+    "read_conversation",
     "read_plugin_settings",
     "recent_chat_messages",
     "recent_conversations",
@@ -97,5 +118,8 @@ __all__ = [
     "resolve_issue_associations_enabled",
     "resolve_speech_service_auth",
     "search_content",
+    "search_hits",
+    "send_to_conversation",
     "start_conversation",
+    "write_html_canvas",
 ]

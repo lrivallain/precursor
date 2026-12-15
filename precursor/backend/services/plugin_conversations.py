@@ -197,3 +197,86 @@ async def start_conversation(
     return ConversationRef(
         kind=conv.kind, id=conv.id, public_id=conv.public_id, title=conv.title, url=conv.url
     )
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    """One IQ match: what it is, where it was found, and a link to it."""
+
+    source_kind: str
+    title: str
+    excerpt: str
+    url: str | None
+
+
+async def search_hits(query: str, limit: int = 8) -> list[SearchHit]:
+    """IQ's matches for ``query``, best first (empty for a blank query)."""
+    from precursor.backend.services.iq.retrieve import retrieve
+
+    if not query.strip():
+        return []
+    found = await retrieve(query, limit=max(1, limit))
+    return [
+        SearchHit(source_kind=h.source_kind, title=h.title, excerpt=h.excerpt, url=h.url)
+        for h in found.hits
+    ]
+
+
+async def find_conversation(session: AsyncSession, public_id: str) -> ConversationRef | None:
+    """The topic, chat or agent ``public_id`` names, or ``None``."""
+    from precursor.backend.services.sub_sessions.common import load
+
+    conv = await load(session, public_id)
+    if conv is None:
+        return None
+    return ConversationRef(conv.kind, conv.id, conv.public_id, conv.title, conv.url)
+
+
+async def read_conversation(
+    session: AsyncSession, public_id: str, limit: int = 20
+) -> list[ChatLine]:
+    """The last user and assistant lines of a topic, chat or agent, oldest first."""
+    from precursor.backend.services.sub_sessions.common import load, messages_after
+
+    conv = await load(session, public_id)
+    if conv is None:
+        raise PluginConversationError(f"No topic, chat or agent with id {public_id!r}.")
+    if conv.kind == "chat":
+        return await recent_chat_messages(session, conv.id, limit)
+    if conv.kind == "topic":
+        found = await session.execute(
+            select(Message.role, Message.content)
+            .where(
+                Message.topic_id == conv.id,
+                Message.role.in_((MessageRole.USER, MessageRole.ASSISTANT)),
+            )
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(max(1, limit))
+        )
+        pairs = [(r.value, c) for r, c in found.all()][::-1]
+    else:
+        entries = await messages_after(session, conv, None, 10_000)
+        pairs = [(e["role"], e["content"]) for e in entries[-max(1, limit) :]]
+    return [
+        ChatLine(role="user" if role == "user" else "assistant", content=content)
+        for role, content in pairs
+        if content
+    ]
+
+
+async def send_to_conversation(
+    session: AsyncSession, public_id: str, message: str
+) -> ConversationRef:
+    """Send ``message`` to an existing topic, chat or agent as a new turn.
+
+    Queued behind a turn already running there; refusals raise
+    ``PluginConversationError``.
+    """
+    from precursor.backend.services.sub_sessions.common import SubSessionError
+    from precursor.backend.services.sub_sessions.spawn import send
+
+    try:
+        conv, _, _ = await send(session, public_id, message, notify=False)
+    except SubSessionError as exc:
+        raise PluginConversationError(str(exc)) from exc
+    return ConversationRef(conv.kind, conv.id, conv.public_id, conv.title, conv.url)

@@ -93,6 +93,17 @@ exported like the rest:
   new topic, chat or agent and runs its first turn, queued when the app's run
   limit is full; a refusal (Agents mode off, an empty prompt) raises
   `PluginConversationError`.
+- `find_conversation` and `read_conversation(session, public_id)` look up a
+  topic, chat or agent and read its last lines; `send_to_conversation` sends it
+  a new turn (queued behind one already running). `search_hits(query)` gives
+  IQ's matches as `SearchHit`s (kind, title, excerpt, link) for a plugin's own
+  display.
+- `generate_text(session, system=, prompt=, usage_source=)` runs one tool-less
+  completion with the app's chat model (`LLMCallFailed` on error).
+  `write_html_canvas(session, conversation_public_id, name, html)` stores an
+  HTML canvas of a topic or chat and returns a `CanvasRef` (its ```canvas
+  `embed` block and the `/raw` `url` to frame it); `canvas_guide()` is the
+  guide the app gives its own model for writing one (theme variables, SDK).
 - `resolve_speech_service_auth(session)` gives the host and headers (the key as
   `api-key` and `Ocp-Apim-Subscription-Key`, or an Entra bearer from the Azure
   CLI sign-in) to call the Azure Speech resource set in Settings from the

@@ -1,0 +1,1 @@
+- **Plugins can read, continue and illustrate conversations.** `precursor.plugin_api` adds reading a topic, chat or agent and sending it a turn, IQ search results as structured hits, a one-shot completion with the app's model, and HTML canvases a plugin writes into a conversation (shown inline there too).
