@@ -1051,14 +1051,15 @@ class MCPClientManager:
         Once its backoff window has passed, one reconnect starts in the
         background: a pooled worker nobody waits on, which the next turn uses if
         it connects. Without a pool there is nowhere to keep it, so the turn
-        itself retries. A live session in the pool, or a GitHub token other than
-        the one that failed, is tried as usual. Called under ``_pool_lock``.
+        itself retries. A live session in the pool, or a GitHub token that
+        changes the headers that failed, is tried as usual. Called under ``_pool_lock``.
         """
         backoff = entry.backoff
         if not backoff.failing or (worker is not None and worker.connected):
             return False
-        if entry.headers_provider is not None and backoff.token != github_token:
-            return False
+        provider = entry.headers_provider
+        if provider is not None and provider(backoff.token) != provider(github_token):
+            return False  # signed in again: these headers haven't failed yet
         if backoff.due() and (worker is None or not worker.alive):
             if pool_disabled:
                 return False

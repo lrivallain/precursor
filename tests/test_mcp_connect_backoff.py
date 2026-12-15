@@ -269,13 +269,35 @@ async def test_a_live_pooled_session_is_used_despite_a_failed_probe(flaky: _Flak
         await manager.aclose()
 
 
-def test_reconfiguring_a_built_in_forgets_its_failure() -> None:
+@pytest.mark.parametrize(
+    ("name", "reconfigure"),
+    [
+        ("playwright", lambda m: m.configure_playwright(browser="chromium", profile_dir="")),
+        ("workiq", lambda m: m.configure_workiq_preview(False, auth_provider=None)),
+        (
+            "workiq-teams",
+            lambda m: m.configure_agent365("workiq-teams", url="http://a/mcp", auth_provider=None),
+        ),
+    ],
+)
+def test_reconfiguring_a_built_in_forgets_its_failure(name, reconfigure) -> None:
     manager = MCPClientManager()
-    entry = manager.get("playwright")
+    entry = manager.get(name)
     assert entry is not None
-    entry.backoff.record_failure("npx missing")
-    manager.configure_playwright(browser="chromium", profile_dir="")
+    entry.backoff.record_failure("broken")
+    reconfigure(manager)
     assert not entry.backoff.failing
+
+
+async def test_static_headers_keep_the_backoff_whatever_the_token(flaky: _Flaky) -> None:
+    manager, entry = flaky.manager, flaky.entry
+    entry.headers_provider = lambda _token: {"X-Key": "static"}
+    try:
+        await manager.acquire(["flaky"], github_token="")
+        await manager.acquire(["flaky"], github_token="gho_x")
+        assert flaky.opens == 1
+    finally:
+        await manager.aclose()
 
 
 # -- what _open_transport records ---------------------------------------------
