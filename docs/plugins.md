@@ -102,7 +102,8 @@ exported like the rest:
   plugin's chat, with the user's MCP servers on (WorkIQ, GitHub…), and returns
   an `AssistantAnswer` (`reply`, `awaiting_approval` when a tool waits for the
   user's approval in that chat). The turn and its reply are stored like any
-  other; a busy chat, a Stop or a timeout raise `PluginConversationError`.
+  other. A turn already running there is waited for; a Stop or a timeout
+  raise `PluginConversationError`.
 - `generate_text(session, system=, prompt=, usage_source=)` runs one tool-less
   completion with the app's chat model (`LLMCallFailed` on error).
   `write_html_canvas(session, conversation_public_id, name, html)` stores an
