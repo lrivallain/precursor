@@ -490,12 +490,15 @@ export function useConversation({
     const conversation = address ? { kind, id, publicId: address.publicId } : null;
     const command = Boolean(typed.trim() && composer.parseCommand(typed.trim()));
     const attachments = pendingAttachments.length > 0;
-    if (await handOffDraft({ key: streamKey, text: typed, attachments, command, conversation, flush: rewind.flush })) {
+    const beforeOffer = () => {
       if (composer.speech.listening) composer.speech.stop();
+    };
+    if (await handOffDraft({ key: streamKey, text: typed, attachments, command, conversation, flush: rewind.flush, beforeOffer })) {
       pinToBottom();
       return;
     }
-    if (streaming) {
+    // Read now, not from this render: the hand-off may have waited on a plugin.
+    if (streamStore.isStreaming(streamKey)) {
       steerDraft();
       return;
     }

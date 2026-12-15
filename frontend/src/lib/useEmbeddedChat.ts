@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiErrorMessage } from "./api";
 import { chatListStore } from "./chatListStore";
 import { eventBus } from "./events";
+import { convKey, streamStore } from "./streamStore";
 import { useIsVisibleTab } from "./tabContext";
 import type { Chat } from "./types";
 import { windowFocused } from "./windowFocus";
@@ -11,17 +12,28 @@ export interface EmbeddedChat {
   error: string | null;
   /** Bumped when the chat's messages changed elsewhere (the panel refetches in place). */
   reloadSignal: number;
-  /** Refetch the chat itself (title, role, model, policy). */
+  /** Refetch the chat itself (title, role, model, policy) and the chat list. */
   refresh: () => Promise<void>;
   /** Load it again after an error. */
   retry: () => void;
 }
 
+/** Mark the chat read and refetch the list: this window's own changes don't come back on the bus. */
+async function markRead(chatId: number): Promise<void> {
+  try {
+    await api.chats.markRead(chatId);
+  } catch {
+    // non-fatal: it stays unread
+  }
+  chatListStore.refresh();
+}
+
 /**
  * A chat shown outside the Chats section, by its public id (#634): loaded, kept
- * current from the event bus, and marked read while it is on screen, as the
- * Chats section does for the chat it shows. Streaming started elsewhere is
- * already followed by every workspace's chats controller.
+ * current from the event bus, and marked read while it is on screen (opened,
+ * a reply landing or a turn ending while the window has focus, the window
+ * focused again), as the Chats section does for the chat it shows. Streaming
+ * started elsewhere is already followed by every workspace's chats controller.
  */
 export function useEmbeddedChat(publicId: string): EmbeddedChat {
   const [chat, setChat] = useState<Chat | null>(null);
@@ -40,7 +52,7 @@ export function useEmbeddedChat(publicId: string): EmbeddedChat {
       .then((loaded) => {
         if (cancelled) return;
         setChat(loaded);
-        if (visible.current) void api.chats.markRead(loaded.id).catch(() => {});
+        if (visible.current) void markRead(loaded.id);
       })
       .catch((err) => {
         if (!cancelled) setError(apiErrorMessage(err, "Could not open this chat."));
@@ -58,6 +70,7 @@ export function useEmbeddedChat(publicId: string): EmbeddedChat {
     } catch {
       // gone meanwhile (deleted in another window): keep what is shown
     }
+    chatListStore.refresh();
   }, [chatId]);
 
   useEffect(() => {
@@ -65,8 +78,7 @@ export function useEmbeddedChat(publicId: string): EmbeddedChat {
     // Before the list refetches, so its unread badge doesn't come back.
     const offRead = chatListStore.onBusEvent(async (event) => {
       if (event.type !== "message.changed" || event.chat_id !== chatId) return;
-      if (!visible.current || !windowFocused()) return;
-      await api.chats.markRead(chatId).catch(() => {});
+      if (visible.current && windowFocused()) await api.chats.markRead(chatId).catch(() => {});
     });
     eventBus.start();
     const off = eventBus.subscribe((event) => {
@@ -78,6 +90,27 @@ export function useEmbeddedChat(publicId: string): EmbeddedChat {
       offRead();
     };
   }, [chatId, refresh]);
+
+  useEffect(() => {
+    if (chatId == null) return;
+    const shown = () => visible.current && windowFocused();
+    // A turn run from this window ends without a bus event here.
+    const key = convKey("chat", chatId);
+    let wasStreaming = streamStore.isStreaming(key);
+    const offStream = streamStore.subscribe(() => {
+      const now = streamStore.isStreaming(key);
+      if (wasStreaming && !now && shown()) void markRead(chatId);
+      wasStreaming = now;
+    });
+    const onFocus = () => {
+      if (visible.current) void markRead(chatId);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      offStream();
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [chatId]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { chat, error, reloadSignal, refresh, retry };

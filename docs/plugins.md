@@ -329,7 +329,7 @@ registerComposerPlugin({
 | Field | Purpose |
 | --- | --- |
 | `id` | Unique; registering the same id again replaces the entry. |
-| `Strip` | Rendered right above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live, non-persisted state. Return `null` for the conversations it has nothing for. A strip that throws renders nothing. |
+| `Strip` | Rendered right above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live, non-persisted state; `conversation` keeps its identity while the conversation does. Return `null` for the conversations it has nothing for. Re-render it from your own store: the host only re-renders it with the composer. A strip that throws renders nothing. |
 | `onSend(text, conversation)` | Offered the typed text (trimmed) before the normal send; may be async. Return `true` when the plugin took it: the composer clears and no assistant turn starts. Return `false` and the normal send runs. Plugins are asked in registration order, the first `true` wins, and a handler that throws counts as `false`. |
 
 `onSend` is never offered a slash command (those run in the app) or a message

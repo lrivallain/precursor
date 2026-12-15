@@ -1,5 +1,5 @@
-import { Component, type ReactNode } from "react";
-import { composerPluginStore, type ConversationRef } from "../lib/composerPlugins";
+import { Component, useMemo, type ComponentType, type ReactNode } from "react";
+import { composerPluginStore, type ComposerStripProps, type ConversationRef } from "../lib/composerPlugins";
 import { useStoreVersion } from "../lib/externalStore";
 
 /** A plugin's strip that throws renders nothing rather than taking the composer down. */
@@ -19,15 +19,28 @@ class StripBoundary extends Component<{ id: string; children: ReactNode }, { fai
   }
 }
 
+// One key per strip component, so one registered again (a fixed build, hot
+// reload) gets a fresh boundary instead of the failed one.
+const stripKeys = new WeakMap<ComponentType<ComposerStripProps>, number>();
+let nextStripKey = 0;
+function stripKey(Strip: ComponentType<ComposerStripProps>): number {
+  let key = stripKeys.get(Strip);
+  if (key === undefined) stripKeys.set(Strip, (key = nextStripKey++));
+  return key;
+}
+
 /** The plugins' strips above a conversation's composer (#634), each its own. */
 export function ComposerPluginStrips({ conversation }: { conversation: ConversationRef }) {
   useStoreVersion(composerPluginStore);
+  const { kind, id, publicId } = conversation;
+  // Stable while the conversation is, so a strip can depend on it in an effect.
+  const ref = useMemo<ConversationRef>(() => ({ kind, id, publicId }), [kind, id, publicId]);
   return (
     <>
-      {composerPluginStore.all().map(({ id, Strip }) =>
+      {composerPluginStore.all().map(({ id: pluginId, Strip }) =>
         Strip ? (
-          <StripBoundary key={id} id={id}>
-            <Strip conversation={conversation} />
+          <StripBoundary key={`${pluginId}:${stripKey(Strip)}`} id={pluginId}>
+            <Strip conversation={ref} />
           </StripBoundary>
         ) : null,
       )}

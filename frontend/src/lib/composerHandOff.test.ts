@@ -56,6 +56,47 @@ describe("handOffDraft", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it("stops dictation before offering, not when nothing is offered", async () => {
+    const beforeOffer = vi.fn();
+    await handOffDraft(args({ command: true, beforeOffer }));
+    expect(beforeOffer).not.toHaveBeenCalled();
+    await handOffDraft(args({ beforeOffer }));
+    expect(beforeOffer).toHaveBeenCalledOnce();
+  });
+
+  it("keeps what was typed while the plugin took the message", async () => {
+    let finish: (taken: boolean) => void = () => {};
+    onSend.mockImplementationOnce(() => new Promise<boolean>((resolve) => (finish = resolve)) as never);
+    const pending = handOffDraft(args());
+    await vi.waitFor(() => expect(onSend).toHaveBeenCalled());
+    composerDraftStore.setText(KEY, "and the heating");
+    finish(true);
+    expect(await pending).toBe(true);
+    expect(composerDraftStore.draft(KEY).text).toBe("and the heating");
+  });
+
+  it("offers a draft once while its hand-off runs", async () => {
+    let finish: (taken: boolean) => void = () => {};
+    onSend.mockImplementationOnce(() => new Promise<boolean>((resolve) => (finish = resolve)) as never);
+    const first = handOffDraft(args());
+    await vi.waitFor(() => expect(onSend).toHaveBeenCalled());
+    expect(await handOffDraft(args())).toBe(true);
+    finish(true);
+    expect(await first).toBe(true);
+    expect(onSend).toHaveBeenCalledOnce();
+  });
+
+  it("doesn't fall back to the normal send with a draft edited meanwhile", async () => {
+    let finish: (taken: boolean) => void = () => {};
+    onSend.mockImplementationOnce(() => new Promise<boolean>((resolve) => (finish = resolve)) as never);
+    const pending = handOffDraft(args());
+    await vi.waitFor(() => expect(onSend).toHaveBeenCalled());
+    composerDraftStore.setText(KEY, "something else");
+    finish(false);
+    expect(await pending).toBe(true);
+    expect(composerDraftStore.draft(KEY).text).toBe("something else");
+  });
+
   it("keeps the draft and stops when the pending rewind fails", async () => {
     expect(await handOffDraft(args({ flush: async () => false }))).toBe(true);
     expect(onSend).not.toHaveBeenCalled();
