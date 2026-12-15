@@ -308,8 +308,10 @@ topic and chat and returns an unregister function:
 Slash commands and messages with attachments always take the normal send. Text
 typed while a handler runs stays in the composer.
 
-Both are newer than `HOST_API_VERSION` 2: import the module as a namespace and
-check they exist, since a named import of a missing export fails the whole
+`ChatView` and `registerComposerPlugin` are newer than `HOST_API_VERSION` 2:
+import the module as a namespace and use them only if present
+(`const { ChatView } = precursor;` then `ChatView ? … : fallback`). A named
+import of a missing export fails when the module loads, which drops the whole
 plugin on an older host.
 
 ```tsx

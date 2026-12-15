@@ -389,6 +389,12 @@ A section that holds a conversation (a voice session kept as a chat, say)
 renders the chat with the app's own view instead of a transcript of its own, and
 joins its composer for what the transcript doesn't keep.
 
+`ChatView` and `registerComposerPlugin` are newer than `HOST_API_VERSION` 2:
+import the module as a namespace, as in the examples below (named `precursor`
+there so it doesn't shadow the section's `host` prop), and use them only if
+present. A named import of a missing export fails when the module loads,
+which drops the whole plugin on an older host.
+
 **`ChatView`** shows a chat by its public id exactly as the Chats section does:
 messages, streaming, tool calls, approvals, canvases, permalinks and the
 composer. It is loaded, kept current from the event bus (messages written by
@@ -397,14 +403,12 @@ reads and writes no route, so the section keeps its URL, and the draft is the
 chat's own, shared with any other view of the same chat. Give it a flex parent
 with a height (`flex flex-col min-h-0`).
 
-Both are newer than `HOST_API_VERSION` 2. Reach them through a namespace import
-and check they exist: a named import of an export the host doesn't have fails
-when your module loads, and takes the whole plugin down on an older host.
-
 ```tsx
 import * as precursor from "@precursor/host";
 
-const { ChatView } = precursor;
+const { ChatView } = precursor; // at module scope
+
+// in the section's component:
 <div className="flex min-h-0 flex-1 flex-col">
   {ChatView ? (
     <ChatView publicId={session.public_id} onArchived={() => host.navigate([])} />
