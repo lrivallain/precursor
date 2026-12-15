@@ -4,7 +4,9 @@ Plugins should import from ``precursor.plugin_api`` rather than reaching into
 ``precursor.backend.*``: this module is the contract we keep stable, while the
 internals behind it move freely between releases. It bundles the plugin
 registry, the FastAPI dependencies a plugin needs to talk to the database and
-settings, and the GitHub helpers core already maintains.
+settings, the GitHub helpers core already maintains, conversations a plugin
+can own, read, search and start, and the credentials of the Azure Speech
+resource set in Settings.
 
 A plugin declares itself with an entry point::
 
@@ -41,6 +43,22 @@ from precursor.backend.services.github_context import (
     require_github_repo,
     require_github_token,
 )
+from precursor.backend.services.plugin_conversations import (
+    ChatLine,
+    ConversationRef,
+    PluginConversationError,
+    append_chat_message,
+    ensure_chat,
+    recent_chat_messages,
+    recent_conversations,
+    search_content,
+    start_conversation,
+)
+from precursor.backend.services.stt import (
+    SpeechAuthError,
+    SpeechServiceAuth,
+    resolve_speech_service_auth,
+)
 
 #: Bumped when a backwards-incompatible change lands in this module. Plugins can
 #: assert against it to fail loudly rather than mysteriously.
@@ -48,6 +66,8 @@ PLUGIN_API_VERSION = 1
 
 __all__ = [
     "PLUGIN_API_VERSION",
+    "ChatLine",
+    "ConversationRef",
     "FrontendExtension",
     "GitHubClient",
     "GitHubInsufficientScopeError",
@@ -55,17 +75,27 @@ __all__ = [
     "IssueComment",
     "IssueDetail",
     "IssueLabel",
+    "PluginConversationError",
     "PluginRegistry",
     "SessionLocal",
     "Settings",
+    "SpeechAuthError",
+    "SpeechServiceAuth",
     "Topic",
+    "append_chat_message",
+    "ensure_chat",
     "get_plugin_settings",
     "get_session",
     "get_settings",
     "read_plugin_settings",
+    "recent_chat_messages",
+    "recent_conversations",
     "require_github_repo",
     "require_github_token",
     "resolve_github_token",
     "resolve_global_github_repo",
     "resolve_issue_associations_enabled",
+    "resolve_speech_service_auth",
+    "search_content",
+    "start_conversation",
 ]

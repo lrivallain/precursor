@@ -79,6 +79,10 @@ def register(registry: PluginRegistry) -> None:
 | `Topic` | the topic model |
 | `GitHubClient`, `GitHubInsufficientScopeError`, `GitHubRepoNotAccessibleError`, `IssueDetail`, `IssueComment`, `IssueLabel` | GitHub access and shared read models |
 | `require_github_repo`, `require_github_token`, `resolve_github_token`, `resolve_global_github_repo`, `resolve_issue_associations_enabled` | the same guards and resolvers core uses, so errors match |
+| `ensure_chat`, `append_chat_message`, `recent_chat_messages`, `ConversationRef`, `ChatLine` | a chat the plugin owns (created on first use, its system prompt re-applied), and its lines |
+| `recent_conversations`, `search_content` | the topics and chats touched last; IQ's cited excerpts for a query |
+| `start_conversation`, `PluginConversationError` | hand a subject over to a new topic, chat or agent (sub-session limits apply) |
+| `resolve_speech_service_auth`, `SpeechServiceAuth`, `SpeechAuthError` | host and headers (key or Azure CLI Entra token) to call the Azure Speech resource from the backend |
 | `PLUGIN_API_VERSION` | currently **1**; bumped on breaking changes |
 
 `precursor` ships `py.typed`, so `plugin_api` type-checks against the installed
@@ -208,6 +212,7 @@ Every section component receives `host`:
 | `openTopic(id)` | leave the section and open a topic |
 | `openSettings(pageId?)` | open Settings, optionally on a plugin page |
 | `setPageTitle(title)` | browser tab title (`<title> · <label> · Precursor`); `null` resets. Newer than `HOST_API_VERSION` 2: call as `host.setPageTitle?.(…)` |
+| `openChat(chatId)`, `openAgent(agentId)` | open a chat or an agent. Newer than `HOST_API_VERSION` 2: call as `host.openChat?.(…)` |
 | `settings` | app settings, `null` while loading |
 
 ### `@precursor/host`
