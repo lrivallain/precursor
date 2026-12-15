@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy import select
 
 from precursor import plugin_api
 from precursor.backend.db import SessionLocal, init_db
@@ -20,6 +21,7 @@ from precursor.backend.services import (
     plugin_canvases,
     turn_lifecycle,
 )
+from precursor.backend.services.conversation_turn import load_model_history
 from precursor.backend.services.iq import retrieve as retrieve_module
 from precursor.backend.services.llm.one_shot import OneShotResult
 from precursor.backend.services.sub_sessions import common as sub_session_common
@@ -189,6 +191,40 @@ async def test_ask_assistant_runs_a_stored_turn_in_the_plugin_chat() -> None:
     assert [x.role for x in lines] == ["user", "assistant"]
 
 
+async def test_ask_assistant_stores_the_prompt_with_the_plugin_kind() -> None:
+    async with SessionLocal() as session:
+        chat = await plugin_api.ensure_chat(session, unique_id("plugin"), title="Work")
+    answer = await plugin_api.ask_assistant(chat.id, "Mes réunions ?", kind="jarvis.delegated")
+    assert answer.reply
+    async with SessionLocal() as session:
+        rows = (
+            await session.scalars(
+                select(Message).where(Message.chat_id == chat.id).order_by(Message.id)
+            )
+        ).all()
+        history = await load_model_history(session, "chat", chat.id)
+    assert [(m.role, m.kind) for m in rows] == [
+        (MessageRole.USER, "jarvis.delegated"),
+        (MessageRole.ASSISTANT, None),
+    ]
+    # The model reads it as the user's turn, by its role.
+    assert (history[0].role, history[0].content) == ("user", "Mes réunions ?")
+
+
+@pytest.mark.parametrize("kind", ["delegated", "Jarvis.Delegated", "j." + "x" * 40])
+async def test_ask_assistant_refuses_a_bad_kind_before_any_turn(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from precursor.backend.services import turn
+
+    async def no_turn(*_a: Any, **_kw: Any) -> None:
+        raise AssertionError("no turn should run")
+
+    monkeypatch.setattr(turn, "run_chat_turn", no_turn)
+    with pytest.raises(plugin_api.PluginConversationError, match="namespaced"):
+        await plugin_api.ask_assistant(1, "x", kind=kind)
+
+
 @pytest.mark.parametrize("error", ["busy", "stopped"])
 async def test_ask_assistant_refusals_are_plugin_errors(
     monkeypatch: pytest.MonkeyPatch, error: str
@@ -219,7 +255,7 @@ async def test_ask_assistant_waits_for_the_turn_running_in_the_chat(
 
     seen_busy: list[bool] = []
 
-    async def fake_turn(chat_id: int, _prompt: str) -> Any:
+    async def fake_turn(chat_id: int, _prompt: str, **_kw: Any) -> Any:
         seen_busy.append(turn_lifecycle.is_busy("chat", chat_id))
         return SimpleNamespace(reply="ok", awaiting_approval=False)
 
@@ -236,7 +272,7 @@ async def test_ask_assistant_times_the_turn_apart_from_the_wait(
 ) -> None:
     from precursor.backend.services import turn
 
-    async def slow_turn(_chat_id: int, _prompt: str) -> Any:
+    async def slow_turn(_chat_id: int, _prompt: str, **_kw: Any) -> Any:
         await asyncio.sleep(5)
 
     monkeypatch.setattr(turn, "run_chat_turn", slow_turn)

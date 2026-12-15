@@ -87,7 +87,7 @@ def register(registry: PluginRegistry) -> None:
 | `start_conversation`, `PluginConversationError` | hand a subject over to a new topic, chat or agent (its turn is queued when the run limit is full) |
 | `find_conversation`, `read_conversation`, `send_to_conversation` | look up a topic, chat or agent by public id, read its last lines, send it a turn (a busy topic or chat is waited for) |
 | `search_hits`, `SearchHit` | IQ's matches (kind, title, excerpt, link) for the plugin's own display |
-| `ask_assistant`, `AssistantAnswer` | one turn of the app's assistant in a plugin's chat, with the user's MCP servers; tells when a tool awaits approval; a turn past its `timeout` is stopped |
+| `ask_assistant`, `AssistantAnswer` | one turn of the app's assistant in a plugin's chat, with the user's MCP servers; tells when a tool awaits approval; a turn past its `timeout` is stopped; `kind=` stores the prompt with a [message kind](#message-kinds) |
 | `create_chat`, `owned_chats`, `rename_chat`, `archive_chat`, `discard_chat`, `OwnedChat` | chats a plugin starts and lists (one per session, say), limited to its own; `discard_chat` deletes one nothing was said in, with its canvases |
 | `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and their tools, so a plugin's model knows when to delegate |
 | `generate_text`, `LLMCallFailed` | one tool-less completion with the app's chat model |
@@ -233,7 +233,8 @@ host. An overlay that throws is hidden (and logged); the rest of the app stays.
 
 ### Message kinds
 
-A plugin's lines stored with `append_chat_message(..., kind="my-plugin.voice")`
+A plugin's lines stored with `append_chat_message(..., kind="my-plugin.voice")`,
+and a prompt it hands over with `ask_assistant(..., kind="my-plugin.delegated")`,
 carry that kind in the chat's messages; the frontend names their sender:
 
 ```tsx
