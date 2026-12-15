@@ -95,6 +95,18 @@ async def test_a_chat_the_user_pinned_is_kept() -> None:
         assert not await plugin_api.discard_chat(session, owner, ref.public_id)
 
 
+async def test_a_chat_deleted_in_the_app_leaves_the_list() -> None:
+    owner = unique_id("owner")
+    async with SessionLocal() as session:
+        ref = await plugin_api.create_chat(session, owner, title="Gone")
+        chat = await session.get(Chat, ref.id)
+        await session.delete(chat)
+        await session.commit()
+        assert not await plugin_api.discard_chat(session, owner, ref.public_id)
+        with pytest.raises(plugin_api.PluginConversationError):
+            await plugin_api.discard_chat(session, owner, ref.public_id)
+
+
 async def test_a_plugin_cannot_touch_a_chat_it_does_not_own() -> None:
     async with SessionLocal() as session:
         chat = await plugin_api.create_chat(session, unique_id("a"), title="A")

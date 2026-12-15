@@ -350,8 +350,11 @@ async def ask_assistant(
             if not await _free_by("chat", chat_id, deadline, approvals_wait=False):
                 raise PluginConversationError("That chat is still answering something.")
             try:
-                with anyio.fail_after(timeout):
+                # Not fail_after: a TimeoutError of the turn's own (a tool's) is its failure.
+                with anyio.move_on_after(timeout) as scope:
                     result = await turn.run_chat_turn(chat_id, prompt)
+                if scope.cancelled_caught:
+                    raise PluginConversationError("No answer in time: the turn was stopped.")
                 break
             except TurnBusy:
                 if attempt == _BUSY_ATTEMPTS - 1:
@@ -360,6 +363,4 @@ async def ask_assistant(
         raise PluginConversationError("That chat is already answering something.") from exc
     except TurnStopped as exc:
         raise PluginConversationError("The turn was stopped.") from exc
-    except TimeoutError as exc:
-        raise PluginConversationError("No answer in time: the turn was stopped.") from exc
     return AssistantAnswer(result.reply or "", result.awaiting_approval)

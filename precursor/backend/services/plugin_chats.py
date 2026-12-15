@@ -128,21 +128,27 @@ async def discard_chat(session: AsyncSession, owner: str, public_id: str) -> boo
 
     For a session opened and left without a word, which would otherwise pile
     up in the plugin's list and the app's archive. Used means a message, or
-    something the user set on it in the app (a pin, a reminder, a notes
+    something done to it in the app (archived, pinned, a reminder, a notes
     draft). A chat with a turn running or starting is kept too: the chat is
     held while it is checked and deleted, so a turn can't start meanwhile.
-    Its canvases go with it, as when the user deletes a chat.
+    Its canvases go with it, as when the user deletes a chat. A chat already
+    deleted in the app just leaves the plugin's list (False).
     """
     async with _LOCK:
-        chat = await _owned(session, owner, public_id)
+        ids = await _ids(session, owner)
+        if public_id not in ids:
+            raise PluginConversationError("not one of this plugin's chats")
+        chat = await session.scalar(select(Chat).where(Chat.public_id == public_id))
+        if chat is None:
+            await store_setting(session, _key(owner), [i for i in ids if i != public_id])
+            await session.commit()
+            return False
         try:
             with turn_lifecycle.reserved("chat", chat.id):
                 if await _used(session, chat):
                     return False
                 chat_id = chat.id
-                await store_setting(
-                    session, _key(owner), [i for i in await _ids(session, owner) if i != public_id]
-                )
+                await store_setting(session, _key(owner), [i for i in ids if i != public_id])
                 await chat_delete.delete_chat(session, chat)
         except turn_lifecycle.TurnBusy:
             return False
@@ -151,7 +157,7 @@ async def discard_chat(session: AsyncSession, owner: str, public_id: str) -> boo
 
 
 async def _used(session: AsyncSession, chat: Chat) -> bool:
-    if chat.pinned:
+    if chat.pinned or chat.archived_at is not None:
         return True
     return any(
         [
