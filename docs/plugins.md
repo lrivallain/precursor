@@ -334,8 +334,12 @@ registerComposerPlugin({
 
 `onSend` is never offered a slash command (those run in the app) or a message
 with attachments (only an assistant turn reads files): both take the normal
-send. The text lands behind a pending rewind's cut, like a prompt. The plugin
-persists what it took, if it wants it in the transcript.
+send. The text lands behind a pending rewind's cut, like a prompt. While a
+handler runs, a second send of the same draft is ignored and what the user types
+meanwhile stays in the composer; if they edited the draft and the plugin
+declines, nothing is sent (the next send uses the new text). Dictation stops
+when the text is offered. The plugin persists what it took, if it wants it in
+the transcript.
 
 ### Building a plugin frontend
 

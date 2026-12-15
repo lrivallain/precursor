@@ -75,6 +75,17 @@ describe("handOffDraft", () => {
     expect(composerDraftStore.draft(KEY).text).toBe("and the heating");
   });
 
+  it("keeps only what was appended while the plugin took the message", async () => {
+    let finish: (taken: boolean) => void = () => {};
+    onSend.mockImplementationOnce(() => new Promise<boolean>((resolve) => (finish = resolve)) as never);
+    const pending = handOffDraft(args());
+    await vi.waitFor(() => expect(onSend).toHaveBeenCalled());
+    composerDraftStore.setText(KEY, (d) => `${d} please`);
+    finish(true);
+    expect(await pending).toBe(true);
+    expect(composerDraftStore.draft(KEY).text).toBe("please");
+  });
+
   it("offers a draft once while its hand-off runs", async () => {
     let finish: (taken: boolean) => void = () => {};
     onSend.mockImplementationOnce(() => new Promise<boolean>((resolve) => (finish = resolve)) as never);

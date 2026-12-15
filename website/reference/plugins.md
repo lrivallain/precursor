@@ -252,7 +252,8 @@ topic and chat and returns an unregister function:
 | `Strip` | rendered above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live state; return `null` elsewhere. A strip that throws renders nothing |
 | `onSend(text, conversation)` | offered the typed text before the normal send, may be async; `true` = taken (composer clears, no assistant turn), `false` = normal send. First `true` wins; a throw counts as `false` |
 
-Slash commands and messages with attachments always take the normal send.
+Slash commands and messages with attachments always take the normal send. Text
+typed while a handler runs stays in the composer.
 
 ```tsx
 registerComposerPlugin({

@@ -48,8 +48,11 @@ export async function handOffDraft({
       return true;
     });
     if (!sameDraft) return true;
-    const unchanged = composerDraftStore.draft(key).text === text;
+    const now = composerDraftStore.draft(key).text;
+    const unchanged = now === text;
     if (taken && unchanged) composerDraftStore.takeSent(key, { attachments: false });
+    // Typed on after it (or a last dictated words): keep only what was added.
+    else if (taken && now.startsWith(text)) composerDraftStore.setText(key, now.slice(text.length).trimStart());
     // Declined but edited meanwhile: the normal send would read the old text.
     return taken || !unchanged;
   } finally {
