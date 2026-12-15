@@ -19,6 +19,7 @@ import type { PromptRewindActions } from "../lib/useConversation";
 import type { ReplyEditController } from "../lib/useReplyEdit";
 import { messagePermalink } from "../lib/routes";
 import { SubSessionStrip } from "./SubSessionStrip";
+import { ComposerPluginStrips } from "./ComposerPluginStrips";
 import { WakeupBanner } from "./WakeupIndicator";
 
 interface TranscriptMessageProps {
@@ -282,7 +283,7 @@ function removedLabel(message: Message): string {
   return message.role === "assistant" ? "Assistant reply" : "Message";
 }
 
-/** What sits above the composer: the paused banner, the sub-sessions and the undo-delete rows. */
+/** What sits above the composer: the paused banner, the sub-sessions, the plugins' strips and the undo-delete rows. */
 export function ComposerNotices({
   deletion,
   conversation,
@@ -294,6 +295,7 @@ export function ComposerNotices({
     <>
       <WakeupBanner kind={conversation.kind} id={conversation.id} />
       <SubSessionStrip publicId={conversation.publicId} />
+      <ComposerPluginStrips conversation={conversation} />
       <UndoDeleteToasts deletion={deletion} />
     </>
   );

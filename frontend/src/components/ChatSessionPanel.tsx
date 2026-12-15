@@ -48,6 +48,8 @@ interface ChatSessionPanelProps {
   workspaceContext?: WorkspaceTurnContext | null;
   /** Bump to refetch the transcript after a change made outside this panel. */
   reloadSignal?: number;
+  /** Leave the stats rail out whatever the setting (a plugin's embedded chat). */
+  hideStats?: boolean;
 }
 
 // Chats are flat sessions with no GitHub issue, so the gh-* commands, the
@@ -61,9 +63,10 @@ export function ChatSessionPanel({
   onSetRole,
   workspaceContext,
   reloadSignal,
+  hideStats,
 }: ChatSessionPanelProps) {
   const settings = useSettings();
-  const showStats = (settings?.show_chat_stats ?? true) && !workspaceContext;
+  const showStats = (settings?.show_chat_stats ?? true) && !workspaceContext && !hideStats;
 
   // `/send-to-topic` only means something in a chat linked to a topic.
   const linked = chat.parent_topic_id != null;
