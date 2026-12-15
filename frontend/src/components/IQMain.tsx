@@ -1,28 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import type { ComponentType, FormEvent, MouseEvent } from "react";
 import {
-  AlignLeft,
   ArrowRight,
   ArrowUp,
-  AudioLines,
   Bot,
-  Lightbulb,
   Loader2,
   MessageSquare,
   MessagesSquare,
-  NotebookText,
-  Paperclip,
   Radio,
   Sparkles,
-  StickyNote,
-  Type,
-  User,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { CITATION_HREF, linkedCitations, navigableHit, toSearchResult } from "../lib/iq";
 import type { IQNavHit } from "../lib/iq";
 import { sectionColor } from "../lib/sections";
-import type { IQAskResponse, IQField, IQHit, SearchResult, SearchSection } from "../lib/types";
+import type { IQAskResponse, IQHit, SearchResult, SearchSection } from "../lib/types";
+import { IQ_FIELD_META } from "./iqFieldMeta";
 import { Markdown } from "./Markdown";
 
 type Icon = ComponentType<{ size?: number; className?: string }>;
@@ -39,21 +32,6 @@ const SECTION_LABEL: Record<SearchSection, string> = {
   chats: "Chat",
   live: "Live",
   agents: "Agent",
-};
-
-const FIELD_META: Record<IQField, { label: string; icon: Icon }> = {
-  title: { label: "Title", icon: Type },
-  description: { label: "Description", icon: AlignLeft },
-  message: { label: "Message", icon: MessageSquare },
-  prompt: { label: "Prompt", icon: User },
-  answer: { label: "Answer", icon: Sparkles },
-  transcript: { label: "Transcript", icon: AudioLines },
-  insight: { label: "Insight", icon: Lightbulb },
-  notes: { label: "Notes", icon: StickyNote },
-  summary: { label: "Summary", icon: Sparkles },
-  brief: { label: "Brief", icon: NotebookText },
-  attachment: { label: "Attachment", icon: Paperclip },
-  memory: { label: "Memory", icon: StickyNote },
 };
 
 // Questions that make sense in any workspace, to show what IQ is for.
@@ -326,7 +304,7 @@ function SourceRow({
   onOpen: (hit: IQNavHit) => void;
 }) {
   const nav = navigableHit(hit);
-  const meta = FIELD_META[hit.field];
+  const meta = IQ_FIELD_META[hit.field];
   const FieldIcon = meta.icon;
   const tint = nav ? sectionColor(nav.section) : null;
   const body = (

@@ -93,6 +93,24 @@ exported like the rest:
   new topic, chat or agent and runs its first turn, queued when the app's run
   limit is full; a refusal (Agents mode off, an empty prompt) raises
   `PluginConversationError`.
+- References beyond conversations: `find_reference(session, value)` takes
+  back whatever the app gave (an in-app link, a topic's, chat's, agent's or
+  message's public id, a live session's slug, a ```canvas block) and returns a
+  `Reference` shaped like `ConversationRef` (`kind` is also `live`, `canvas` or
+  `message`; `conversation` is the topic or chat a message or canvas belongs
+  to). `message_reference` links one message (the link scrolls to it).
+- Canvases: `conversation_canvases(session, public_id)` lists a topic's or
+  chat's canvases (moved ones included), `find_canvases(query)` searches them
+  through IQ, `get_canvas(session, fence)` resolves a ```canvas block to where
+  the file is now, and `read_canvas_text` gives the words it shows. Each
+  `CanvasEntry` has its `fence`, `embed` block, `url` (the canvas beside its
+  conversation) and `raw_url` (for an iframe).
+  `embed_canvas(session, public_id, canvas, text=)` shows an existing canvas in
+  another topic or chat as an assistant message with its fence: the file is not
+  copied, and the fence follows it if it moves.
+- `read_live_session(session, id_or_slug, transcript_lines=)` returns a live
+  session's `LiveSessionDigest`: its `Reference`, dates, summary, notes,
+  insights and its last transcript lines (with speaker names).
 - `resolve_speech_service_auth(session)` gives the host and headers (the key as
   `api-key` and `Ocp-Apim-Subscription-Key`, or an Entra bearer from the Azure
   CLI sign-in) to call the Azure Speech resource set in Settings from the

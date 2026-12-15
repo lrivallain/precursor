@@ -49,7 +49,7 @@ from precursor.backend.services.iq.sources import (
 logger = logging.getLogger(__name__)
 
 # Bump when chunking or source mapping changes so existing installs re-index.
-IQ_INDEX_VERSION = 1
+IQ_INDEX_VERSION = 2  # 2: canvases
 _VERSION_KEY = "iq_index_version"
 _RECONCILED_KEY = "iq_reconciled_at"
 # Re-queue a little before the watermark: clocks and commit order aren't exact.

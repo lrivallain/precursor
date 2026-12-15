@@ -22,6 +22,7 @@ The index holds passages of up to ~1,200 characters, split on paragraphs:
 | Chats | title, description, messages, attachments | `chats` |
 | Agents | title, task prompt, final answer | `agents` |
 | Live sessions | notes, summary, transcript (with speaker names), insights | `live` |
+| Canvases | the visuals a topic's or chat's assistant drew: the page's title and text (HTML, SVG), a draw.io diagram's labels, a Mermaid source. A hit links to the canvas, opened beside its conversation, and follows it when it moves | `messages` (topic), `chats` (chat) |
 | Memory | long-term memory entries | `memory` |
 
 Tool output and system messages aren't indexed. Archived items stay in the

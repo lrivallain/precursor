@@ -1896,7 +1896,7 @@ export type SearchResponse = Api.SearchResponse;
 // Precursor IQ — mirrors precursor/backend/schemas/iq.py.
 export type IQSection = SearchSection | "memory";
 
-export type IQField = SearchField | "brief" | "attachment" | "memory";
+export type IQField = SearchField | "brief" | "attachment" | "memory" | "canvas";
 
 export type IQHit = Api.IQHit;
 

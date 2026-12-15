@@ -1439,7 +1439,7 @@ export interface IQEmbeddingTestResponse {
 export interface IQHit {
   id: number;
   section: "topics" | "chats" | "agents" | "live" | "memory";
-  field: "title" | "description" | "message" | "prompt" | "answer" | "transcript" | "insight" | "notes" | "summary" | "brief" | "attachment" | "memory";
+  field: "title" | "description" | "message" | "prompt" | "answer" | "transcript" | "insight" | "notes" | "summary" | "brief" | "attachment" | "memory" | "canvas";
   source_kind: string;
   entity_id: number;
   ref: string | null;

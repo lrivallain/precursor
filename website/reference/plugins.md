@@ -81,6 +81,9 @@ def register(registry: PluginRegistry) -> None:
 | `require_github_repo`, `require_github_token`, `resolve_github_token`, `resolve_global_github_repo`, `resolve_issue_associations_enabled` | the same guards and resolvers core uses, so errors match |
 | `ensure_chat`, `append_chat_message`, `recent_chat_messages`, `ConversationRef`, `ChatLine` | a chat the plugin owns (created on first use or after a delete or archive, its system prompt re-applied; commits), and its lines |
 | `recent_conversations`, `search_content` | the topics and chats touched last; IQ's cited excerpts for a query |
+| `find_reference`, `message_reference`, `Reference` | turn an in-app link, a public id, a live session's slug or a ```canvas block back into a reference (`kind` topic, chat, agent, `live`, `canvas` or `message`, with its `url`), shaped like `ConversationRef` |
+| `conversation_canvases`, `find_canvases`, `get_canvas`, `read_canvas_text`, `embed_canvas`, `CanvasEntry` | a topic's or chat's canvases (moved ones included), canvases found through IQ, one resolved from its fence, the words it shows; `embed_canvas` shows an existing canvas in another topic or chat (an assistant message with its fence, which follows moves) |
+| `read_live_session`, `LiveSessionDigest`, `LiveInsight`, `TranscriptLine` | a live session's summary, notes, insights and last transcript lines, by id or slug |
 | `start_conversation`, `PluginConversationError` | hand a subject over to a new topic, chat or agent (its turn is queued when the run limit is full) |
 | `resolve_speech_service_auth`, `SpeechServiceAuth`, `SpeechAuthError` | host and headers (key, or an Azure CLI Entra token lasting about an hour) to call the Azure Speech resource from the backend; fetch per connection, never send to the browser |
 | `PLUGIN_API_VERSION` | currently **1**; bumped on breaking changes |

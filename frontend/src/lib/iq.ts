@@ -30,7 +30,7 @@ export function toSearchResult(hit: IQNavHit): SearchResult {
   const field: SearchField =
     hit.field === "brief"
       ? "summary"
-      : hit.field === "attachment" || hit.field === "memory"
+      : hit.field === "attachment" || hit.field === "memory" || hit.field === "canvas"
         ? "message"
         : hit.field;
   return { ...hit, field };

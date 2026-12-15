@@ -5,8 +5,9 @@ Plugins should import from ``precursor.plugin_api`` rather than reaching into
 internals behind it move freely between releases. It bundles the plugin
 registry, the FastAPI dependencies a plugin needs to talk to the database and
 settings, the GitHub helpers core already maintains, conversations a plugin
-can own, read, search and start, and the credentials of the Azure Speech
-resource set in Settings.
+can own, read, search and start, references to canvases, live sessions and
+messages it can find, read, link to and show again, and the credentials of the
+Azure Speech resource set in Settings.
 
 A plugin declares itself with an entry point::
 
@@ -54,6 +55,21 @@ from precursor.backend.services.plugin_conversations import (
     search_content,
     start_conversation,
 )
+from precursor.backend.services.plugin_references import (
+    CanvasEntry,
+    LiveInsight,
+    LiveSessionDigest,
+    Reference,
+    TranscriptLine,
+    conversation_canvases,
+    embed_canvas,
+    find_canvases,
+    find_reference,
+    get_canvas,
+    message_reference,
+    read_canvas_text,
+    read_live_session,
+)
 from precursor.backend.services.stt import (
     SpeechAuthError,
     SpeechServiceAuth,
@@ -66,6 +82,7 @@ PLUGIN_API_VERSION = 1
 
 __all__ = [
     "PLUGIN_API_VERSION",
+    "CanvasEntry",
     "ChatLine",
     "ConversationRef",
     "FrontendExtension",
@@ -75,18 +92,30 @@ __all__ = [
     "IssueComment",
     "IssueDetail",
     "IssueLabel",
+    "LiveInsight",
+    "LiveSessionDigest",
     "PluginConversationError",
     "PluginRegistry",
+    "Reference",
     "SessionLocal",
     "Settings",
     "SpeechAuthError",
     "SpeechServiceAuth",
     "Topic",
+    "TranscriptLine",
     "append_chat_message",
+    "conversation_canvases",
+    "embed_canvas",
     "ensure_chat",
+    "find_canvases",
+    "find_reference",
+    "get_canvas",
     "get_plugin_settings",
     "get_session",
     "get_settings",
+    "message_reference",
+    "read_canvas_text",
+    "read_live_session",
     "read_plugin_settings",
     "recent_chat_messages",
     "recent_conversations",

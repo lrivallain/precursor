@@ -29,6 +29,7 @@ IQField = Literal[
     "brief",
     "attachment",
     "memory",
+    "canvas",
 ]
 
 
