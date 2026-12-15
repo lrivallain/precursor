@@ -86,7 +86,8 @@ exported like the rest:
 - `ensure_chat(session, owner, title=, system_prompt=)` returns the plugin's own
   chat (a `ConversationRef`), created on first use or after a delete or archive,
   its system prompt re-applied each call (it commits the session); `append_chat_message` stores a finished line and
-  `recent_chat_messages` reads the last ones back.
+  `recent_chat_messages` reads the last ones back. `append_chat_message(..., kind="my-plugin.voice")`
+  marks who said a line, so the chat view can name it (see [Message kinds](#message-kinds)).
 - `recent_conversations` lists the topics and chats the user touched last, and
   `search_content(query)` returns IQ's cited excerpts for a query.
 - `start_conversation(session, kind, prompt, title=)` hands a subject over to a
@@ -261,6 +262,40 @@ subprocess — so a tool server can read what the panel wrote.
 > keep it out of this store.
 
 
+### Message kinds
+
+Lines a plugin stores with `append_chat_message(..., kind=...)` would otherwise
+read like the assistant's own turns. A kind tells them apart: the backend stores
+it on the message (`Message.kind`) and returns it in the chat's messages, and the
+frontend names its sender with the label and icon the plugin registered:
+
+```tsx
+import * as host from "@precursor/host";
+import { Orb } from "./Orb"; // any component taking { size?, className? }
+
+// One kind per speaker: the label shows on user and assistant rows alike.
+host.registerMessageKind?.("my-plugin.voice", { label: "My assistant", icon: Orb });
+host.registerMessageKind?.("my-plugin.heard", { label: "You, spoken" });
+```
+
+`registerMessageKind` is newer than `HOST_API_VERSION` 2: call it through the
+namespace as above, since a named import of an export an older host lacks
+stops the whole bundle from loading.
+
+- A kind is **namespaced**, `<plugin>.<name>`: lowercase letters, digits, `-`
+  and `_`, at most 32 characters. Core's own kinds (`compaction`, `wakeup`, …)
+  never hold a dot, so the two can't collide; anything else raises
+  `PluginConversationError` (and is ignored, with a console warning, by
+  `registerMessageKind`).
+- The model still reads such a row **by its role** (`user` or `assistant`), IQ
+  indexes it like any other, and a `user` row opens a turn in the timeline and
+  can be rewound like a typed prompt.
+- The label shows on user and assistant rows alike. In a chat holding a
+  plugin's rows (among those loaded), the assistant's own turns are named
+  **Precursor**, so both speakers are.
+- A kind with no registration (the plugin's frontend isn't loaded) falls back to
+  its role's label. Core names its step-by-step automation prompts the same way.
+
 ### `SectionHost`
 
 Every section component receives a `host` — the only thing core promises it:
@@ -291,6 +326,73 @@ page.** A plugin bundling its own would give the app two dispatchers and every
 hook the plugin called would throw. So plugin bundles mark these specifiers
 *external*, and an import map injected into `index.html` points all of them at
 the host's `host-runtime.js`.
+
+### Conversations in a section
+
+A section that holds a conversation (a voice session kept as a chat, say)
+renders the chat with the app's own view instead of a transcript of its own, and
+joins its composer for what the transcript doesn't keep.
+
+**`ChatView`** shows a chat by its public id exactly as the Chats section does:
+messages, streaming, tool calls, approvals, canvases, permalinks and the
+composer. It is loaded, kept current from the event bus (messages written by
+the plugin's backend appear as they land) and marked read while on screen. It
+reads and writes no route, so the section keeps its URL, and the draft is the
+chat's own, shared with any other view of the same chat. Give it a flex parent
+with a height (`flex flex-col min-h-0`).
+
+```tsx
+import { ChatView } from "@precursor/host";
+
+<div className="flex min-h-0 flex-1 flex-col">
+  <ChatView publicId={session.public_id} onArchived={() => host.navigate([])} />
+</div>
+```
+
+| Prop | Purpose |
+| --- | --- |
+| `publicId` | The chat's `public_id`. |
+| `stats` | Show the usage rail beside the transcript (when the user's setting has it on). Off by default. |
+| `onArchived()` | The chat was archived from its composer (`/archive`). |
+
+**`registerComposerPlugin`** joins the composer of every topic and chat, in the
+Chats section, Topics and any `ChatView`. Call it once at module scope; it
+returns a function that unregisters.
+
+```tsx
+import { registerComposerPlugin, type ComposerStripProps } from "@precursor/host";
+
+function VoiceStrip({ conversation }: ComposerStripProps) {
+  const live = useVoiceSession();
+  if (conversation.publicId !== live?.publicId) return null;
+  return <div className="rounded border border-border px-3 py-1 text-xs">{live.heard}</div>;
+}
+
+registerComposerPlugin({
+  id: "jarvis",
+  Strip: VoiceStrip,
+  onSend: (text, { publicId }) => {
+    if (!voice.isLive(publicId)) return false; // not ours: the normal send runs
+    voice.say(text);
+    return true;
+  },
+});
+```
+
+| Field | Purpose |
+| --- | --- |
+| `id` | Unique; registering the same id again replaces the entry. |
+| `Strip` | Rendered right above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live, non-persisted state; `conversation` keeps its identity while the conversation does. Return `null` for the conversations it has nothing for. Re-render it from your own store: the host only re-renders it with the composer. A strip that throws renders nothing. |
+| `onSend(text, conversation)` | Offered the typed text (trimmed) before the normal send; may be async. Return `true` when the plugin took it: the composer clears and no assistant turn starts. Return `false` and the normal send runs. Plugins are asked in registration order, the first `true` wins, and a handler that throws counts as `false`. |
+
+`onSend` is never offered a slash command (those run in the app) or a message
+with attachments (only an assistant turn reads files): both take the normal
+send. The text lands behind a pending rewind's cut, like a prompt. While a
+handler runs, a second send of the same draft is ignored and what the user types
+meanwhile stays in the composer; if they edited the draft and the plugin
+declines, nothing is sent (the next send uses the new text). Dictation stops
+when the text is offered. The plugin persists what it took, if it wants it in
+the transcript.
 
 ### Building a plugin frontend
 

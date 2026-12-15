@@ -79,7 +79,7 @@ def register(registry: PluginRegistry) -> None:
 | `Topic` | the topic model |
 | `GitHubClient`, `GitHubInsufficientScopeError`, `GitHubRepoNotAccessibleError`, `IssueDetail`, `IssueComment`, `IssueLabel` | GitHub access and shared read models |
 | `require_github_repo`, `require_github_token`, `resolve_github_token`, `resolve_global_github_repo`, `resolve_issue_associations_enabled` | the same guards and resolvers core uses, so errors match |
-| `ensure_chat`, `append_chat_message`, `recent_chat_messages`, `ConversationRef`, `ChatLine` | a chat the plugin owns (created on first use or after a delete or archive, its system prompt re-applied; commits), and its lines |
+| `ensure_chat`, `append_chat_message`, `recent_chat_messages`, `ConversationRef`, `ChatLine` | a chat the plugin owns (created on first use or after a delete or archive, its system prompt re-applied; commits), and its lines; `append_chat_message(..., kind=)` marks who said a line ([message kinds](#message-kinds)) |
 | `recent_conversations`, `search_content` | the topics and chats touched last; IQ's cited excerpts for a query |
 | `find_reference`, `message_reference`, `Reference` | turn an in-app link, a public id, a live session's slug or a ```canvas block back into a reference (`kind` topic, chat, agent, `live`, `canvas` or `message`, with its `url`), shaped like `ConversationRef` |
 | `conversation_canvases`, `find_canvases`, `get_canvas`, `read_canvas_text`, `embed_canvas`, `CanvasEntry` | a topic's or chat's canvases (moved ones included), canvases found through IQ, one resolved from its fence, the words it shows; `embed_canvas` shows an existing canvas in another topic or chat (an assistant message with its fence, which follows moves) |
@@ -203,6 +203,28 @@ The document is returned to the client verbatim: core can't know which key is a
 credential, so nothing is redacted.
 :::
 
+### Message kinds
+
+A plugin's lines stored with `append_chat_message(..., kind="my-plugin.voice")`
+carry that kind in the chat's messages; the frontend names their sender:
+
+```tsx
+import * as host from "@precursor/host";
+
+// One kind per speaker; icon takes { size?, className? }.
+host.registerMessageKind?.("my-plugin.voice", { label: "My assistant", icon: Orb });
+host.registerMessageKind?.("my-plugin.heard", { label: "You, spoken" });
+```
+
+Newer than `HOST_API_VERSION` 2: call it through the namespace, since a named
+import an older host lacks stops the bundle from loading.
+
+| Rule | |
+| --- | --- |
+| Format | `<plugin>.<name>`: lowercase letters, digits, `-`, `_`; at most 32 characters (else `PluginConversationError`; `registerMessageKind` ignores it). Core's kinds never hold a dot. |
+| Model, IQ, timeline | the row is read by its role; a `user` row opens a turn and can be rewound |
+| Chat view | label and icon on user and assistant rows; the assistant's own turns are named **Precursor** in a chat holding plugin rows (among those loaded); an unregistered kind shows its role's label |
+
 ### `SectionHost`
 
 Every section component receives `host`:
@@ -229,6 +251,42 @@ currently **2** and moves independently of `PLUGIN_API_VERSION`.
 There must be **exactly one React on the page**, so bundles mark these
 specifiers external and an import map in `index.html` points them at the host's
 `host-runtime.js`.
+
+### Conversations in a section
+
+A section holding a conversation reuses the app's chat view and joins its
+composer instead of rendering a transcript of its own.
+
+`ChatView` shows a chat by its public id as the Chats section does (messages,
+streaming, tool calls, approvals, canvases, composer), kept current from the
+event bus and marked read while on screen. It doesn't touch the route. Give it
+a flex parent with a height.
+
+| Prop | Purpose |
+| --- | --- |
+| `publicId` | the chat's `public_id` |
+| `stats` | show the usage rail (when the user's setting has it on); off by default |
+| `onArchived()` | the chat was archived from its composer |
+
+`registerComposerPlugin({ id, Strip?, onSend? })` joins the composer of every
+topic and chat and returns an unregister function:
+
+| Field | Purpose |
+| --- | --- |
+| `id` | unique; registering it again replaces the entry |
+| `Strip` | rendered above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live state; return `null` elsewhere. A strip that throws renders nothing |
+| `onSend(text, conversation)` | offered the typed text before the normal send, may be async; `true` = taken (composer clears, no assistant turn), `false` = normal send. First `true` wins; a throw counts as `false` |
+
+Slash commands and messages with attachments always take the normal send. Text
+typed while a handler runs stays in the composer.
+
+```tsx
+registerComposerPlugin({
+  id: "jarvis",
+  Strip: ({ conversation }) => (isLive(conversation.publicId) ? <Heard /> : null),
+  onSend: (text, { publicId }) => isLive(publicId) && (say(text), true),
+});
+```
 
 ### Building a plugin frontend
 

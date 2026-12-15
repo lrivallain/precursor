@@ -41,10 +41,7 @@ from precursor.backend.models import (
     MessageRole,
     Topic,
 )
-from precursor.backend.models.message import (
-    MESSAGE_KIND_STEP_AUTOMATION,
-    MESSAGE_KIND_STEP_USER_REQUEST,
-)
+from precursor.backend.models.message import opens_turn
 from precursor.backend.models.tool_approval import APPROVAL_APPROVED, APPROVAL_KIND_INTENT
 from precursor.backend.schemas import ChatRequest
 from precursor.backend.services import approvals as approval_service
@@ -686,11 +683,7 @@ async def list_container_turns(
     turns: list[TurnIndexEntry] = []
     for mid, role, msg_kind, created_at, agent_id, excerpt in rows:
         text = (excerpt or "").strip()
-        if role == MessageRole.USER and msg_kind in (
-            None,
-            MESSAGE_KIND_STEP_AUTOMATION,
-            MESSAGE_KIND_STEP_USER_REQUEST,
-        ):
+        if opens_turn(role, msg_kind):
             turns.append(
                 TurnIndexEntry(
                     message_id=mid,
@@ -744,11 +737,7 @@ async def rewind_container(
     owner = None if anchor is None else (anchor.topic_id if kind == "topic" else anchor.chat_id)
     if anchor is None or owner != container_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
-    if anchor.role != MessageRole.USER or anchor.kind not in (
-        None,
-        MESSAGE_KIND_STEP_AUTOMATION,
-        MESSAGE_KIND_STEP_USER_REQUEST,
-    ):
+    if not opens_turn(anchor.role, anchor.kind):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "A rewind must start at a user prompt."
         )
