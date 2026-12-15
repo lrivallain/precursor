@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -168,6 +168,29 @@ async def detach(
     await session.commit()
 
 
+async def touch_files(
+    session: AsyncSession, workspace_id: int, path: str, *, folder: bool = False
+) -> None:
+    """Mark the links to a file (or every file under a folder) as changed, and commit.
+
+    Each conversation attaching it gets the change: Precursor IQ re-reads a
+    canvas it indexes, or drops it once the file is gone.
+    """
+    clean = normalize_path(path)
+    where = ConversationArtifact.path == clean
+    if folder:
+        where = (
+            ConversationArtifact.path.startswith(f"{clean}/", autoescape=True) if clean else true()
+        )
+    rows = await session.scalars(
+        select(ConversationArtifact).where(ConversationArtifact.workspace_id == workspace_id, where)
+    )
+    now = utcnow()
+    for row in rows:
+        row.updated_at = now
+    await session.commit()
+
+
 async def record_written_file(
     kind: ContainerKind, container_id: int, link: dict[str, Any] | None
 ) -> None:
@@ -197,6 +220,8 @@ async def record_written_file(
                 source=ARTIFACT_SOURCE_ASSISTANT,
                 require_file=True,
             )
+            # Other conversations attaching the same file see the change too.
+            await touch_files(session, ws.id, path)
     except Exception:
         # A transcript must never lose its tool result over bookkeeping.
         logger.warning("Could not record artifact %s/%s", slug, path, exc_info=True)

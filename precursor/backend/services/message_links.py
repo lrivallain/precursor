@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from typing import Literal
 from urllib.parse import quote
 
+from precursor.backend.services.links import app_base_url
 from precursor.backend.services.llm.base import ChatMessage
 
 MESSAGE_LINK_INSTRUCTION = (
@@ -31,6 +32,15 @@ def discussion_path(kind: Literal["topic", "chat", "agent"], public_id: str) -> 
 
 def message_path(path: str, public_id: str, *, agent: bool = False) -> str:
     return f"{path}#{'event' if agent else 'message'}={quote(public_id, safe='')}"
+
+
+def message_url(
+    kind: Literal["topic", "chat"], conversation_public_id: str, message_public_id: str
+) -> str:
+    """A topic's or chat's message, as a full link that scrolls to it."""
+    return app_base_url() + message_path(
+        discussion_path(kind, conversation_public_id), message_public_id
+    )
 
 
 def message_reference_context(history: Sequence[ChatMessage]) -> str:

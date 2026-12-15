@@ -22,6 +22,7 @@ The index holds passages of up to ~1,200 characters, split on paragraphs:
 | Chats | title, description, messages, attachments | `chats` |
 | Agents | title, task prompt, final answer | `agents` |
 | Live sessions | notes, summary, transcript (with speaker names), insights | `live` |
+| Canvases | the visuals a topic's or chat's assistant drew: the page's title and text (HTML, SVG), a draw.io diagram's labels, a Mermaid source. A hit links to the canvas, opened beside its conversation, and follows it when it moves | `canvas`; `workspaces` once moved to another workspace |
 | Memory | long-term memory entries | `memory` |
 
 Tool output and system messages aren't indexed. Archived items stay in the
@@ -33,7 +34,10 @@ re-index.
 Every write queues its row for re-indexing. A background indexer drains the
 queue, and each query drains a small batch first, so results include what you
 just wrote. An hourly reconcile catches bulk changes. The first start indexes
-everything in the background.
+everything in the background. A canvas is re-read when a conversation or the
+Files section writes it; one changed outside the app (a `git pull`, an external
+MCP client) is re-read at its next such write, and one deleted outside the app
+stops showing up in results.
 
 **Settings → Precursor IQ** shows the passage count, queue depth and full-text
 engine, has **Rebuild index**, and holds the embeddings and answer-model
@@ -94,7 +98,10 @@ Precursor capabilities**. Both are **off by default**:
 IQ never discloses more than the per-section tools would: **every hit is gated
 by its own section** (see the table above). With only `iq` and `topics` on, a
 caller sees topic titles, descriptions and briefs, but not topic messages
-(`messages`) or chats (`chats`). `sources` narrows the search further, e.g.
+(`messages`) or chats (`chats`). Canvas text needs `canvas` (on by default,
+like the canvas tools), or `workspaces` for a canvas moved to another
+workspace, which, as for the workspace tools, even Precursor's own agents only
+get when it is on. `sources` narrows the search further, e.g.
 `["live", "memory"]`.
 
 ::: tip Prefer `retrieve` for questions

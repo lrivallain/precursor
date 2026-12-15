@@ -27,6 +27,15 @@ describe("parseCanvasRef", () => {
     expect(parseCanvasRef(`${CONV}/logo.svg`)?.name).toBe("logo");
   });
 
+  it("reads another conversation's canvas as that conversation's (an embed elsewhere)", () => {
+    const other = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
+    expect(parseCanvasRef(`${other}/handshake.svg`)).toMatchObject({
+      slug: "canvas",
+      conversationId: other,
+      name: "handshake",
+    });
+  });
+
   it("refuses anything that is not a canvas path", () => {
     expect(parseCanvasRef("graph TD; A-->B")).toBeNull();
     expect(parseCanvasRef(`${CONV}/page.html`)).toBeNull();

@@ -5,8 +5,9 @@ Plugins should import from ``precursor.plugin_api`` rather than reaching into
 internals behind it move freely between releases. It bundles the plugin
 registry, the FastAPI dependencies a plugin needs to talk to the database and
 settings, the GitHub helpers core already maintains, conversations a plugin
-can own, read, search and start, and the credentials of the Azure Speech
-resource set in Settings.
+can own, read, search and start, references to canvases, live sessions and
+messages it can find, read, link to and show again, and the credentials of the
+Azure Speech resource set in Settings.
 
 A plugin declares itself with an entry point::
 
@@ -77,6 +78,21 @@ from precursor.backend.services.plugin_conversations import (
     send_to_conversation,
     start_conversation,
 )
+from precursor.backend.services.plugin_references import (
+    CanvasEntry,
+    LiveInsight,
+    LiveSessionDigest,
+    Reference,
+    TranscriptLine,
+    conversation_canvases,
+    embed_canvas,
+    find_canvases,
+    find_reference,
+    get_canvas,
+    message_reference,
+    read_canvas_text,
+    read_live_session,
+)
 from precursor.backend.services.plugin_tools import ToolInfo, ToolServer, tool_servers
 from precursor.backend.services.stt import (
     SpeechAuthError,
@@ -91,6 +107,7 @@ PLUGIN_API_VERSION = 1
 __all__ = [
     "PLUGIN_API_VERSION",
     "AssistantAnswer",
+    "CanvasEntry",
     "CanvasError",
     "CanvasRef",
     "ChatLine",
@@ -103,9 +120,12 @@ __all__ = [
     "IssueDetail",
     "IssueLabel",
     "LLMCallFailed",
+    "LiveInsight",
+    "LiveSessionDigest",
     "OwnedChat",
     "PluginConversationError",
     "PluginRegistry",
+    "Reference",
     "SearchHit",
     "SessionLocal",
     "Settings",
@@ -114,20 +134,29 @@ __all__ = [
     "ToolInfo",
     "ToolServer",
     "Topic",
+    "TranscriptLine",
     "append_chat_message",
     "archive_chat",
     "ask_assistant",
     "canvas_guide",
+    "conversation_canvases",
     "create_chat",
     "discard_chat",
+    "embed_canvas",
     "ensure_chat",
+    "find_canvases",
     "find_conversation",
+    "find_reference",
     "generate_text",
+    "get_canvas",
     "get_plugin_settings",
     "get_session",
     "get_settings",
+    "message_reference",
     "owned_chats",
+    "read_canvas_text",
     "read_conversation",
+    "read_live_session",
     "read_plugin_settings",
     "recent_chat_messages",
     "recent_conversations",

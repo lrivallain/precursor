@@ -19,13 +19,16 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Select, select, true
+from sqlalchemy import ColumnElement, Select, and_, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from precursor.backend.config import CANVAS_WORKSPACE_SLUG
 from precursor.backend.models import (
+    ARTIFACT_SOURCE_ASSISTANT,
     AgentSession,
     Attachment,
     Chat,
+    ConversationArtifact,
     MeetingInsight,
     MeetingSegment,
     MeetingSession,
@@ -34,7 +37,10 @@ from precursor.backend.models import (
     MessageRole,
     Topic,
     TopicSummary,
+    Workspace,
 )
+from precursor.backend.services.canvas_text import read_canvas_at
+from precursor.backend.services.canvases import SUFFIXES
 
 # Source kinds, in backfill order (cheap, high-signal rows first).
 SOURCE_KINDS: tuple[str, ...] = (
@@ -48,6 +54,7 @@ SOURCE_KINDS: tuple[str, ...] = (
     "message",
     "live_transcript",
     "attachment",
+    "canvas",
 )
 
 # Container kind → the palette/navigation section it opens in.
@@ -61,8 +68,22 @@ CONTAINER_SECTIONS: dict[str, str] = {
 
 # MCP exposure sections a chunk can be gated by. A topic's own metadata and
 # brief ride ``topics``; its conversation (messages + attachments) rides
-# ``messages``, mirroring ``get_topic`` vs ``list_messages``.
-GATE_SECTIONS: tuple[str, ...] = ("topics", "messages", "chats", "agents", "live", "memory")
+# ``messages``, mirroring ``get_topic`` vs ``list_messages``. A canvas rides
+# ``canvas`` (``read_canvas``), or the strict ``workspaces`` once it lives in
+# another workspace (``read_workspace_file``).
+GATE_SECTIONS: tuple[str, ...] = (
+    "topics",
+    "messages",
+    "chats",
+    "agents",
+    "live",
+    "memory",
+    "canvas",
+    "workspaces",
+)
+# Gates that honour their toggle even for Precursor's own agents (the
+# filesystem ones, as ``precursor_tools._core._STRICT_SECTIONS``).
+STRICT_GATES: frozenset[str] = frozenset({"workspaces"})
 
 _INDEXED_ROLES = (MessageRole.USER, MessageRole.ASSISTANT)
 
@@ -236,6 +257,43 @@ async def _load_transcripts(session: AsyncSession, ids: list[int]) -> dict[int, 
     }
 
 
+def _artifact_container(art: ConversationArtifact) -> tuple[str, int] | None:
+    if art.topic_id is not None:
+        return ("topic", art.topic_id)
+    return ("chat", art.chat_id) if art.chat_id is not None else None
+
+
+async def _load_canvases(session: AsyncSession, ids: list[int]) -> dict[int, SourceDoc]:
+    """Canvases the conversation's assistant wrote, read where they are now.
+
+    Keyed by their ``ConversationArtifact`` row, which a write refreshes and a
+    move rewrites, so both re-index the canvas; a missing file indexes nothing.
+    Gated like the tools that read them: ``canvas`` in the canvas workspace,
+    the strict ``workspaces`` anywhere else.
+    """
+    rows = await session.execute(
+        select(ConversationArtifact, Workspace)
+        .join(Workspace, Workspace.id == ConversationArtifact.workspace_id)
+        .where(ConversationArtifact.id.in_(ids), is_canvas_artifact())
+    )
+    out: dict[int, SourceDoc] = {}
+    for art, ws in rows.all():
+        container = _artifact_container(art)
+        # Read and parsed (up to 2 MB of HTML) off the event loop.
+        read = await asyncio.to_thread(read_canvas_at, ws, art.path) if container else None
+        if container is None or read is None:
+            continue
+        out[art.id] = _doc(
+            "canvas",
+            art.id,
+            section="canvas" if ws.slug == CANVAS_WORKSPACE_SLUG else "workspaces",
+            container=container,
+            updated_at=art.updated_at,
+            passages=[Passage("canvas", read.text, heading=read.title)],
+        )
+    return out
+
+
 async def load_sources(
     session: AsyncSession, kind: str, ids: Iterable[int]
 ) -> dict[int, SourceDoc | None]:
@@ -325,6 +383,8 @@ async def load_sources(
             )
     elif kind == "live_transcript":
         out.update(await _load_transcripts(session, wanted))
+    elif kind == "canvas":
+        out.update(await _load_canvases(session, wanted))
     elif kind == "live_insight":
         insights = select(MeetingInsight).where(MeetingInsight.id.in_(wanted))
         for ins in await _rows(session, insights):
@@ -376,6 +436,14 @@ async def load_sources(
     return out
 
 
+def is_canvas_artifact() -> ColumnElement[bool]:
+    """A file the conversation's assistant wrote whose name makes it a canvas."""
+    return and_(
+        ConversationArtifact.source == ARTIFACT_SOURCE_ASSISTANT,
+        or_(*(ConversationArtifact.path.ilike(f"%{suffix}") for suffix in SUFFIXES.values())),
+    )
+
+
 def source_id_selects() -> dict[str, Select[Any]]:
     """One ``SELECT id`` per kind listing every row that may produce chunks."""
     return {
@@ -389,6 +457,7 @@ def source_id_selects() -> dict[str, Select[Any]]:
         "message": select(Message.id).where(Message.role.in_(_INDEXED_ROLES)),
         "live_transcript": select(MeetingSegment.session_id).distinct().where(true()),
         "attachment": select(Attachment.id).where(Attachment.message_id.isnot(None)),
+        "canvas": select(ConversationArtifact.id).where(is_canvas_artifact()),
     }
 
 
@@ -411,6 +480,9 @@ def updated_since_selects(since: datetime) -> dict[str, Select[Any]]:
         "attachment": select(Attachment.id).where(
             Attachment.updated_at > since, Attachment.message_id.isnot(None)
         ),
+        "canvas": select(ConversationArtifact.id).where(
+            ConversationArtifact.updated_at > since, is_canvas_artifact()
+        ),
     }
 
 
@@ -426,6 +498,7 @@ SOURCE_TABLES: dict[str, tuple[str, str]] = {
     "message": ("messages", "id"),
     "live_transcript": ("meeting_segments", "session_id"),
     "attachment": ("attachments", "id"),
+    "canvas": ("conversation_artifacts", "id"),
 }
 
 _KEYED_TYPES: tuple[tuple[type, str], ...] = (
@@ -438,6 +511,8 @@ _KEYED_TYPES: tuple[tuple[type, str], ...] = (
     (MeetingInsight, "live_insight"),
     (Memory, "memory"),
     (Attachment, "attachment"),
+    # Every change: a rename away from a canvas suffix must drop its chunks.
+    (ConversationArtifact, "canvas"),
 )
 
 

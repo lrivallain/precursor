@@ -95,6 +95,7 @@ class _Entry:
     vector: array[float]
     section: str
     container_kind: str
+    source_kind: str
 
 
 class VectorCache:
@@ -128,12 +129,15 @@ class VectorCache:
             IQChunk.embedding,
             IQChunk.section,
             IQChunk.container_kind,
+            IQChunk.source_kind,
             IQChunk.embedded_at,
         ).where(IQChunk.embedding_model == tag, IQChunk.embedding.isnot(None))
         if self.watermark is not None:
             stmt = stmt.where(IQChunk.embedded_at >= self.watermark)
-        for cid, blob, section, ckind, embedded_at in (await session.execute(stmt)).all():
-            self.entries[cid] = _Entry(unpack(blob), section, ckind)
+        for cid, blob, section, ckind, skind, embedded_at in (await session.execute(stmt)).all():
+            if blob is None:  # excluded by the query; narrows the type
+                continue
+            self.entries[cid] = _Entry(unpack(blob), section, ckind, skind)
             if embedded_at is not None and (self.watermark is None or embedded_at > self.watermark):
                 self.watermark = embedded_at
 
@@ -145,12 +149,15 @@ class VectorCache:
         containers: set[str] | None,
         limit: int,
         min_score: float,
+        kinds: set[str] | None = None,
     ) -> list[tuple[int, float]]:
         scored: list[tuple[int, float]] = []
         for cid, entry in self.entries.items():
             if gates is not None and entry.section not in gates:
                 continue
             if containers is not None and entry.container_kind not in containers:
+                continue
+            if kinds is not None and entry.source_kind not in kinds:
                 continue
             score = dot(query, entry.vector)
             if score >= min_score:
