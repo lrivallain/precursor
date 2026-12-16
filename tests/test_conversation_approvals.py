@@ -359,6 +359,39 @@ def test_gate_reasons_per_policy() -> None:
     assert not ApprovalGate("manual").offers_intent
 
 
+_OWN = "0b9d4a2e-6c1f-4f3a-9e8d-1a2b3c4d5e6f"
+_OTHER = "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918"
+
+
+@pytest.mark.parametrize("name", ["write_canvas", "edit_canvas"])
+def test_a_canvas_write_asks_only_when_it_aims_at_another_conversation(name: str) -> None:
+    def call(target: object) -> tuple[str, str, str, None, str]:
+        return (
+            f"precursor__{name}",
+            "precursor",
+            name,
+            None,
+            json.dumps({"conversation_id": target}),
+        )
+
+    balanced = ApprovalGate("balanced", conversation_id=_OWN)
+    assert balanced.reason_for(*call(_OWN)) is None
+    assert balanced.reason_for(*call(f" {_OWN.upper()} ")) is None
+    for target in (_OTHER, None, 42):
+        assert "another conversation" in (balanced.reason_for(*call(target)) or "")
+    assert ApprovalGate("plan", conversation_id=_OWN).reason_for(*call(_OTHER)) is not None
+    # Without a known conversation the gate can't tell, so it asks.
+    assert ApprovalGate("balanced").reason_for(*call(_OWN)) is not None
+    assert ApprovalGate("autonomous", conversation_id=_OWN).reason_for(*call(_OTHER)) is None
+    allow = CompiledRule(id=1, effect="allow", server="precursor", tool=name)
+    assert (
+        ApprovalGate("balanced", (allow,), conversation_id=_OWN).reason_for(*call(_OTHER)) is None
+    )
+    # Reads of another conversation's canvases stay free.
+    read = ("precursor__read_canvas", "precursor", "read_canvas", None)
+    assert balanced.reason_for(*read, json.dumps({"conversation_id": _OTHER})) is None
+
+
 @pytest.mark.parametrize("name", ["create_step_plan", "amend_step_plan", "run_step_plan"])
 def test_delegation_respects_the_conversation_policy_and_explicit_rules(name: str) -> None:
     call = (f"precursor__{name}", "precursor", name, None)
