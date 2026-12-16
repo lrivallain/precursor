@@ -374,6 +374,39 @@ you read.
 > schema telling it which key is a credential. A plugin needing a token should
 > keep it out of this store.
 
+### Renaming a section or settings page at runtime
+
+A section's labels and a settings page's label are read from the registry, so
+a plugin whose name is a user setting can change them after loading:
+
+```ts
+import * as host from "@precursor/host";
+
+function applyName(name: string) {
+  host.updateSection?.("my-plugin", {
+    label: name,
+    description: `Talk to ${name}.`,
+    openLabel: `Open ${name}`,
+    keywords: name.toLowerCase(),
+    newLabel: `New ${name} session`,
+  });
+  host.updateSettingsPage?.("my-plugin", { label: name });
+}
+```
+
+`updateSection(id, patch)` changes `label`, `description`, `openLabel`,
+`keywords` and `newLabel`; a field left out (or `undefined`) keeps its value.
+`updateSettingsPage(id, { label })` renames the settings tab. The sidebar rail
+and switcher, the home card, the command palette, the tab bar, the window title
+and the Settings tab list follow at once, in every mounted tab, with no reload
+(a tab past `tabs_max_mounted` catches up when it is opened);
+the section's own components stay mounted. Calling `registerSection` again with
+the same id has the same effect (and also replaces its components and accent).
+An update for an id nothing registered does nothing but log a warning.
+
+Both are newer than `HOST_API_VERSION` 2, so reach them through
+`import * as host` and call them as `host.updateSection?.(…)`: on an older host
+the section keeps its registered labels.
 
 ### Overlays
 
