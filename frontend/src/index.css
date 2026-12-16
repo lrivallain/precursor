@@ -203,7 +203,8 @@
   background: transparent;
   box-shadow: none;
 }
-.quick-actions-tile > svg {
+/* `.quick-actions-glyph`: a plugin's icon, which may not render a bare <svg>. */
+.quick-actions-tile > :is(svg, .quick-actions-glyph) {
   width: 48%;
   height: 48%;
 }

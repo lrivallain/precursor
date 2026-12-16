@@ -58,14 +58,9 @@ export function TabWorkspace({ tabId }: { tabId: string }) {
           <QuickActions
             agentsEnabled={w.agentsEnabled}
             liveEnabled={w.liveEnabled}
+            pluginSections={shell.enabledSections.map((section) => section.id)}
             current={atHome ? null : sidebarMode}
-            onCreate={(mode) => {
-              void w.live.confirmLeaveRecording().then((allowed) => {
-                if (!allowed) return;
-                w.closeMobileNav();
-                actions.startNewFromHome(mode);
-              });
-            }}
+            onSelect={(action) => void actions.dockAction(action)}
           />
         )}
         <WorkspaceSidebar w={w} actions={actions} nav={nav} navStyle={navStyle} />

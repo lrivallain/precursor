@@ -1,13 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
-import { Bot, FolderGit2, ListChecks, MessageSquare, MessagesSquare, Plus, Radio, Workflow } from "lucide-react";
-import type { CoreSidebarMode } from "./Sidebar";
+import { Plus } from "lucide-react";
 import { Z_INDEX } from "../lib/constants";
 import { beginDrag } from "../lib/dragGuard";
 import { type LabelSwipe, startSwipe, swipeOf, swipeScrollTop } from "../lib/labelSwipe";
+import { quickActionChanges, resolveQuickActions } from "../lib/plugins";
+import { type DockAction, dockActions } from "../lib/quickActions";
 import { AppLogo } from "./AppLogo";
+import { PluginBoundary } from "./PluginBoundary";
 
-type CreateSection = Exclude<CoreSidebarMode, "iq">;
 type Position = { right: number; bottom: number };
 
 const STORAGE_KEY = "precursor.quickActions.position";
@@ -30,17 +31,6 @@ const STRENGTH_STIFFNESS = 220;
 const BULGE = Math.ceil(TILE * (MAGNIFY - 1));
 const MAX_GROWTH = 72;
 const DEFAULT_POSITION: Position = { right: 24, bottom: 24 };
-// Listed from the far end of the dock to the launcher. Glyph colours are the section's 400 (dark) / 600 (light) shades.
-const ACTIONS = [
-  { section: "workspaces", label: "New workspace", icon: FolderGit2, colors: ["#fbbf24", "#d97706"] },
-  { section: "workflows", label: "New workflow", icon: Workflow, colors: ["#818cf8", "#4f46e5"] },
-  { section: "steps", label: "New plan", icon: ListChecks, colors: ["#2dd4bf", "#0d9488"] },
-  { section: "live", label: "New live session", icon: Radio, colors: ["#fb7185", "#e11d48"] },
-  { section: "agents", label: "New agent", icon: Bot, colors: ["#a78bfa", "#7c3aed"] },
-  { section: "topics", label: "New topic", icon: MessagesSquare, colors: ["#38bdf8", "#0284c7"] },
-  { section: "chats", label: "New chat", icon: MessageSquare, colors: ["#34d399", "#059669"] },
-] satisfies { section: CreateSection; label: string; icon: typeof Plus; colors: [string, string] }[];
-
 function clampPosition(position: Position): Position {
   return {
     right: Math.max(MARGIN, Math.min(position.right, window.innerWidth - SIZE - MARGIN)),
@@ -116,15 +106,33 @@ function magnifiedPoint(point: number, scales: number[]): number {
   return actual + point - (PAD + scales.length * (TILE + ITEM_GAP));
 }
 
+/** The plugins' tiles (`registerQuickAction`) whose section is among `sectionIds`, re-read as they change. */
+function usePluginQuickActions(sectionIds: string[]) {
+  useSyncExternalStore(quickActionChanges.subscribe, quickActionChanges.getVersion);
+  return resolveQuickActions(sectionIds);
+}
+
+/** A tile's glyph. A plugin's icon sits in a `PluginBoundary`, so a throw empties its tile only. */
+function TileGlyph({ action }: { action: DockAction }) {
+  if (action.kind === "core") return <action.icon strokeWidth={1.9} />;
+  return (
+    <PluginBoundary what={`plugin quick action "${action.plugin.id}"`}>
+      <action.icon size={20} className="quick-actions-glyph" />
+    </PluginBoundary>
+  );
+}
+
 interface Props {
   agentsEnabled: boolean;
   liveEnabled: boolean;
+  /** The enabled plugin sections: their registered quick actions join core's tiles. */
+  pluginSections: string[];
   /** The section on screen, marked with a Dock-style dot; null at home. */
   current?: string | null;
-  onCreate: (section: CreateSection) => void;
+  onSelect: (action: DockAction) => void;
 }
 
-export function QuickActions({ agentsEnabled, liveEnabled, current = null, onCreate }: Props) {
+export function QuickActions({ agentsEnabled, liveEnabled, pluginSections, current = null, onSelect }: Props) {
   const [position, setPosition] = useState(readPosition);
   const [open, setOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -152,10 +160,8 @@ export function QuickActions({ agentsEnabled, liveEnabled, current = null, onCre
   });
   const menuId = useId();
   const helpId = useId();
-  const available = ACTIONS.filter(({ section }) =>
-    (liveEnabled || section !== "live")
-    && (agentsEnabled || !["agents", "workflows"].includes(section)),
-  );
+  const plugins = usePluginQuickActions(pluginSections);
+  const available = dockActions({ agentsEnabled, liveEnabled, plugins });
   // Visual (and keyboard) order runs top to bottom; the launcher end is always "New chat".
   const actions = layout.above ? available : [...available].reverse();
   const outward = (index: number) => (layout.above ? actions.length - 1 - index : index);
@@ -451,10 +457,11 @@ export function QuickActions({ agentsEnabled, liveEnabled, current = null, onCre
             applyMagnification(magnifiedScales(state.pointer.x, Math.max(0, state.strength.x), actions.length), 0);
           }}
         >
-          {actions.map(({ section, label, icon: Icon, colors }, index) => {
+          {actions.map((action, index) => {
+            const { key, section, label, colors } = action;
             return (
               <button
-                key={section}
+                key={key}
                 role="menuitem"
                 type="button"
                 aria-label={label}
@@ -477,10 +484,10 @@ export function QuickActions({ agentsEnabled, liveEnabled, current = null, onCre
                 }}
                 onClick={() => {
                   setOpen(false);
-                  onCreate(section);
+                  onSelect(action);
                 }}
               >
-                <span className="quick-actions-tile" aria-hidden="true"><Icon strokeWidth={1.9} /></span>
+                <span className="quick-actions-tile" aria-hidden="true"><TileGlyph action={action} /></span>
                 {section === current && <span className="quick-actions-dot" aria-hidden="true" />}
               </button>
             );
@@ -523,10 +530,11 @@ export function QuickActions({ agentsEnabled, liveEnabled, current = null, onCre
             if (swipeOf(labelSwipe.current, event.pointerId)) labelSwipe.current = null;
           }}
         >
-          {actions.map(({ section, label, colors }, index) => {
+          {actions.map((action, index) => {
+            const { key, label, colors } = action;
             return (
               <span
-                key={section}
+                key={key}
                 className="quick-actions-tip"
                 data-open={active === index}
                 style={{
@@ -544,7 +552,7 @@ export function QuickActions({ agentsEnabled, liveEnabled, current = null, onCre
                     return;
                   }
                   setOpen(false);
-                  onCreate(section);
+                  onSelect(action);
                 }}
               >
                 <span className="quick-actions-label">{label}</span>

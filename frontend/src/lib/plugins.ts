@@ -19,6 +19,7 @@
  */
 
 import type { ComponentType, ReactNode } from "react";
+import { Emitter } from "./externalStore";
 import type { PluginDescriptor, Settings } from "./types";
 import type { SectionColor } from "./sections";
 
@@ -332,7 +333,46 @@ export function registerOverlay(overlay: OverlayPlugin): void {
 
 /** The registered overlays whose section is enabled, in the sections' order. */
 export function resolveOverlays(enabledSectionIds: string[]): OverlayPlugin[] {
-  return enabledSectionIds
-    .map((id) => overlays.get(id))
-    .filter((o): o is OverlayPlugin => o != null);
+  return bySection(overlays, enabledSectionIds);
+}
+
+/** A plugin's tile in the floating quick actions (the dock of "New …" tiles). */
+export interface QuickActionPlugin {
+  /** The plugin's section id: the tile shows only while that section is enabled. */
+  id: string;
+  /** The tile's label, e.g. "New voice session". */
+  label: string;
+  icon: ComponentType<SectionIconProps>;
+  /** The glyph's `[dark, light]` shades; the app accent when omitted. */
+  colors?: readonly [string, string];
+  /** Runs on click or keyboard activation. A throw (or a rejection) is logged, never raised. */
+  run: (host: OverlayHost) => void | Promise<void>;
+}
+
+const quickActions = new Map<string, QuickActionPlugin>();
+
+/** Emits when a quick action is registered or unregistered, for the dock to re-read them. */
+export const quickActionChanges = new Emitter();
+
+/**
+ * Add a tile to the floating quick actions. Returns a function that removes it
+ * again (a no-op once another registration replaced it).
+ */
+export function registerQuickAction(action: QuickActionPlugin): () => void {
+  quickActions.set(action.id, action);
+  quickActionChanges.emit();
+  return () => {
+    if (quickActions.get(action.id) !== action) return;
+    quickActions.delete(action.id);
+    quickActionChanges.emit();
+  };
+}
+
+/** The registered quick actions whose section is enabled, in the sections' order. */
+export function resolveQuickActions(enabledSectionIds: string[]): QuickActionPlugin[] {
+  return bySection(quickActions, enabledSectionIds);
+}
+
+function bySection<T>(registry: Map<string, T>, sectionIds: string[]): T[] {
+  return sectionIds.map((id) => registry.get(id)).filter((x): x is T => x != null);
 }

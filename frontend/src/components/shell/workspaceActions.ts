@@ -1,5 +1,6 @@
 import type { SidebarMode } from "../Sidebar";
 import { api } from "../../lib/api";
+import { type DockAction, runQuickAction } from "../../lib/quickActions";
 import { isPluginMode } from "../../lib/routes";
 import type { SearchResult } from "../../lib/types";
 import type { Workspace } from "./useWorkspace";
@@ -205,12 +206,29 @@ async function setRoleForActive(w: Workspace, roleName: string | null): Promise<
   }
 }
 
+// A tile of the floating quick actions: core's start their section's create
+// flow, a plugin's runs its own action with the host an overlay gets.
+async function dockAction(w: Workspace, action: DockAction): Promise<void> {
+  if (action.kind === "plugin") {
+    w.closeMobileNav();
+    runQuickAction(action.plugin, {
+      activeSection: w.sidebarMode,
+      openSection: (id) => void changeMode(w, id),
+    });
+    return;
+  }
+  if (!(await w.live.confirmLeaveRecording())) return;
+  w.closeMobileNav();
+  startNewFromHome(w, action.section);
+}
+
 export function bindActions(w: Workspace) {
   return {
     changeMode: (next: SidebarMode) => changeMode(w, next),
     askIQ: (question: string) => askIQ(w, question),
     goHome: () => goHome(w),
     startNewFromHome: (mode: SidebarMode) => startNewFromHome(w, mode),
+    dockAction: (action: DockAction) => dockAction(w, action),
     newFromShortcut: () => newFromShortcut(w),
     handleNew: () => handleNew(w),
     openSearchResult: (result: SearchResult, query: string) => openSearchResult(w, result, query),
