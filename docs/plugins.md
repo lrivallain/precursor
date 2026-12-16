@@ -87,12 +87,14 @@ conversation the user works in), named by a `ConversationRef` (from
 `find_conversation`, `ensure_chat`, `create_chat`...) or, for a chat, by its
 id. A `ConversationRef` must still name the same row (its public id), and an
 agent's is refused. These act as the user's request through the plugin: only
-renaming, archiving and discarding are limited to the plugin's own chats.
+renaming, archiving and discarding are limited to the plugin's own chats. The
+first parameter of `ask_assistant` and of the approval functions is now
+`conversation` (it was `chat_id`): pass it positionally.
 
 - `ensure_chat(session, owner, title=, system_prompt=)` returns the plugin's own
   chat (a `ConversationRef`), created on first use or after a delete or archive,
   its system prompt re-applied each call (it commits the session).
-- `append_message(session, conversation, role, text, kind=)` stores a finished
+- `append_message(session, conversation, role, content, kind=)` stores a finished
   line in a topic or chat (a blank one is skipped), and
   `recent_messages(session, conversation, limit=)` reads the last ones back
   (each `ChatLine` with its `kind`). `kind="my-plugin.voice"` marks who said a
@@ -141,7 +143,8 @@ renaming, archiving and discarding are limited to the plugin's own chats.
   `prompt`. `model=` runs this turn only on another model (a fast one for a
   voice turn), leaving the conversation's own: a `ConversationLLMSelection`,
   or a mapping of its fields (`provider` and `model`, or a preset `category`,
-  and `reasoning_effort`); one that doesn't validate raises
+  and `reasoning_effort`, `context_tokens` for its history budget, 128 000 when
+  left out); one that doesn't validate raises
   `PluginConversationError`. To stop such a turn, cancel the task awaiting it.
 - When such a turn stops on an approval, the plugin can carry on without the
   page. `pending_approvals(session, owner, conversation)` lists the calls
@@ -160,7 +163,8 @@ renaming, archiving and discarding are limited to the plugin's own chats.
   (`awaiting_approval` again if it stops on another). Like `ask_assistant`,
   `on_text=` hears its text as it is written, `servers=` keeps only some of
   the enabled tool servers (pass the turn's own), `model=` is a model for this
-  turn only, a Stop or `timeout=` (120 s)
+  turn only (pass the turn's own too: a resume otherwise runs on the
+  conversation's model), a Stop or `timeout=` (120 s)
   stops it, and so does cancelling the task awaiting it; a sign-in a tool
   needs meanwhile raises the app's banner. A stopped, timed-out or failed turn
   raises `PluginConversationError` with the reason. `resume_assistant`

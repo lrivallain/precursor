@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.models import Message, MessageRole
 from precursor.backend.models.message import PLUGIN_KIND_SEPARATOR
-from precursor.backend.services.events import publish_message_changed, publish_message_changed_chat
 from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.plugin_targets import (
     ChatLine,
@@ -26,6 +25,10 @@ from precursor.backend.services.plugin_targets import (
     TurnKind,
     load_target,
     target_of,
+)
+from precursor.backend.services.turn_engine import (
+    container_message_kwargs,
+    publish_container_changed,
 )
 
 # ``Message.kind`` is a String(32). The dot keeps a plugin's kinds apart from
@@ -64,13 +67,6 @@ def check_kind_prefix(prefix: str) -> str:
     return prefix
 
 
-async def _published(kind: TurnKind, container_id: int) -> None:
-    if kind == "topic":
-        await publish_message_changed(container_id)
-    else:
-        await publish_message_changed_chat(container_id)
-
-
 async def append_message(
     session: AsyncSession,
     conversation: Conversation,
@@ -93,12 +89,16 @@ async def append_message(
     target, container_id = target_of(conversation)
     async with PLUGIN_CHAT_WRITES:
         await load_target(session, conversation)
-        column = "topic_id" if target == "topic" else "chat_id"
         session.add(
-            Message(role=MessageRole(role), content=text, kind=kind, **{column: container_id})
+            Message(
+                role=MessageRole(role),
+                content=text,
+                kind=kind,
+                **container_message_kwargs(target, container_id),
+            )
         )
         await session.commit()
-    await _published(target, container_id)
+    await publish_container_changed(target, container_id)
 
 
 async def append_chat_message(

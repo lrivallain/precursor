@@ -156,6 +156,7 @@ async def test_plugin_conversations_lists_topics_and_chats_by_kind_prefix() -> N
         other = await plugin_api.create_chat(session, unique_id("owner"), title="Other")
         await plugin_api.append_message(session, chat, "user", "Earlier", kind=f"{ns}.voice")
         await plugin_api.append_message(session, other, "user", "Not ours", kind=f"{ns}x.voice")
+        await plugin_api.append_message(session, other, "user", "Not ours", kind="axb.voice")
         await plugin_api.append_message(session, archived, "user", "Hidden", kind=f"{ns}.voice")
         await plugin_api.append_message(session, topic, "user", "Hi", kind=f"{ns}.heard")
         row = await session.get(Topic, archived.id)
@@ -174,6 +175,8 @@ async def test_plugin_conversations_lists_topics_and_chats_by_kind_prefix() -> N
         assert found[0].last_activity.tzinfo is not None
         assert found[0].last_activity > found[1].last_activity
         assert len(await plugin_api.plugin_conversations(session, f"{ns}.", limit=1)) == 1
+        # "_" is a LIKE wildcard: escaped, it matches only itself.
+        assert await plugin_api.plugin_conversations(session, "a_b.") == []
         for bad in (ns, f"{ns}.voice", "Jarvis.", ".", f"{ns}%."):
             with pytest.raises(plugin_api.PluginConversationError, match="kind prefix"):
                 await plugin_api.plugin_conversations(session, bad)
@@ -203,3 +206,32 @@ async def test_the_chat_id_forms_still_work(monkeypatch: pytest.MonkeyPatch) -> 
     assert (await plugin_api.resume_assistant(owner, ref.id)).reply == "Done."
     with pytest.raises(plugin_api.PluginConversationError, match="ConversationRef or a chat id"):
         await plugin_api.ask_assistant("not-an-id", "Go")  # type: ignore[arg-type]
+
+
+async def test_a_resume_runs_on_the_model_it_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    from precursor.backend.services import conversation_turn
+
+    provider = fakes._ScriptedProvider(_intents("i1"), fakes._answer("Done."))
+    fakes._install_provider(monkeypatch, provider)
+    fakes._install_mcp(monkeypatch)
+    topic = await _topic(policy="balanced")
+    fast = {"provider": fakes._FAKE_PROVIDER, "model": "fast-model", "reasoning_effort": "low"}
+    assert (await plugin_api.ask_assistant(topic, "Go", model=fast)).awaiting_approval
+    async with SessionLocal() as session:
+        (waiting,) = await plugin_api.pending_approvals(session, "plugin", topic)
+        await plugin_api.decide_approval(session, "plugin", topic, waiting.id, approve=True)
+
+    real = conversation_turn.resolve_turn_settings
+    given: list[object] = []
+
+    async def spy(session: object, **kwargs: object) -> object:
+        given.append(kwargs.get("selection"))
+        # The fake provider stands in for whatever the selection names.
+        return await real(session, **{**kwargs, "selection": None})  # type: ignore[arg-type]
+
+    monkeypatch.setattr(conversation_turn, "resolve_turn_settings", spy)
+    assert (await plugin_api.resume_assistant("plugin", topic, model=fast)).reply == "Done."
+    assert [getattr(s, "model", None) for s in given] == ["fast-model"]
+    async with SessionLocal() as session:
+        row = await session.get(Topic, topic.id)
+        assert row is not None and row.llm_selection is None

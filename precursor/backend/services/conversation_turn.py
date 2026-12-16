@@ -142,7 +142,8 @@ async def resolve_turn_settings(
     """
     from precursor.backend.services.conversation_llm import saved_selection
 
-    selection = selection or await saved_selection(session, topic_id=topic_id, chat_id=chat_id)
+    if selection is None:
+        selection = await saved_selection(session, topic_id=topic_id, chat_id=chat_id)
     settings = await _resolve_base_settings(session, model_override, exclude_servers, selection)
     if topic_id is not None:
         gate = await approval_service.build_gate(session, "topic", topic_id)
