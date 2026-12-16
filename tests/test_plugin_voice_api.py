@@ -3,6 +3,7 @@ streams, the tool servers it uses, a direct read-only tool call, line kinds."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
 from collections.abc import AsyncIterator
@@ -36,23 +37,38 @@ async def test_on_text_hears_the_reply_as_it_streams() -> None:
         heard.append(text)
 
     answer = await plugin_api.ask_assistant(chat.id, "Bonjour", on_text=listen)
-    assert heard
-    assert "".join(heard).strip() in answer.reply or answer.reply in "".join(heard)
+    assert len(heard) > 1
+    assert answer.reply.strip() and answer.reply.strip() in "".join(heard)
 
 
 async def test_a_failing_listener_does_not_stop_the_turn() -> None:
     chat = await _chat()
 
-    async def broken(_text: str) -> None:
+    calls: list[str] = []
+
+    async def broken(text: str) -> None:
+        calls.append(text)
         raise RuntimeError("the plugin's own bug")
 
     answer = await plugin_api.ask_assistant(chat.id, "Bonjour", on_text=broken)
     assert answer.reply
+    assert len(calls) == 1  # told once, then left alone
 
 
-async def test_model_prompt_is_read_but_the_prompt_is_kept() -> None:
+async def test_model_prompt_is_read_but_the_prompt_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     chat = await _chat()
+    real = turn.snapshot_history
+    overrides: list[Any] = []
+
+    async def snapshot(*args: Any, **kwargs: Any) -> Any:
+        overrides.append(kwargs.get("prompt_override"))
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(turn, "snapshot_history", snapshot)
     await plugin_api.ask_assistant(chat.id, "Bonjour", model_prompt="Bonjour (réponds court)")
+    assert overrides == ["Bonjour (réponds court)"]
     async with SessionLocal() as session:
         lines = await plugin_api.recent_chat_messages(session, chat.id)
     assert lines[0].content == "Bonjour"
@@ -82,7 +98,19 @@ async def test_servers_keep_only_some_of_the_enabled_ones(monkeypatch: pytest.Mo
     assert caught.value.args[0] == ["workiq"]
 
 
-def _manager(result: Any, called: list[tuple[str, str, dict[str, Any]]]) -> Any:
+async def test_one_server_name_is_not_taken_for_a_list() -> None:
+    chat = await _chat()
+    with pytest.raises(plugin_api.PluginConversationError, match="collection"):
+        await plugin_api.ask_assistant(chat.id, "x", servers="workiq")
+
+
+def _manager(
+    result: Any,
+    called: list[tuple[str, str, dict[str, Any]]],
+    *,
+    down: list[tuple[str, str]] | None = None,
+    acquired_with: list[dict[str, Any]] | None = None,
+) -> Any:
     tools = [
         SimpleNamespace(name="fetch", read_only=True, qualified_name="workiq__fetch"),
         SimpleNamespace(
@@ -91,14 +119,20 @@ def _manager(result: Any, called: list[tuple[str, str, dict[str, Any]]]) -> Any:
     ]
 
     class Active:
-        unavailable: ClassVar[list[tuple[str, str]]] = []
+        unavailable: ClassVar[list[tuple[str, str]]] = down or []
 
         async def call_tool(self, server: str, tool: str, args: dict[str, Any]) -> Any:
             called.append((server, tool, args))
+            if isinstance(result, BaseException):
+                raise result
+            if callable(result):
+                return await result()
             return result
 
     @contextlib.asynccontextmanager
-    async def acquired(_names: list[str], **_kw: Any) -> AsyncIterator[Any]:
+    async def acquired(_names: list[str], **kw: Any) -> AsyncIterator[Any]:
+        if acquired_with is not None:
+            acquired_with.append(kw)
         yield Active()
 
     return SimpleNamespace(get=lambda name: SimpleNamespace(tools=tools), acquired=acquired)
@@ -185,3 +219,69 @@ async def test_recent_lines_carry_their_kind() -> None:
         ("Météo ?", "jarvis.heard"),
         ("Il fait beau.", None),
     ]
+
+
+async def _enable_workiq(monkeypatch: pytest.MonkeyPatch, manager: Any) -> None:
+    monkeypatch.setattr(plugin_tools, "get_mcp_client_manager", lambda: manager)
+
+    async def enabled(_session: Any) -> dict[str, bool]:
+        return {"workiq": True}
+
+    monkeypatch.setattr(plugin_tools, "resolve_mcp_enabled", enabled)
+
+
+async def test_call_tool_uses_the_turn_s_github_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, Any]] = []
+    ok = SimpleNamespace(content=[SimpleNamespace(text="ok")], is_error=False)
+    await _enable_workiq(monkeypatch, _manager(ok, [], acquired_with=seen))
+
+    async def token(_session: Any) -> str:
+        return "gh-token"
+
+    monkeypatch.setattr(plugin_tools, "resolve_github_token", token)
+    chat = await _chat()
+    async with SessionLocal() as session:
+        await plugin_api.call_tool(session, chat.id, "workiq", "fetch")
+    assert seen == [{"github_token": "gh-token"}]
+
+
+@pytest.mark.parametrize(
+    ("result", "down", "why"),
+    [
+        (RuntimeError("session is not running"), None, "could not run: session is not running"),
+        (
+            SimpleNamespace(content=[], is_error=False),
+            [("workiq", "refused")],
+            "unavailable: refused",
+        ),
+    ],
+)
+async def test_call_tool_turns_failures_into_plugin_errors(
+    monkeypatch: pytest.MonkeyPatch, result: Any, down: Any, why: str
+) -> None:
+    await _enable_workiq(monkeypatch, _manager(result, [], down=down))
+    chat = await _chat()
+    async with SessionLocal() as session:
+        with pytest.raises(plugin_api.PluginConversationError, match=why):
+            await plugin_api.call_tool(session, chat.id, "workiq", "fetch")
+
+
+async def test_call_tool_gives_up_after_its_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def slow() -> Any:
+        await asyncio.sleep(5)
+
+    await _enable_workiq(monkeypatch, _manager(slow, []))
+    chat = await _chat()
+    async with SessionLocal() as session:
+        with pytest.raises(plugin_api.PluginConversationError, match="in time"):
+            await plugin_api.call_tool(session, chat.id, "workiq", "fetch", timeout=0.2)
+
+
+async def test_call_tool_refuses_arguments_that_are_not_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _enable_workiq(monkeypatch, _manager(SimpleNamespace(content=[]), []))
+    chat = await _chat()
+    async with SessionLocal() as session:
+        with pytest.raises(plugin_api.PluginConversationError, match="JSON"):
+            await plugin_api.call_tool(session, chat.id, "workiq", "fetch", {"x": object()})

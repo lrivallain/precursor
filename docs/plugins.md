@@ -112,8 +112,11 @@ exported like the rest:
   that [message kind](#message-kinds), so a request the plugin wrote doesn't
   show as one the user typed. For a voice plugin, three more options:
   `on_text=` (an async callable) hears the reply's text as the model writes it,
-  every round's, to read it out sentence by sentence (a listener that raises is
-  logged and ignored; the full reply is still returned); `servers=` keeps only
+  every round's, to read it out sentence by sentence (the full reply is still
+  returned). The text is raw: markdown, canvas fences and the trailing `suggest`
+  block the returned reply drops. The listener runs inside the turn, so it must
+  return quickly (queue the text, hand work to a task); one that raises is logged
+  and told nothing more; `servers=` keeps only
   those of the user's enabled tool servers for the turn (it never enables one),
   so it doesn't wait for servers it won't use; `model_prompt=` is what the model
   reads instead of `prompt` (extra instructions), while the chat keeps `prompt`.

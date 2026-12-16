@@ -10,6 +10,7 @@ runs one read-only tool of an enabled server, with no model involved.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,10 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.services import approvals
 from precursor.backend.services.app_settings import resolve_mcp_enabled
+from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.mcp.client import get_mcp_client_manager
 from precursor.backend.services.plugin_conversations import PluginConversationError
 from precursor.backend.services.turn_engine import format_tool_result
 from precursor.backend.services.workspaces import WORKSPACE_READ_TOOLS, WORKSPACE_WRITE_TOOLS
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -95,19 +99,31 @@ async def call_tool(
             f"{server}.{tool} may change data: only read-only tools run here."
         )
     args = arguments or {}
+    try:
+        encoded = json.dumps(args)
+    except (TypeError, ValueError) as exc:
+        raise PluginConversationError(f"Arguments for {server}.{tool} aren't JSON: {exc}") from exc
     gate = await approvals.build_gate(session, "chat", chat_id)
-    why = gate.reason_for(found.qualified_name, server, tool, found, json.dumps(args))
+    why = gate.reason_for(found.qualified_name, server, tool, found, encoded)
     if why is not None:
         raise PluginConversationError(why)
+    # The turn's own token: without it the GitHub server's warm worker would be
+    # retired for an unauthenticated one.
+    token = await resolve_github_token(session)
+    logger.info("Plugin tool call: %s.%s (chat %s)", server, tool, chat_id)
     try:
         with anyio.fail_after(timeout):
-            async with manager.acquired([server], advertise_cached=True) as active:
+            async with manager.acquired([server], github_token=token) as active:
                 down = dict(active.unavailable)
                 if server in down:
                     raise PluginConversationError(f"{server!r} is unavailable: {down[server]}")
                 result = await active.call_tool(server, tool, args)
+    except PluginConversationError:
+        raise
     except TimeoutError as exc:
         raise PluginConversationError(f"{server}.{tool} gave no result in time.") from exc
+    except Exception as exc:  # a dead worker, a sign-in needed, the transport
+        raise PluginConversationError(f"{server}.{tool} could not run: {exc}") from exc
     text = format_tool_result(result)
     if getattr(result, "is_error", False) or getattr(result, "isError", False):
         raise PluginConversationError(f"{server}.{tool} failed: {text[:500]}")

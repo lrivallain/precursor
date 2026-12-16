@@ -201,13 +201,14 @@ def _kept(enabled: list[str], servers: Collection[str] | None) -> list[str]:
 
 async def _heard[E](on_text: TextListener | None, events: AsyncIterator[E]) -> AsyncIterator[E]:
     """``events``, with each text delta told to ``on_text`` first. A listener's
-    failure is its own: the turn goes on."""
+    failure is its own: logged once, it is told nothing more, and the turn goes on."""
     async for ev in events:
         if on_text is not None and isinstance(ev, AssistantTextDelta):
             try:
                 await on_text(ev.content)
             except Exception:
-                logger.exception("Headless run: a text listener failed")
+                logger.exception("Headless run: a text listener failed; it hears no more")
+                on_text = None
         yield ev
 
 

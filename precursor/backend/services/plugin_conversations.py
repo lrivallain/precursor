@@ -401,8 +401,11 @@ async def ask_assistant(
 
     ``on_text`` (an async callable) hears the reply's text as the model
     writes it, every round's (a voice plugin reads it out sentence by sentence);
-    the full reply is still returned. A listener that raises is logged and
-    ignored. ``servers`` keeps only these of the user's enabled tool servers
+    the full reply is still returned. The text is raw: markdown, canvas fences
+    and the trailing ``suggest`` block the returned reply drops. The listener runs
+    inside the turn: it must return quickly (queue the text, hand work to a
+    task), or it stalls the turn and eats into ``timeout``. One that raises is
+    logged and told nothing more. ``servers`` keeps only these of the user's enabled tool servers
     for the turn (names as ``tool_servers`` gives them; it never enables
     one), so a turn doesn't wait for servers it won't need. ``model_prompt``
     is what the model reads for this turn instead of ``prompt`` (extra
@@ -413,6 +416,8 @@ async def ask_assistant(
 
     if kind is not None:
         check_message_kind(kind)
+    if isinstance(servers, str):
+        raise PluginConversationError("servers is a collection of server names, not one name.")
     deadline = anyio.current_time() + wait
     try:
         for attempt in range(_BUSY_ATTEMPTS):
@@ -429,7 +434,7 @@ async def ask_assistant(
                         message_kind=kind,
                         llm_prompt=model_prompt,
                         on_text=on_text,
-                        servers=frozenset(servers) if servers is not None else None,
+                        servers=servers,
                     )
                 if scope.cancelled_caught:
                     raise PluginConversationError("No answer in time: the turn was stopped.")
