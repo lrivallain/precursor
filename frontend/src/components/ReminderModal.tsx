@@ -158,6 +158,7 @@ export function ReminderModal({
   return (
     <Modal
       onClose={onClose}
+      closeOnBackdrop={false}
       zIndex={Z_INDEX.MODAL}
       panelClassName="w-[min(460px,100%)] bg-bg border border-border rounded-lg shadow-lg flex flex-col"
     >

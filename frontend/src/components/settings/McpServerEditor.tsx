@@ -61,14 +61,8 @@ export function McpServerEditor({
   }
 
   return (
-    <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-bg border border-border rounded-lg w-full max-w-lg max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="bg-bg border border-border rounded-lg w-full max-w-lg max-h-[90vh] flex flex-col">
         <header className="flex items-center justify-between p-3 border-b border-border">
           <h3 className="text-sm font-medium">
             {isNew ? "New MCP server" : `Edit ${server?.name}`}

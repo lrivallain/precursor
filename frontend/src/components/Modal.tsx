@@ -17,7 +17,11 @@ export interface ModalProps {
   zIndex?: string;
   /** Add padding around the panel so it never touches the viewport edge. */
   padded?: boolean;
-  /** Close when the backdrop (outside the panel) is clicked. Default true. */
+  /**
+   * Close when the backdrop (outside the panel) is clicked. Default true.
+   * Pass false for a dialog the user types into: a stray click outside must
+   * not throw their edits away (Cancel, the close button or Escape still do).
+   */
   closeOnBackdrop?: boolean;
   /** Close when Escape is pressed. Default false to match legacy modals. */
   closeOnEscape?: boolean;

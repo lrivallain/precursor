@@ -165,12 +165,7 @@ function MemoryEditor({ memory, onClose, onSaved }: EditorProps) {
   }
 
   return (
-    <div
-      className="fixed inset-0 bg-black/40 flex items-center justify-center z-[60]"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[60]">
       <div className="w-[min(520px,100%)] max-h-[90vh] bg-bg border border-border rounded shadow-lg flex flex-col">
         <header className="flex items-center justify-between px-4 h-10 border-b border-border">
           <h3 className="font-semibold text-sm">
