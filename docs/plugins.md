@@ -88,8 +88,8 @@ conversation the user works in), named by a `ConversationRef` (from
 id. A `ConversationRef` must still name the same row (its public id), and an
 agent's is refused. These act as the user's request through the plugin: only
 renaming, archiving and discarding are limited to the plugin's own chats. The
-first parameter of `ask_assistant` and of the approval functions is now
-`conversation`; `chat_id=`, its former name, is still accepted.
+first parameter of `ask_assistant`, of the approval functions and of
+`call_tool` is now `conversation`; `chat_id=`, its former name, is still accepted.
 
 - `ensure_chat(session, owner, title=, system_prompt=)` returns the plugin's own
   chat (a `ConversationRef`), created on first use or after a delete or archive,
@@ -183,13 +183,18 @@ first parameter of `ask_assistant` and of the approval functions is now
   request to `ask_assistant`, or which read-only tool to run with `call_tool`. Only the
   tools such a turn can call are listed (of Precursor's own server, the
   workspace file tools).
-- `call_tool(session, chat_id, server, tool, arguments, timeout=)` runs one
-  read-only tool of an enabled server and returns its text, with no model
+- `call_tool(session, conversation, server, tool, arguments, timeout=)` runs
+  one read-only tool of an enabled server and returns its text, with no model
   involved: the agenda read in about two seconds with WorkIQ's `fetch` instead
-  of a turn asking Copilot. Refused with `PluginConversationError`: a server
-  that isn't enabled (or Precursor's own), a tool that may change data, a call
-  the approval rules of the plugin's chat `chat_id` would hold, an unreachable
-  server, an error result or no result in time.
+  of a turn asking Copilot. `conversation` is the topic or chat the read is
+  made for (a `ConversationRef`, such as the one a voice session is held in),
+  or a chat by its id (`chat_id=` is still accepted): its approval policy and
+  its allow and ask rules decide, as for a tool call of its own turn, so a
+  topic that allows the tool lends that permission, and a read named for a
+  stricter topic follows its rules, not those of the plugin's own chat. Refused with `PluginConversationError`: a server that isn't
+  enabled (or Precursor's own), a tool that may change data, a call those
+  rules would hold, an unknown conversation (or an agent), an unreachable server, an error
+  result or no result in time.
 - `generate_text(session, system=, prompt=, usage_source=)` runs one tool-less
   completion with the app's chat model (`LLMCallFailed` on error).
   `write_html_canvas(session, conversation_public_id, name, html)` stores an
