@@ -337,15 +337,31 @@ registry.add_settings_page(title="My plugin")  # id defaults to the plugin's
 import { registerSettingsPage, usePluginSettings } from "@precursor/host";
 
 function MyPanel() {
-  const { value, setValue, save, saving, dirty } = usePluginSettings("my-plugin", {
+  const { value, setValue, save, saving, dirty, sharedSave } = usePluginSettings("my-plugin", {
     some_option: "",
   });
   if (value === null) return null;
-  return /* … your form … */;
+  return (
+    <>
+      {/* … your form … */}
+      {!sharedSave && <button disabled={!dirty || saving} onClick={() => void save()}>Save</button>}
+    </>
+  );
 }
 
 registerSettingsPage({ id: "my-plugin", label: "My plugin", icon: Cog, Component: MyPanel });
 ```
+
+In the Settings panel, a page built on `usePluginSettings` joins the panel's
+form: the footer's **Save** writes its draft along with core's settings,
+closing the panel with the draft pending asks first, and a failed save shows in
+the footer, named after the page's label. The draft also survives switching to
+another tab and back, as a core tab's does, until the panel closes.
+`sharedSave` is `true` there, so the page can leave out its own Save button;
+`save()` still works for a page that keeps one. Outside the panel (a page
+rendered elsewhere, or an older host without the field), `sharedSave` is
+`false` or missing and the page saves on its own as before. A settings page
+that doesn't use the hook is unchanged: it owns its saving.
 
 Values are stored as **one opaque JSON object per plugin**, at
 `/api/plugins/installed/<id>/settings` (and `plugin.<id>` in the settings table).

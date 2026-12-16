@@ -1,0 +1,113 @@
+/**
+ * The plugin settings drafts of one open Settings panel (#667).
+ *
+ * A plugin page built on `usePluginSettings` keeps its draft here instead of in
+ * its own state while the panel is open, so the footer's Save writes it along
+ * with core's settings, the unsaved-changes check counts it, and the draft
+ * survives switching tabs the way a core tab's does. The panel creates one
+ * store per opening; nothing outlives the panel.
+ */
+
+import { apiErrorMessage } from "./api";
+import { VersionedStore } from "./externalStore";
+
+export type PluginValues = Record<string, unknown>;
+
+export interface PluginDraft {
+  /** The settings page's label, used to name a save error in the footer. */
+  label: string;
+  value: PluginValues;
+  /** `value` as last loaded or saved, serialised. */
+  saved: string;
+  saving: boolean;
+  /** A load error, or the error of a save the page started with `save()`. */
+  error: string | null;
+}
+
+export type PutPluginSettings = (id: string, values: PluginValues) => Promise<unknown>;
+
+export function isDraftDirty(draft: PluginDraft): boolean {
+  return JSON.stringify(draft.value) !== draft.saved;
+}
+
+/** A plugin's save error as the footer shows it, named after its page. */
+export function namedSaveError(label: string, message: string): string {
+  return `${label}: ${message}`;
+}
+
+/** Core's save error and the plugins', one per line; `null` when all saved. */
+export function joinSaveErrors(core: string | null, plugins: readonly string[]): string | null {
+  const all = core === null ? [...plugins] : [core, ...plugins];
+  return all.length > 0 ? all.join("\n") : null;
+}
+
+export class PluginDrafts extends VersionedStore {
+  private readonly drafts = new Map<string, PluginDraft>();
+
+  constructor(private readonly put: PutPluginSettings) {
+    super();
+  }
+
+  get(id: string): PluginDraft | undefined {
+    return this.drafts.get(id);
+  }
+
+  /** Record a page's loaded settings, unless a draft for it is already held. */
+  adopt(id: string, label: string, value: PluginValues, error: string | null = null): void {
+    if (this.drafts.has(id)) return;
+    this.drafts.set(id, { label, value, saved: JSON.stringify(value), saving: false, error });
+    this.notify();
+  }
+
+  edit(id: string, value: PluginValues): void {
+    this.update(id, { value });
+  }
+
+  /** Whether any held draft differs from what was last loaded or saved. */
+  anyDirty(): boolean {
+    return [...this.drafts.values()].some(isDraftDirty);
+  }
+
+  /** The page's own Save: its error shows on the page, as before. */
+  async saveOne(id: string): Promise<void> {
+    const error = await this.send(id);
+    this.update(id, { error });
+  }
+
+  /** The footer's Save: every changed draft; returns the errors, named. */
+  async saveAll(): Promise<string[]> {
+    const ids = [...this.drafts].filter(([, draft]) => isDraftDirty(draft)).map(([id]) => id);
+    const results = await Promise.all(ids.map(async (id) => ({ id, error: await this.send(id) })));
+    const errors: string[] = [];
+    for (const { id, error } of results) {
+      const draft = this.drafts.get(id);
+      if (error === null) this.update(id, { error: null });
+      else if (draft) errors.push(namedSaveError(draft.label, error));
+    }
+    return errors;
+  }
+
+  private async send(id: string): Promise<string | null> {
+    const draft = this.drafts.get(id);
+    if (!draft) return null;
+    // What was sent becomes the saved state, even if the user edits meanwhile.
+    const sent = draft.value;
+    this.update(id, { saving: true });
+    try {
+      await this.put(id, sent);
+      this.update(id, { saved: JSON.stringify(sent) });
+      return null;
+    } catch (e) {
+      return apiErrorMessage(e, "Failed to save settings");
+    } finally {
+      this.update(id, { saving: false });
+    }
+  }
+
+  private update(id: string, patch: Partial<PluginDraft>): void {
+    const draft = this.drafts.get(id);
+    if (!draft) return;
+    this.drafts.set(id, { ...draft, ...patch });
+    this.notify();
+  }
+}

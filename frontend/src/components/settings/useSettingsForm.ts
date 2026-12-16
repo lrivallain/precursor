@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { useStoreVersion } from "../../lib/externalStore";
 import { modelsStore } from "../../lib/modelsStore";
+import { joinSaveErrors, PluginDrafts } from "../../lib/pluginDrafts";
 import { settingsStore } from "../../lib/settingsStore";
 import type { Settings } from "../../lib/types";
 import { useConfirm } from "../ConfirmDialog";
@@ -39,6 +41,10 @@ export function useSettingsForm({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Drafts of the plugin pages built on `usePluginSettings`: one Save writes them too.
+  const [pluginDrafts] = useState(() => new PluginDrafts(api.plugins.settings.put));
+  useStoreVersion(pluginDrafts);
+  const pluginsDirty = pluginDrafts.anyDirty();
   // The load runs once; it reads the sections through a ref so it sees their
   // setters without re-running when they re-render.
   const sectionsRef = useRef(sections);
@@ -63,10 +69,7 @@ export function useSettingsForm({
     if (settings && baseline.current === null) baseline.current = snapshot;
   }, [settings, snapshot]);
 
-  async function save(): Promise<void> {
-    setSaving(true);
-    setSaveError(null);
-    setSaved(false);
+  async function saveCore(): Promise<string | null> {
     try {
       const payload = mergeSectionPayloads(sections);
       const updated = await api.settings.update(payload);
@@ -74,23 +77,34 @@ export function useSettingsForm({
       modelsStore.applySettings(updated);
       settingsStore.set(updated);
       baseline.current = formSnapshot(savedSnapshots(sections, updated, payload));
-      setSaved(true);
+      return null;
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setSaving(false);
+      return error instanceof Error ? error.message : String(error);
     }
   }
 
-  const onClose = useCloseGuard(baseline, snapshot, closeNow);
+  async function save(): Promise<void> {
+    setSaving(true);
+    setSaveError(null);
+    setSaved(false);
+    const [coreError, pluginErrors] = await Promise.all([saveCore(), pluginDrafts.saveAll()]);
+    const error = joinSaveErrors(coreError, pluginErrors);
+    setSaveError(error);
+    setSaved(error === null);
+    setSaving(false);
+  }
+
+  const onClose = useCloseGuard(baseline, snapshot, pluginsDirty, closeNow);
 
   return {
     saving,
     saveError,
     /** True while the form still matches what was just saved. */
-    savedNotice: saved && baseline.current === snapshot,
+    savedNotice: saved && baseline.current === snapshot && !pluginsDirty,
     save,
     onClose,
+    /** Handed to plugin settings pages through `PluginSettingsScope`. */
+    pluginDrafts,
   };
 }
 
@@ -98,13 +112,14 @@ export function useSettingsForm({
 function useCloseGuard(
   baseline: { current: string | null },
   snapshot: string,
+  pluginsDirty: boolean,
   closeNow: () => void,
 ): () => Promise<void> {
   const confirmAction = useConfirm();
   const confirming = useRef(false);
   const onClose = useCallback(async (): Promise<void> => {
     if (confirming.current) return;
-    const dirty = baseline.current !== null && baseline.current !== snapshot;
+    const dirty = (baseline.current !== null && baseline.current !== snapshot) || pluginsDirty;
     if (dirty) confirming.current = true;
     const keep = dirty && !(await confirmAction({
       title: "Discard unsaved changes?",
@@ -116,7 +131,7 @@ function useCloseGuard(
     confirming.current = false;
     if (keep) return;
     closeNow();
-  }, [baseline, snapshot, confirmAction, closeNow]);
+  }, [baseline, snapshot, pluginsDirty, confirmAction, closeNow]);
 
   // Esc closes the modal — convention shared with most settings dialogs
   // (VS Code, Linear, GitHub).

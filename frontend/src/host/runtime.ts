@@ -179,7 +179,8 @@ export type {
  * `OverlayHost.openTopic`, `openChat` and `openAgent`, and the same host as
  * `ComposerStripProps.host` and `ComposerAction.run`'s second argument (#663;
  * an older host lacks them, so call `host?.openTopic?.(…)`);
- * `registerShortcut`, `modKey` and `bareKey` (#664).
+ * `registerShortcut`, `modKey` and `bareKey` (#664); `PluginSettingsState.sharedSave`
+ * (#667; missing on an older host, which reads as "draw your own Save").
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always
