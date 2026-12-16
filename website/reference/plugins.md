@@ -294,7 +294,7 @@ Every section component receives `host`:
 The one module a plugin imports from. It re-exports the host's **own** React,
 `react/jsx-runtime`, `react-dom` portals, the registry, the HTTP client (`api`,
 `request`, `apiErrorMessage`) and shared UI (`Modal`, `Markdown`, `EmptyHero`,
-`IssueLabelChip`, `ContextMenu`, `useConfirm`, …). `HOST_API_VERSION` is
+`IssueLabelChip`, `ContextMenu`, `useConfirm`, `Select`, …). `HOST_API_VERSION` is
 currently **2** and moves independently of `PLUGIN_API_VERSION`.
 
 There must be **exactly one React on the page**, so bundles mark these

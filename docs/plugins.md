@@ -426,7 +426,7 @@ Every section component receives a `host` — the only thing core promises it:
 The single module a plugin imports from. It re-exports the host's **own** React,
 `react/jsx-runtime`, `react-dom` portals, the plugin registry, the HTTP client
 (`api`, `request`, `apiErrorMessage`) and shared chrome (`Modal`, `Markdown`,
-`EmptyHero`, `IssueLabelChip`, `ContextMenu`, `useConfirm`, …).
+`EmptyHero`, `IssueLabelChip`, `ContextMenu`, `useConfirm`, `Select`, …).
 `HOST_API_VERSION` is this contract's version (currently **2**); the backend's
 `PLUGIN_API_VERSION` is the parallel number for the Python contract and moves
 independently.
