@@ -88,6 +88,8 @@ export {
   registerRenderer,
   registerOverlay,
   registerQuickAction,
+  updateSection,
+  updateSettingsPage,
   getSection,
   getSettingsPage,
   resolveSettingsPages,
@@ -104,6 +106,7 @@ export type {
   SectionHost,
   SectionIconProps,
   SectionPlugin,
+  SectionLabels,
   SettingsPagePlugin,
 } from "../lib/plugins";
 
@@ -179,6 +182,8 @@ export type {
  * `OverlayHost.openTopic`, `openChat` and `openAgent`, and the same host as
  * `ComposerStripProps.host` and `ComposerAction.run`'s second argument (#663;
  * an older host lacks them, so call `host?.openTopic?.(…)`);
+ * `updateSection` and `updateSettingsPage`, to rename a section or a settings
+ * page at runtime (#666; call `host.updateSection?.(…)`);
  * `registerShortcut`, `modKey` and `bareKey` (#664); `PluginSettingsState.sharedSave`
  * (#667; missing on an older host, which reads as "draw your own Save").
  *

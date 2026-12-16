@@ -227,6 +227,25 @@ The document is returned to the client verbatim: core can't know which key is a
 credential, so nothing is redacted.
 :::
 
+### Renaming a section or settings page
+
+A plugin whose name is a user setting can relabel its section and settings
+page after loading:
+
+```ts
+import * as host from "@precursor/host";
+
+host.updateSection?.("my-plugin", { label: name, openLabel: `Open ${name}` });
+host.updateSettingsPage?.("my-plugin", { label: name });
+```
+
+`updateSection` takes any of `label`, `description`, `openLabel`, `keywords`
+and `newLabel`; fields left out keep their value. The sidebar, home card,
+command palette, tab bar, window title and Settings tab list follow in every
+mounted tab without a reload. Registering the section again with the same id does
+the same. An unknown id is ignored with a console warning. Both are newer than
+`HOST_API_VERSION` 2: call them with `?.`.
+
 ### Overlays
 
 A plugin can keep a small surface on screen whatever the user looks at (a

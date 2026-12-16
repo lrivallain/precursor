@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { resolveSettingsPages } from "../../lib/plugins";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { registeredSettingsPages, resolveSettingsPages, settingsPageChanges } from "../../lib/plugins";
 import { usePluginDescriptors } from "../../lib/pluginStore";
 import { CATEGORIES, PLUGIN_TAB_PREFIX, initialSettingsCategory, type Category, type CategoryDef } from "./panelConfig";
 
@@ -7,8 +7,13 @@ import { CATEGORIES, PLUGIN_TAB_PREFIX, initialSettingsCategory, type Category, 
 export function useSettingsCategories(initialCategory: Category | undefined) {
   const [category, setCategory] = useState<Category>(() => initialSettingsCategory(initialCategory));
   // Settings pages contributed by installed plugins, appended as their own group.
+  // Re-read when a plugin renames its page (`updateSettingsPage`).
   const pluginDescriptors = usePluginDescriptors();
-  const pluginPages = useMemo(() => resolveSettingsPages(pluginDescriptors), [pluginDescriptors]);
+  const registered = useSyncExternalStore(settingsPageChanges.subscribe, registeredSettingsPages);
+  const pluginPages = useMemo(
+    () => resolveSettingsPages(pluginDescriptors, registered),
+    [pluginDescriptors, registered],
+  );
   const allCategories = useMemo<ReadonlyArray<CategoryDef>>(
     () => [
       ...CATEGORIES,
