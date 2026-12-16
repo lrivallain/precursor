@@ -58,7 +58,7 @@ from precursor.backend.services.app_settings import (
     resolve_chat_approval_policy,
     resolve_topic_approval_policy,
 )
-from precursor.backend.services.canvases import conversation_public_id
+from precursor.backend.services.canvases import conversation_public_id, is_conversation_id
 from precursor.backend.services.llm.base import ToolDef
 from precursor.backend.services.mcp.client import MCPToolDef
 from precursor.backend.services.workspaces import CANVAS_WRITE_TOOLS, WORKSPACE_WRITE_TOOLS
@@ -129,10 +129,11 @@ def _canvas_elsewhere(own: str | None, server: str, raw_name: str, arguments: st
     try:
         target = json.loads(arguments or "{}").get("conversation_id")
     except (ValueError, AttributeError):
-        return True
-    if not isinstance(target, str) or own is None:
-        return True
-    return target.strip().lower() != own.lower()
+        target = None
+    target = target.strip().lower() if isinstance(target, str) else ""
+    if not is_conversation_id(target):
+        return False  # Names no conversation: the tool refuses it, no need to ask.
+    return own is None or target != own.lower()
 
 
 def is_read_only(server: str, raw_name: str, tool: MCPToolDef | None = None) -> bool:
@@ -192,7 +193,7 @@ class ApprovalGate:
             return GateDecision()
         if _canvas_elsewhere(self.conversation_id, server, raw_name, arguments):
             return GateDecision(
-                "This canvas belongs to another conversation, so the balanced policy asks first."
+                "This canvas belongs to another conversation, so this conversation's policy asks first."
             )
         if not is_read_only(server, raw_name, tool):
             return GateDecision("This tool may change data, so the balanced policy asks first.")

@@ -39,6 +39,7 @@ from precursor.backend.services.mcp.client import (
     MCPToolDef,
     get_mcp_client_manager,
 )
+from precursor.backend.services.step_assessor_tools import assessor_gate
 
 _FAKE_PROVIDER = "test-approvals-fake"
 
@@ -377,8 +378,10 @@ def test_a_canvas_write_asks_only_when_it_aims_at_another_conversation(name: str
     balanced = ApprovalGate("balanced", conversation_id=_OWN)
     assert balanced.reason_for(*call(_OWN)) is None
     assert balanced.reason_for(*call(f" {_OWN.upper()} ")) is None
-    for target in (_OTHER, None, 42):
-        assert "another conversation" in (balanced.reason_for(*call(target)) or "")
+    assert "another conversation" in (balanced.reason_for(*call(_OTHER)) or "")
+    # An id that names no conversation can't reach one: the tool refuses it itself.
+    for target in (None, 42, "my-topic-slug"):
+        assert balanced.reason_for(*call(target)) is None
     assert ApprovalGate("plan", conversation_id=_OWN).reason_for(*call(_OTHER)) is not None
     # Without a known conversation the gate can't tell, so it asks.
     assert ApprovalGate("balanced").reason_for(*call(_OWN)) is not None
@@ -387,6 +390,8 @@ def test_a_canvas_write_asks_only_when_it_aims_at_another_conversation(name: str
     assert (
         ApprovalGate("balanced", (allow,), conversation_id=_OWN).reason_for(*call(_OTHER)) is None
     )
+    # The step assessor's stricter gate still knows its conversation.
+    assert assessor_gate(balanced).conversation_id == _OWN
     # Reads of another conversation's canvases stay free.
     read = ("precursor__read_canvas", "precursor", "read_canvas", None)
     assert balanced.reason_for(*read, json.dumps({"conversation_id": _OTHER})) is None

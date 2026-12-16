@@ -20,7 +20,8 @@ An MCP tool counts as read-only when its server says so (the `readOnlyHint`
 annotation). Precursor's own tools use a hand-checked list.
 Drawing a [canvas](/features/canvas) in the conversation itself counts as
 read-only; a canvas write aimed at another conversation waits under *balanced*
-and *plan*.
+and *plan*. **Always allow…** on such a card is limited to that one target
+conversation unless you untick the condition.
 
 ## Cards
 
