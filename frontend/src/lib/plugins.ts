@@ -158,7 +158,28 @@ export interface SectionPlugin {
   Title?: ComponentType<{ host: SectionHost }>;
 }
 
-const sections = new Map<string, SectionPlugin>();
+// Replaced, never mutated, on every change: the map itself is the snapshot
+// `useSyncExternalStore` compares, so a reader re-resolves only when it moved.
+let sections: ReadonlyMap<string, SectionPlugin> = new Map();
+
+/**
+ * Emits when a section is registered or updated, for the readers of its labels
+ * (the sidebar, home cards, palette and tab titles) to re-read them.
+ */
+export const sectionChanges = new Emitter();
+
+/** The registered sections, as of now. A new map after each change. */
+export function registeredSections(): ReadonlyMap<string, SectionPlugin> {
+  return sections;
+}
+
+/** The fields of a section a plugin may change after registering it. */
+export type SectionLabels = Pick<
+  SectionPlugin,
+  "label" | "description" | "openLabel" | "keywords" | "newLabel"
+>;
+
+const SECTION_LABEL_KEYS = ["label", "description", "openLabel", "keywords", "newLabel"] as const;
 
 // `resolveSections` runs on every settings/descriptor change, so the warning
 // below has to fire once per section rather than once per render.
@@ -175,8 +196,42 @@ function warnOnce(key: string, message: string): void {
  * plugin's entry file; `frontend/src/plugins/index.ts` imports them all.
  */
 export function registerSection(section: SectionPlugin): void {
-  sections.set(section.id, section);
+  sections = new Map(sections).set(section.id, section);
   injectSectionAccent(section);
+  sectionChanges.emit();
+}
+
+/**
+ * Change how a registered section is labelled, e.g. when its name is a user
+ * setting. Only the fields of `patch` that hold a value change; the sidebar,
+ * home card, palette and tab titles follow in every tab. An id nothing
+ * registered is ignored with a warning. Added without an API bump, so call it
+ * as `host.updateSection?.(…)` to keep working on older hosts.
+ */
+export function updateSection(id: string, patch: Partial<SectionLabels>): void {
+  const current = sections.get(id);
+  if (current == null) {
+    console.warn(`Precursor: updateSection("${id}") ignored: no section is registered with that id.`);
+    return;
+  }
+  const next = { ...current, ...definedFields(patch, SECTION_LABEL_KEYS) };
+  if (SECTION_LABEL_KEYS.every((key) => next[key] === current[key])) return;
+  sections = new Map(sections).set(id, next);
+  sectionChanges.emit();
+}
+
+/** The `keys` of `patch` that hold a value, so a stray `undefined` (or a blank name) keeps the field. */
+function definedFields<T extends object, K extends keyof T>(patch: Partial<T>, keys: readonly K[]): Partial<T> {
+  const out: Partial<T> = {};
+  for (const key of keys) {
+    if (patch[key] !== undefined && !isBlankLabel(key, patch[key])) out[key] = patch[key];
+  }
+  return out;
+}
+
+// A blank name would empty the rail entry, the tab and the card: keep the old one.
+function isBlankLabel(key: PropertyKey, value: unknown): boolean {
+  return (key === "label" || key === "openLabel") && typeof value === "string" && !value.trim();
 }
 
 export function getSection(id: string): SectionPlugin | undefined {
@@ -195,11 +250,12 @@ export function getSection(id: string): SectionPlugin | undefined {
  */
 export function resolveSections(
   descriptors: PluginDescriptor[] | null,
+  registry: ReadonlyMap<string, SectionPlugin> = sections,
 ): SectionPlugin[] {
   if (!descriptors) return [];
   return descriptors
     .filter((d) => d.kind === SECTION_KIND && d.slot === SECTION_SLOT)
-    .map((d) => ({ descriptor: d, section: sections.get(d.id) }))
+    .map((d) => ({ descriptor: d, section: registry.get(d.id) }))
     .filter((x) => {
       if (x.section == null) {
         // The backend advertised a section nothing registered — almost always a
@@ -239,13 +295,16 @@ function sectionOrder(descriptor: PluginDescriptor): number {
 function injectSectionAccent(section: SectionPlugin): void {
   if (typeof document === "undefined") return;
   const id = `section-accent-${section.id}`;
-  if (document.getElementById(id)) return;
-  const style = document.createElement("style");
-  style.id = id;
+  // A repeat registration may bring a new accent: rewrite the rule in place.
+  let style = document.getElementById(id);
+  if (style == null) {
+    style = document.createElement("style");
+    style.id = id;
+    document.head.append(style);
+  }
   style.textContent =
     `.section-${section.id} { --section-accent: ${section.accent.light}; }\n` +
     `.dark .section-${section.id} { --section-accent: ${section.accent.dark}; }`;
-  document.head.append(style);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -268,11 +327,37 @@ export interface SettingsPagePlugin {
   Component: ComponentType<Record<string, never>>;
 }
 
-const settingsPages = new Map<string, SettingsPagePlugin>();
+// Replaced on every change, like `sections`.
+let settingsPages: ReadonlyMap<string, SettingsPagePlugin> = new Map();
+
+/** Emits when a settings page is registered or renamed, for the Settings tab list. */
+export const settingsPageChanges = new Emitter();
+
+/** The registered settings pages, as of now. A new map after each change. */
+export function registeredSettingsPages(): ReadonlyMap<string, SettingsPagePlugin> {
+  return settingsPages;
+}
 
 /** Register a settings panel. Call at module scope from the plugin's entry. */
 export function registerSettingsPage(page: SettingsPagePlugin): void {
-  settingsPages.set(page.id, page);
+  settingsPages = new Map(settingsPages).set(page.id, page);
+  settingsPageChanges.emit();
+}
+
+/**
+ * Rename a registered settings page in the Settings tab list. An id nothing
+ * registered is ignored with a warning. Added without an API bump, so call it
+ * as `host.updateSettingsPage?.(…)` to keep working on older hosts.
+ */
+export function updateSettingsPage(id: string, patch: Partial<Pick<SettingsPagePlugin, "label">>): void {
+  const current = settingsPages.get(id);
+  if (current == null) {
+    console.warn(`Precursor: updateSettingsPage("${id}") ignored: no settings page is registered with that id.`);
+    return;
+  }
+  if (patch.label === undefined || !patch.label.trim() || patch.label === current.label) return;
+  settingsPages = new Map(settingsPages).set(id, { ...current, label: patch.label });
+  settingsPageChanges.emit();
 }
 
 export function getSettingsPage(id: string): SettingsPagePlugin | undefined {
@@ -288,11 +373,12 @@ export function getSettingsPage(id: string): SettingsPagePlugin | undefined {
  */
 export function resolveSettingsPages(
   descriptors: PluginDescriptor[] | null,
+  registry: ReadonlyMap<string, SettingsPagePlugin> = settingsPages,
 ): SettingsPagePlugin[] {
   if (!descriptors) return [];
   return descriptors
     .filter((d) => d.kind === SETTINGS_PAGE_KIND && d.slot === SETTINGS_PAGE_SLOT)
-    .map((d) => ({ descriptor: d, page: settingsPages.get(d.id) }))
+    .map((d) => ({ descriptor: d, page: registry.get(d.id) }))
     .filter(
       (x): x is { descriptor: PluginDescriptor; page: SettingsPagePlugin } =>
         x.page != null,

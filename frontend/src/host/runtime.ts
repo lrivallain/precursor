@@ -88,6 +88,8 @@ export {
   registerRenderer,
   registerOverlay,
   registerQuickAction,
+  updateSection,
+  updateSettingsPage,
   getSection,
   getSettingsPage,
   resolveSettingsPages,
@@ -104,6 +106,7 @@ export type {
   SectionHost,
   SectionIconProps,
   SectionPlugin,
+  SectionLabels,
   SettingsPagePlugin,
 } from "../lib/plugins";
 
@@ -172,7 +175,9 @@ export type {
  * `tone`, `badge` and `replyBadge`, `ComposerPlugin`'s `actions` (an older host ignores them);
  * `OverlayHost.openTopic`, `openChat` and `openAgent`, and the same host as
  * `ComposerStripProps.host` and `ComposerAction.run`'s second argument (#663;
- * an older host lacks them, so call `host?.openTopic?.(…)`).
+ * an older host lacks them, so call `host?.openTopic?.(…)`);
+ * `updateSection` and `updateSettingsPage`, to rename a section or a settings
+ * page at runtime (#666; call `host.updateSection?.(…)`).
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always

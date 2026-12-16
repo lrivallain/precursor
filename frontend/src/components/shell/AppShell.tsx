@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { ArchivePanel } from "../ArchivePanel";
 import { CommandPalette } from "../CommandPalette";
@@ -15,7 +15,7 @@ import { agentListStore } from "../../lib/agentListStore";
 import { useAppNotifications } from "../../lib/appNotifications";
 import { useStoreVersion } from "../../lib/externalStore";
 import { subscribeModelPresetSettingsOpen } from "../../lib/modelPresetSettingsOpen";
-import { resolveSections, type SectionPlugin } from "../../lib/plugins";
+import { registeredSections, resolveSections, sectionChanges, type SectionPlugin } from "../../lib/plugins";
 import { paletteActions } from "../../lib/paletteActions";
 import { usePluginDescriptors } from "../../lib/pluginStore";
 import { rolesStore } from "../../lib/rolesStore";
@@ -91,7 +91,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   // fetch resolves. Held in a store so toggling a plugin in Settings updates
   // the sidebar, home launcher, palette and router at once.
   const pluginDescriptors = usePluginDescriptors();
-  const enabledSections = useMemo(() => resolveSections(pluginDescriptors), [pluginDescriptors]);
+  // Re-resolved when a plugin renames its section (`updateSection`), so every
+  // workspace reading it through `useShell()` follows, mounted tabs included.
+  const registered = useSyncExternalStore(sectionChanges.subscribe, registeredSections);
+  const enabledSections = useMemo(
+    () => resolveSections(pluginDescriptors, registered),
+    [pluginDescriptors, registered],
+  );
   useInstanceFavicon();
   useEffect(() => {
     void skillsStore.load();
