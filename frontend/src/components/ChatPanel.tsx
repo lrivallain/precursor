@@ -7,6 +7,7 @@ import { ComposerNotices, TranscriptMessage, TranscriptTail } from "./Conversati
 import { Composer } from "./Composer";
 import { ComposerApprovalControl } from "./ComposerApprovalControl";
 import { ComposerModelControls } from "./ComposerModelControls";
+import { ComposerPluginActions } from "./ComposerPluginActions";
 import { ChatStatsPanel } from "./ChatStatsPanel";
 import { useSideChats } from "./SideChatsSection";
 import { useTopicStepPlans } from "./steps/TopicStepPlansSection";
@@ -763,12 +764,7 @@ export function ChatPanel({ topic, onTopicUpdated, onArchived, onNavigateTopic, 
 
       <div className="border-t border-border p-3 pb-safe">
         <div className="mx-auto space-y-2" style={{ maxWidth: chatWidth }}>
-          <RewindBar
-            timeline={conv.timeline}
-            rewind={conv.rewind}
-            streaming={streaming}
-            scrollRef={conv.scrollRef}
-          />
+          <RewindBar timeline={conv.timeline} rewind={conv.rewind} streaming={streaming} scrollRef={conv.scrollRef} />
           <ComposerNotices deletion={conv.deletion} conversation={{ kind: "topic", id: topic.id, publicId: topic.public_id }} />
           <ConversationNotes
             notes={conv.notes}
@@ -835,6 +831,7 @@ export function ChatPanel({ topic, onTopicUpdated, onArchived, onNavigateTopic, 
             height={composerHeight}
             onResizeStart={onComposerResize}
             focusToken={composerFocusToken}
+            toolbarActions={<ComposerPluginActions conversation={{ kind: "topic", id: topic.id, publicId: topic.public_id }} />}
             toolbarStart={
               <>
                 <ComposerModelControls conversation={{ kind: "topic", id: topic.id, selection: topic.llm_selection, onUpdated: onTopicUpdated }} />

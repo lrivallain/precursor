@@ -558,6 +558,7 @@ precursor.registerComposerPlugin?.({
 | `id` | Unique; registering the same id again replaces the entry. |
 | `Strip` | Rendered right above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live, non-persisted state; `conversation` keeps its identity while the conversation does. Return `null` for the conversations it has nothing for. Re-render it from your own store: the host only re-renders it with the composer. A strip that throws renders nothing. |
 | `onSend(text, conversation)` | Offered the typed text (trimmed) before the normal send; may be async. Return `true` when the plugin took it: the composer clears and no assistant turn starts. Return `false` and the normal send runs. Plugins are asked in registration order, the first `true` wins, and a handler that throws counts as `false`. |
+| `actions` | Icon buttons in the composer's toolbar, next to the microphone, in every topic and chat (below). |
 
 `onSend` is never offered a slash command (those run in the app) or a message
 with attachments (only an assistant turn reads files): both take the normal
@@ -567,6 +568,40 @@ meanwhile stays in the composer; if they edited the draft and the plugin
 declines, nothing is sent (the next send uses the new text). Dictation stops
 when the text is offered. The plugin persists what it took, if it wants it in
 the transcript.
+
+**Actions** add a button to the toolbar of every topic's and chat's composer,
+in a pane, a tab or a `ChatView`: a voice session about the conversation, say.
+
+```tsx
+import { AudioLines } from "lucide-react";
+
+precursor.registerComposerPlugin?.({
+  id: "jarvis",
+  actions: [
+    {
+      id: "talk",
+      label: "Talk about this with Jarvis",
+      icon: AudioLines,
+      run: (conversation) => voice.start({ about: conversation }),
+      visible: ({ kind }) => kind === "chat", // chats only
+    },
+  ],
+});
+```
+
+| Field | Purpose |
+| --- | --- |
+| `id` | Unique within the plugin. |
+| `label` | The button's tooltip and accessible name. |
+| `icon` | A component taking `size` and `className` (a `lucide-react` icon fits). |
+| `run(conversation)` | Called on click or keyboard activation with the composer's conversation (`kind`, `id`, `publicId`); may be async. That button ignores clicks until a returned promise settles (each copy of the composer on its own: guard in `run` if it must never run twice). A throw or a rejection is logged and goes no further. |
+| `visible(conversation)` | Optional; return `false` to hide the button for that conversation. Checked when the composer renders and whenever a composer plugin registers, so it suits facts that hold for the conversation; to show or hide on your own state, pass the same entry object to `registerComposerPlugin` again when that state changes: it re-checks every composer, and keeping the object keeps the buttons (and a `run` in progress) and the first unregister function working. A throw hides it. |
+
+Buttons follow plugin registration order, then the order of `actions`. A
+button whose icon throws is hidden, a malformed entry is skipped (both logged),
+and unregistering the plugin removes its buttons. On a narrow toolbar (a
+phone, a side pane) they keep their icon and take less padding. `actions` is
+newer than `registerComposerPlugin`; an older host ignores it.
 
 ### Building a plugin frontend
 

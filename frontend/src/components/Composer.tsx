@@ -68,6 +68,8 @@ interface Props {
    *  model + reasoning-effort pickers). Omitted for surfaces that don't use the
    *  global LLM model (e.g. SDK agent sessions). */
   toolbarStart?: React.ReactNode;
+  /** Buttons rendered next to the microphone (the plugins' composer actions). */
+  toolbarActions?: React.ReactNode;
   /** The model's suggested replies: Tab inserts them in an empty composer, Tab again cycles. */
   replies?: readonly string[];
 }
@@ -101,6 +103,7 @@ export function Composer({
   autoFocus = false,
   disabled = false,
   toolbarStart,
+  toolbarActions,
   replies,
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -431,6 +434,7 @@ export function Composer({
                 <Sparkles size={18} />
               )}
             </button>
+            <ComposerCompactProvider value={compact}>{toolbarActions}</ComposerCompactProvider>
             {speech.supported && speech.listening && (
               <span className="flex items-center gap-1.5 pl-1 pr-1.5 text-[11px] text-red-500">
                 <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-red-500 animate-pulse" />

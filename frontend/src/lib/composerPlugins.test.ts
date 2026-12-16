@@ -31,6 +31,18 @@ describe("composer plugin registry", () => {
     unsubscribe();
   });
 
+  it("re-checks every composer when the same entry registers again, and the first unregister still works", () => {
+    const listener = vi.fn();
+    const unsubscribe = composerPluginStore.subscribe(listener);
+    const plugin = { id: "a" };
+    const off = register(plugin);
+    register(plugin);
+    expect(listener).toHaveBeenCalledTimes(2);
+    off();
+    expect(composerPluginStore.all()).toEqual([]);
+    unsubscribe();
+  });
+
   it("replaces a plugin registered again under the same id", () => {
     register({ id: "a" });
     const second = { id: "a", onSend: () => true };
