@@ -84,12 +84,14 @@ class TurnOptions:
     the model of this turn only (the conversation keeps its own). ``attended``:
     someone is there to answer, so in a topic too a parked call waits for them
     (no unattended deadline) and a new turn moves on from one left parked, as a
-    chat's turns always do."""
+    chat's turns always do. ``public_id``: the turn runs only if the
+    conversation still has it (an id SQLite reused since names another one)."""
 
     on_text: TextListener | None = None
     servers: frozenset[str] | None = None
     selection: ConversationLLMSelection | None = None
     attended: bool = False
+    public_id: str | None = None
 
 
 _NO_OPTIONS = TurnOptions()
@@ -305,7 +307,7 @@ async def _run(
             container = await session.get(Topic, container_id)
         else:
             container = await session.get(Chat, container_id)
-        if container is None:
+        if container is None or options.public_id not in (None, container.public_id):
             logger.warning("Headless run for missing %s %s", kind, container_id)
             return result
 

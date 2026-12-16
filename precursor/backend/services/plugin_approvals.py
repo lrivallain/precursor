@@ -42,6 +42,7 @@ from precursor.backend.services.plugin_targets import (
     Conversation,
     PluginConversationError,
     TurnKind,
+    chat_id_alias,
     load_target,
     target_of,
     turn_model,
@@ -113,6 +114,7 @@ def _pending(row: ToolApproval) -> PendingApproval:
     )
 
 
+@chat_id_alias
 async def pending_approvals(
     session: AsyncSession, owner: str, conversation: Conversation
 ) -> list[PendingApproval]:
@@ -127,6 +129,7 @@ async def pending_approvals(
     return [_pending(r) for r in rows if r.status == APPROVAL_PENDING]
 
 
+@chat_id_alias
 async def decide_approval(
     session: AsyncSession,
     owner: str,
@@ -327,6 +330,7 @@ def _outcome(task: asyncio.Task[Any], heard: _Heard) -> AssistantAnswer:
     return AssistantAnswer(heard.reply or "", heard.awaiting_approval)
 
 
+@chat_id_alias
 async def resume_assistant(
     owner: str,
     conversation: Conversation,

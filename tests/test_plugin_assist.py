@@ -257,7 +257,7 @@ async def test_ask_assistant_waits_for_the_turn_running_in_the_chat(
 
     async def fake_turn(chat_id: int, _prompt: str, **_kw: Any) -> Any:
         seen_busy.append(turn_lifecycle.is_busy("chat", chat_id))
-        return SimpleNamespace(reply="ok", awaiting_approval=False)
+        return SimpleNamespace(user_message_id=1, reply="ok", awaiting_approval=False)
 
     monkeypatch.setattr(turn, "run_chat_turn", fake_turn)
     chat, holding = await _busy_chat(0.3)

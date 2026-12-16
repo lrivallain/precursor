@@ -35,6 +35,7 @@ from precursor.backend.services.plugin_targets import (
     ConversationRef,
     PluginConversationError,
     TurnKind,
+    chat_id_alias,
     conversation_ref,
     load_target,
     target_of,
@@ -263,6 +264,7 @@ class AssistantAnswer:
     awaiting_approval: bool
 
 
+@chat_id_alias
 async def ask_assistant(
     conversation: Conversation,
     prompt: str,
@@ -323,7 +325,13 @@ async def ask_assistant(
         await load_target(session, conversation)
         selection = await turn_model(session, model)
     options = turn.TurnOptions(
-        on_text, frozenset(servers) if servers is not None else None, selection, attended=True
+        on_text,
+        frozenset(servers) if servers is not None else None,
+        selection,
+        attended=True,
+        # Checked again when the turn loads it: SQLite may reuse a row's id
+        # while a busy conversation is waited for.
+        public_id=conversation.public_id if isinstance(conversation, ConversationRef) else None,
     )
     run = turn.run_topic_turn if target == "topic" else turn.run_chat_turn
     deadline = anyio.current_time() + wait
@@ -353,4 +361,6 @@ async def ask_assistant(
         raise PluginConversationError(f"That {target} is already answering something.") from exc
     except TurnStopped as exc:
         raise PluginConversationError("The turn was stopped.") from exc
+    if result.user_message_id is None:  # deleted (or replaced) meanwhile: nothing stored
+        raise PluginConversationError(f"{target} not found")
     return AssistantAnswer(result.reply or "", result.awaiting_approval)

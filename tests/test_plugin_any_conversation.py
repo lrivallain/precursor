@@ -182,7 +182,10 @@ async def test_plugin_conversations_lists_topics_and_chats_by_kind_prefix() -> N
                 await plugin_api.plugin_conversations(session, bad)
 
 
-async def test_the_chat_id_forms_still_work(monkeypatch: pytest.MonkeyPatch) -> None:
+async def _parking_chat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[str, plugin_api.ConversationRef]:
+    """A new plugin's chat whose first turn parks on an intent, then answers "Done."."""
     provider = fakes._ScriptedProvider(_intents("i1"), fakes._answer("Done."))
     fakes._install_provider(monkeypatch, provider)
     fakes._install_mcp(monkeypatch)
@@ -193,6 +196,12 @@ async def test_the_chat_id_forms_still_work(monkeypatch: pytest.MonkeyPatch) -> 
         assert chat is not None
         chat.approval_policy = "balanced"
         await session.commit()
+    return owner, ref
+
+
+async def test_the_chat_id_forms_still_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    owner, ref = await _parking_chat(monkeypatch)
+    async with SessionLocal() as session:
         await plugin_api.append_chat_message(session, ref.id, "user", "Hi", kind="jarvis.voice")
         assert await plugin_api.recent_chat_messages(session, ref.id) == (
             await plugin_api.recent_messages(session, ref)
@@ -235,3 +244,38 @@ async def test_a_resume_runs_on_the_model_it_is_given(monkeypatch: pytest.Monkey
     async with SessionLocal() as session:
         row = await session.get(Topic, topic.id)
         assert row is not None and row.llm_selection is None
+
+
+async def test_a_conversation_replaced_while_waiting_gets_no_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The turn checks the public id itself: SQLite may reuse a row's id while
+    a busy conversation is waited for, after the upfront check passed."""
+    from precursor.backend.services import plugin_conversations
+
+    fakes._install_provider(monkeypatch, fakes._ScriptedProvider(fakes._answer("Lost.")))
+    fakes._install_mcp(monkeypatch)
+    topic = await _topic()
+    replaced = dataclasses.replace(topic, public_id="an-older-row")
+
+    async def passes(_session: object, _conversation: object) -> None:
+        return None
+
+    monkeypatch.setattr(plugin_conversations, "load_target", passes)
+    with pytest.raises(plugin_api.PluginConversationError, match="topic not found"):
+        await plugin_api.ask_assistant(replaced, "Not for this topic")
+    assert await _rows(topic.id) == []
+
+
+async def test_chat_id_is_still_accepted_by_keyword(monkeypatch: pytest.MonkeyPatch) -> None:
+    owner, ref = await _parking_chat(monkeypatch)
+
+    assert (await plugin_api.ask_assistant(chat_id=ref.id, prompt="Go")).awaiting_approval
+    async with SessionLocal() as session:
+        (waiting,) = await plugin_api.pending_approvals(session, owner, chat_id=ref.id)
+        await plugin_api.decide_approval(
+            session, owner, chat_id=ref.id, approval_id=waiting.id, approve=True
+        )
+        with pytest.raises(TypeError, match="both chat_id and conversation"):
+            await plugin_api.pending_approvals(session, owner, chat_id=ref.id, conversation=ref)
+    assert (await plugin_api.resume_assistant(owner, chat_id=ref.id)).reply == "Done."
