@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { actionName, composerActionsFor, runComposerAction } from "./composerActions";
 import type { ComposerAction, ComposerPlugin } from "./composerPlugins";
+import type { OverlayHost } from "./plugins";
 
 const topic = { kind: "topic" as const, id: 3, publicId: "t-3" };
 const chat = { kind: "chat" as const, id: 7, publicId: "c-7" };
 const Icon = () => null;
+const noop = () => {};
+const host: OverlayHost = { activeSection: "topics", openSection: noop, openTopic: noop, openChat: noop, openAgent: noop };
 
 function action(id: string, extra: Partial<ComposerAction> = {}): ComposerAction {
   return { id, label: id, icon: Icon, run: () => {}, ...extra };
@@ -75,10 +78,10 @@ describe("composerActionsFor", () => {
 });
 
 describe("runComposerAction", () => {
-  it("runs the action with the conversation", async () => {
+  it("runs the action with the conversation and the host", async () => {
     const run = vi.fn();
-    await runComposerAction({ pluginId: "p", action: action("go", { run }) }, chat);
-    expect(run).toHaveBeenCalledWith(chat);
+    await runComposerAction({ pluginId: "p", action: action("go", { run }) }, chat, host);
+    expect(run).toHaveBeenCalledWith(chat, host);
   });
 
   it("logs a run that throws or rejects instead of failing", async () => {
@@ -89,8 +92,8 @@ describe("runComposerAction", () => {
       },
     });
     const rejects = action("b", { run: () => Promise.reject(new Error("async")) });
-    await expect(runComposerAction({ pluginId: "p", action: throws }, topic)).resolves.toBeUndefined();
-    await expect(runComposerAction({ pluginId: "p", action: rejects }, topic)).resolves.toBeUndefined();
+    await expect(runComposerAction({ pluginId: "p", action: throws }, topic, host)).resolves.toBeUndefined();
+    await expect(runComposerAction({ pluginId: "p", action: rejects }, topic, host)).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledTimes(2);
   });
 });

@@ -2,12 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./api", () => ({
   api: {
-    chats: { markRead: vi.fn(async () => undefined), list: vi.fn(async () => []) },
+    chats: {
+      markRead: vi.fn(async () => undefined),
+      list: vi.fn(async () => []),
+      get: vi.fn(async (id: number) => ({ id })),
+    },
     topics: { markRead: vi.fn(async () => undefined), tree: vi.fn(async () => []) },
     agents: { markRead: vi.fn(async () => undefined), list: vi.fn(async () => []) },
   },
 }));
 
+import { api } from "./api";
+import { overlayHost } from "./overlayHost";
 import { openChat, openTopic } from "./sideChats";
 import { openStepPlan } from "./stepPlans";
 import { openWorkspaceFile } from "./workspaceLink";
@@ -125,5 +131,31 @@ describe("palette actions", () => {
   it("start with an empty query when no workspace is active", () => {
     while (cleanups.length) cleanups.pop()!();
     expect(paletteActions.initialQuery()).toBe("");
+  });
+});
+
+describe("a plugin's overlay host", () => {
+  it("opens a section, a topic, a chat or an agent in the active workspace only", async () => {
+    cleanups.push(installWorkspaceEvents());
+    const host = overlayHost("topics");
+    host.openSection("kanban");
+    host.openTopic(3);
+    host.openChat(4);
+    host.openAgent(5);
+    await vi.waitFor(() => expect(active.openChat).toHaveBeenCalled());
+    expectOnlyActive("changeMode", "kanban");
+    expectOnlyActive("openTopic", 3);
+    expectOnlyActive("openChat", { id: 4 });
+    expectOnlyActive("openAgentEvent", { id: 5, topicId: undefined });
+  });
+
+  it("logs a chat it can't load instead of throwing", async () => {
+    cleanups.push(installWorkspaceEvents());
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(api.chats.get).mockRejectedValueOnce(new Error("404"));
+    overlayHost("topics").openChat(99);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+    expect(active.openChat).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

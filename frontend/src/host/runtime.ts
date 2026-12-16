@@ -169,7 +169,10 @@ export type {
  * before use, a named import of a missing export fails to load): `registerOverlay`,
  * `SectionHost.openChat`, `openAgent`, `setPageTitle`, `registerMessageKind`,
  * `ChatView`, `registerComposerPlugin`, `Select`, `registerQuickAction`; `MessageKindSender`'s `avatar`,
- * `tone`, `badge` and `replyBadge`, `ComposerPlugin`'s `actions` (an older host ignores them).
+ * `tone`, `badge` and `replyBadge`, `ComposerPlugin`'s `actions` (an older host ignores them);
+ * `OverlayHost.openTopic`, `openChat` and `openAgent`, and the same host as
+ * `ComposerStripProps.host` and `ComposerAction.run`'s second argument (#663;
+ * an older host lacks them, so call `host?.openTopic?.(…)`).
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always

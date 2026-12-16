@@ -302,14 +302,26 @@ export function resolveSettingsPages(
 }
 
 /**
- * What an overlay gets from core: where the user is, and a way to take them
- * to the plugin's section.
+ * What an overlay, a quick action and a composer strip or action get from
+ * core: where the user is, and ways to take them elsewhere in the app.
  */
 export interface OverlayHost {
-  /** The section on screen in the focused tab (a core mode or a plugin section id). */
+  /**
+   * The section on screen in the focused tab (a core mode or a plugin section
+   * id). For a composer strip or action, the section of the view it sits in.
+   */
   activeSection: string;
   /** Open a section in the focused tab (the plugin's own, typically). */
   openSection: (id: string) => void;
+  /**
+   * Open a topic, a chat or an agent (by its numeric id) in the focused tab,
+   * which switches section, or bring up the tab already showing it. Added
+   * without an API bump (#663), so call them as `host.openTopic?.(…)` to keep
+   * working on older hosts.
+   */
+  openTopic: (topicId: number) => void;
+  openChat: (chatId: number) => void;
+  openAgent: (agentId: number) => void;
 }
 
 /**
