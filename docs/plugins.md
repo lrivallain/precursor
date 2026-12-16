@@ -366,6 +366,15 @@ rendered elsewhere, or an older host without the field), `sharedSave` is
 `false` or missing and the page saves on its own as before. A settings page
 that doesn't use the hook is unchanged: it owns its saving.
 
+A settings page that throws while rendering doesn't take the Settings panel
+down. The page is replaced by a short message (the page failed to load, see the
+browser console, with a link to the **Plugins** tab to turn the plugin off),
+and the error is logged as `plugin settings page "<id>"`. Its unsaved draft
+(the one `usePluginSettings` keeps under the page's `id`) is dropped, so it
+doesn't keep the panel dirty. Leaving the tab and coming back tries the page
+again, and so does registering a new component under the same id (a fixed
+build).
+
 Values are stored as **one opaque JSON object per plugin**, at
 `/api/plugins/installed/<id>/settings` (and `plugin.<id>` in the settings table).
 Core never looks inside it, which is the point: a plugin can add, rename and drop

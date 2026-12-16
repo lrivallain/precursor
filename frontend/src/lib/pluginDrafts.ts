@@ -77,6 +77,15 @@ export class PluginDrafts extends VersionedStore {
     this.update(id, label === undefined ? { value } : { value, label });
   }
 
+  /**
+   * Drop a plugin's draft, edits included: its page failed, so they can be
+   * neither seen nor fixed and must not keep the panel dirty (#672). The next
+   * mount of the page loads its settings again.
+   */
+  discard(id: string): void {
+    if (this.drafts.delete(id)) this.notify();
+  }
+
   /** Whether any held draft differs from what was last loaded or saved. */
   anyDirty(): boolean {
     return [...this.drafts.values()].some(isDraftDirty);

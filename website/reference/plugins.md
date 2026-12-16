@@ -210,6 +210,10 @@ switching tabs until the panel closes. `sharedSave` is `true` there, so the page
 can drop its own Save button; `save()` keeps working for a page that keeps one.
 Elsewhere, or on an older host, `sharedSave` is `false` or missing.
 
+A page that throws is replaced by a message (see the console, turn the plugin
+off under **Plugins**) and the rest of the panel stays usable; its unsaved draft
+is dropped. Reopening the tab tries the page again.
+
 Values are **one opaque JSON document per plugin** at
 `/api/plugins/installed/<id>/settings` (`plugin.<id>` in the settings table).
 `PUT` replaces the whole document. The backend reads the same document:

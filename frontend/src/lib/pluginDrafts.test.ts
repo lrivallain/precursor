@@ -243,3 +243,36 @@ describe("save errors", () => {
     expect(joinSaveErrors(null, [])).toBeNull();
   });
 });
+
+describe("PluginDrafts.discard (a settings page that failed, #672)", () => {
+  it("drops an edited draft, so the panel is clean again", () => {
+    const drafts = store();
+    drafts.adopt("jarvis", "Jarvis", { voice: "alloy" });
+    drafts.edit("jarvis", { voice: "echo" });
+    drafts.discard("jarvis");
+    expect(drafts.get("jarvis")).toBeUndefined();
+    expect(drafts.anyDirty()).toBe(false);
+    expect(needsLoad(drafts.get("jarvis"))).toBe(true);
+  });
+
+  it("leaves the footer's Save nothing to write for it", async () => {
+    const put = vi.fn(async () => ({}));
+    const drafts = store(put);
+    drafts.adopt("jarvis", "Jarvis", { voice: "alloy" });
+    drafts.edit("jarvis", { voice: "echo" });
+    drafts.discard("jarvis");
+    expect(await drafts.saveAll()).toEqual([]);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("notifies only when it held a draft", () => {
+    const drafts = store();
+    drafts.adopt("a", "A", { x: 1 });
+    const listener = vi.fn();
+    drafts.subscribe(listener);
+    drafts.discard("missing");
+    expect(listener).not.toHaveBeenCalled();
+    drafts.discard("a");
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
