@@ -274,8 +274,8 @@ async def _prepared(
         chat_id=row.id if kind == "chat" else None,
         selection=selection,
     )
-    # As a headless turn: only the workspace tools of Precursor's own server,
-    # and only the servers the plugin keeps.
+    # As a headless turn: only the workspace and canvas tools of Precursor's own server
+    # (HEADLESS_PRECURSOR_TOOLS), and only the servers the plugin keeps.
     settings = replace(
         settings,
         restrict_precursor=True,

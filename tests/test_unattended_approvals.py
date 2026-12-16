@@ -253,7 +253,7 @@ async def test_headless_resume_offers_the_same_tools_as_the_scheduled_pass(
             description=name,
             input_schema={"type": "object", "properties": {}},
         )
-        for name in ("post_message", "read_workspace_file")
+        for name in ("post_message", "read_workspace_file", "write_canvas")
     ]
     _install_mcp(monkeypatch, tools=[_WRITE, *own])
     topic_id = await _topic()
@@ -266,3 +266,4 @@ async def test_headless_resume_offers_the_same_tools_as_the_scheduled_pass(
     assert first == resumed
     assert not any("post_message" in name for name in resumed)
     assert any("read_workspace_file" in name for name in resumed)
+    assert any("write_canvas" in name for name in resumed)
