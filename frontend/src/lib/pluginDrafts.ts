@@ -22,12 +22,22 @@ export interface PluginDraft {
   saving: boolean;
   /** A load error, or the error of a save the page started with `save()`. */
   error: string | null;
+  /** False when the load failed and `value` holds the defaults. */
+  loaded: boolean;
 }
 
 export type PutPluginSettings = (id: string, values: PluginValues) => Promise<unknown>;
 
 export function isDraftDirty(draft: PluginDraft): boolean {
   return JSON.stringify(draft.value) !== draft.saved;
+}
+
+/**
+ * Whether a page should (re)load its settings: nothing is held yet, or the
+ * last load failed and the user hasn't edited the defaults since.
+ */
+export function needsLoad(draft: PluginDraft | undefined): boolean {
+  return !draft || (!draft.loaded && !isDraftDirty(draft));
 }
 
 /** A plugin's save error as the footer shows it, named after its page. */
@@ -52,15 +62,17 @@ export class PluginDrafts extends VersionedStore {
     return this.drafts.get(id);
   }
 
-  /** Record a page's loaded settings, unless a draft for it is already held. */
+  /** Record a page's loaded settings, unless a draft worth keeping is held (see `needsLoad`). */
   adopt(id: string, label: string, value: PluginValues, error: string | null = null): void {
-    if (this.drafts.has(id)) return;
-    this.drafts.set(id, { label, value, saved: JSON.stringify(value), saving: false, error });
+    if (!needsLoad(this.drafts.get(id))) return;
+    const saved = JSON.stringify(value);
+    this.drafts.set(id, { label, value, saved, saving: false, error, loaded: error === null });
     this.notify();
   }
 
-  edit(id: string, value: PluginValues): void {
-    this.update(id, { value });
+  /** `label` follows the page's current one, which a plugin may change at runtime. */
+  edit(id: string, value: PluginValues, label?: string): void {
+    this.update(id, label === undefined ? { value } : { value, label });
   }
 
   /** Whether any held draft differs from what was last loaded or saved. */
@@ -74,9 +86,12 @@ export class PluginDrafts extends VersionedStore {
     this.update(id, { error });
   }
 
-  /** The footer's Save: every changed draft; returns the errors, named. */
+  /**
+   * The footer's Save: every changed draft; returns the errors, named. A draft
+   * the page is already saving is left to that save.
+   */
   async saveAll(): Promise<string[]> {
-    const ids = [...this.drafts].filter(([, draft]) => isDraftDirty(draft)).map(([id]) => id);
+    const ids = [...this.drafts].filter(([, draft]) => isDraftDirty(draft) && !draft.saving).map(([id]) => id);
     const results = await Promise.all(ids.map(async (id) => ({ id, error: await this.send(id) })));
     const errors: string[] = [];
     for (const { id, error } of results) {

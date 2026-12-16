@@ -13,7 +13,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { api, apiErrorMessage } from "./api";
-import { isDraftDirty, type PluginDraft, type PluginDrafts, type PluginValues } from "./pluginDrafts";
+import { isDraftDirty, needsLoad, type PluginDraft, type PluginDrafts, type PluginValues } from "./pluginDrafts";
 
 export interface PluginSettingsState<T> {
   /** `null` until the first load resolves. */
@@ -64,16 +64,26 @@ function useSharedDraft<T extends Record<string, unknown>>(
   const label = scope?.label ?? pluginId;
 
   useEffect(
-    // A draft kept from an earlier visit to this tab wins over a reload.
-    () => (drafts && !drafts.get(pluginId) ? loadDraft(drafts, pluginId, label, defaults) : undefined),
+    // A draft kept from an earlier visit to this tab wins over a reload,
+    // unless its load failed and it is still untouched.
+    () => (drafts && needsLoad(drafts.get(pluginId)) ? loadDraft(drafts, pluginId, label, defaults) : undefined),
     // `defaults` is a literal at the call site; see `useOwnDraft`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [drafts, pluginId],
   );
 
-  const setValue = useCallback((next: T) => drafts?.edit(pluginId, next), [drafts, pluginId]);
+  const setValue = useCallback(
+    (next: T) => drafts?.edit(pluginId, nextValue(next, drafts.get(pluginId)?.value), label),
+    [drafts, pluginId, label],
+  );
   const save = useCallback(async () => drafts?.saveOne(pluginId), [drafts, pluginId]);
   return drafts && sharedState<T>(drafts.get(pluginId), setValue, save);
+}
+
+// The typed contract is a value, but outside the panel `setValue` is a
+// `useState` setter, so an untyped page may pass an updater: honour it here too.
+function nextValue(next: unknown, current: PluginValues | undefined): PluginValues {
+  return (typeof next === "function" ? next(current) : next) as PluginValues;
 }
 
 // Load a plugin's settings into the panel's drafts; returns the cancel.

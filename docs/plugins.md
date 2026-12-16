@@ -356,7 +356,10 @@ In the Settings panel, a page built on `usePluginSettings` joins the panel's
 form: the footer's **Save** writes its draft along with core's settings,
 closing the panel with the draft pending asks first, and a failed save shows in
 the footer, named after the page's label. The draft also survives switching to
-another tab and back, as a core tab's does, until the panel closes.
+another tab and back, as a core tab's does, until the panel closes. If the
+load fails, the page gets the defaults with `error` set and `dirty` false (so
+the footer's Save doesn't write the defaults over the stored settings), and it
+loads again the next time the tab opens, as long as nothing was edited.
 `sharedSave` is `true` there, so the page can leave out its own Save button;
 `save()` still works for a page that keeps one. Outside the panel (a page
 rendered elsewhere, or an older host without the field), `sharedSave` is

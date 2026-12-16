@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { joinSaveErrors, namedSaveError, PluginDrafts, type PutPluginSettings } from "./pluginDrafts";
+import { joinSaveErrors, namedSaveError, needsLoad, PluginDrafts, type PutPluginSettings } from "./pluginDrafts";
 
 function store(put: PutPluginSettings = vi.fn(async () => ({}))) {
   return new PluginDrafts(put);
@@ -31,7 +31,73 @@ describe("PluginDrafts dirty state", () => {
   });
 });
 
+describe("PluginDrafts after a failed load", () => {
+  it("holds the defaults as clean, so the footer's Save doesn't write them", () => {
+    const drafts = store();
+    drafts.adopt("a", "A", { x: 0 }, "Failed to load settings");
+    expect(drafts.get("a")?.error).toBe("Failed to load settings");
+    expect(drafts.anyDirty()).toBe(false);
+  });
+
+  it("loads again on the next visit while untouched", () => {
+    const drafts = store();
+    drafts.adopt("a", "A", { x: 0 }, "Failed to load settings");
+    expect(needsLoad(drafts.get("a"))).toBe(true);
+    drafts.adopt("a", "A", { x: 5 });
+    expect(drafts.get("a")).toMatchObject({ value: { x: 5 }, error: null, loaded: true });
+    expect(needsLoad(drafts.get("a"))).toBe(false);
+  });
+
+  it("keeps the user's edits over a later load", () => {
+    const drafts = store();
+    drafts.adopt("a", "A", { x: 0 }, "Failed to load settings");
+    drafts.edit("a", { x: 1 });
+    expect(needsLoad(drafts.get("a"))).toBe(false);
+    drafts.adopt("a", "A", { x: 5 });
+    expect(drafts.get("a")?.value).toEqual({ x: 1 });
+  });
+});
+
 describe("PluginDrafts.saveAll", () => {
+  it("names a failure after the page's current label", async () => {
+    const drafts = store(async () => {
+      throw new Error("boom");
+    });
+    drafts.adopt("a", "Old name", { x: 1 });
+    drafts.edit("a", { x: 2 }, "New name");
+    expect(await drafts.saveAll()).toEqual(["New name: boom"]);
+  });
+
+  it("saves the others when one fails, and clears an earlier error on success", async () => {
+    const put = vi.fn(async (id: string) => {
+      if (id === "bad") throw new Error("boom");
+    });
+    const drafts = store(put);
+    drafts.adopt("good", "Good", { x: 1 });
+    drafts.adopt("bad", "Bad", { x: 1 });
+    drafts.edit("good", { x: 2 });
+    drafts.edit("bad", { x: 2 });
+    put.mockRejectedValueOnce(new Error("first"));
+    await drafts.saveOne("good");
+    expect(drafts.get("good")?.error).toBe("first");
+    expect(await drafts.saveAll()).toEqual(["Bad: boom"]);
+    expect(drafts.get("good")).toMatchObject({ error: null, saved: JSON.stringify({ x: 2 }) });
+    expect(drafts.anyDirty()).toBe(true);
+  });
+
+  it("leaves a draft the page is already saving to that save", async () => {
+    let finish: () => void = () => {};
+    const put = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const drafts = store(put);
+    drafts.adopt("a", "A", { x: 1 });
+    drafts.edit("a", { x: 2 });
+    const own = drafts.saveOne("a");
+    expect(await drafts.saveAll()).toEqual([]);
+    expect(put).toHaveBeenCalledOnce();
+    finish();
+    await own;
+  });
+
   it("sends only the changed drafts and marks them saved", async () => {
     const put = vi.fn(async () => ({}));
     const drafts = store(put);
