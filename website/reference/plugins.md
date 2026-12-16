@@ -200,7 +200,7 @@ Values are **one opaque JSON document per plugin** at
 `PUT` replaces the whole document. The backend reads the same document:
 
 ```python
-from precursor.plugin_api import get_plugin_settings, read_plugin_settings
+from precursor.plugin_api import get_plugin_settings, read_plugin_settings, write_plugin_settings
 
 values = await get_plugin_settings("my-plugin")  # own session; works in the MCP subprocess
 values = await read_plugin_settings(session, "my-plugin")  # inside a request

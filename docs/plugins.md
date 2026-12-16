@@ -303,7 +303,7 @@ longer uses.
 The plugin's **backend** reads the same blob:
 
 ```python
-from precursor.plugin_api import get_plugin_settings, read_plugin_settings
+from precursor.plugin_api import get_plugin_settings, read_plugin_settings, write_plugin_settings
 
 values = await get_plugin_settings("my-plugin")  # opens its own session
 values = await read_plugin_settings(session, "my-plugin")  # inside a request
