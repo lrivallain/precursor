@@ -21,7 +21,13 @@ from precursor.backend.services import approvals
 from precursor.backend.services.app_settings import resolve_mcp_enabled
 from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.mcp.client import get_mcp_client_manager
-from precursor.backend.services.plugin_targets import PluginConversationError
+from precursor.backend.services.plugin_targets import (
+    Conversation,
+    PluginConversationError,
+    chat_id_alias,
+    load_target,
+    target_of,
+)
 from precursor.backend.services.turn_engine import format_tool_result
 from precursor.backend.services.workspaces import WORKSPACE_READ_TOOLS, WORKSPACE_WRITE_TOOLS
 
@@ -77,9 +83,10 @@ async def tool_servers(session: AsyncSession) -> list[ToolServer]:
     return servers
 
 
+@chat_id_alias
 async def call_tool(
     session: AsyncSession,
-    chat_id: int,
+    conversation: Conversation,
     server: str,
     tool: str,
     arguments: dict[str, Any] | None = None,
@@ -90,10 +97,14 @@ async def call_tool(
 
     No model is involved. Refused with ``PluginConversationError``: a server
     that isn't enabled (or is Precursor's own: use ``plugin_api``), an unknown
-    tool, a tool that may change data, a call the approval rules of the
-    plugin's chat ``chat_id`` would hold for the user, a server that can't be
-    reached (a broken one is skipped at once, #644), an error result, or no
-    result within ``timeout`` seconds.
+    tool, a tool that may change data, a call the approval rules of
+    ``conversation`` would hold for the user, an unknown conversation (or an
+    agent), a server that can't be reached (a broken one is skipped at once,
+    #644), an error result, or no result within ``timeout`` seconds.
+
+    ``conversation`` is the topic or chat the call is made for (the one a voice
+    session is held in, say), or a chat by its id: its policy and its allow and
+    ask rules decide, as they would for a tool call of its own turn.
     """
     enabled = await resolve_mcp_enabled(session)
     if server == _PRECURSOR_SERVER or not enabled.get(server):
@@ -103,7 +114,9 @@ async def call_tool(
         encoded = json.dumps(args)
     except (TypeError, ValueError) as exc:
         raise PluginConversationError(f"Arguments for {server}.{tool} aren't JSON: {exc}") from exc
-    gate = await approvals.build_gate(session, "chat", chat_id)
+    await load_target(session, conversation)
+    kind, container_id = target_of(conversation)
+    gate = await approvals.build_gate(session, kind, container_id)
     # The turn's own token: without it the GitHub server's warm worker would be
     # retired for an unauthenticated one.
     token = await resolve_github_token(session)
@@ -118,7 +131,7 @@ async def call_tool(
                 # it no longer offers, or now marks as mutating, is refused.
                 found = _connected_tool(active.tools, server, tool)
                 _check(gate, found, server, tool, encoded)
-                logger.info("Plugin tool call: %s.%s (chat %s)", server, tool, chat_id)
+                logger.info("Plugin tool call: %s.%s (%s %s)", server, tool, kind, container_id)
                 result = await active.call_tool(server, tool, args)
     except PluginConversationError:
         raise
@@ -140,7 +153,7 @@ def _connected_tool(tools: list[Any], server: str, tool: str) -> Any:
 
 
 def _check(gate: approvals.ApprovalGate, found: Any, server: str, tool: str, encoded: str) -> None:
-    """Refuse a call that may change data, or that the chat's rules would hold."""
+    """Refuse a call that may change data, or that the conversation's rules would hold."""
     if not approvals.is_read_only(server, tool, found):
         raise PluginConversationError(
             f"{server}.{tool} may change data: only read-only tools run here."
