@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import anyio
@@ -32,6 +32,10 @@ logger = logging.getLogger(__name__)
 class ToolInfo:
     name: str
     description: str
+    #: Whether ``call_tool`` may run it (it can't change anything).
+    read_only: bool = False
+    #: Its arguments, as the server describes them (JSON Schema).
+    input_schema: dict[str, Any] = field(default_factory=dict, compare=False)
 
 
 @dataclass(frozen=True)
@@ -59,7 +63,12 @@ async def tool_servers(session: AsyncSession) -> list[ToolServer]:
         if not enabled.get(entry.name) or not entry.tools or entry.state == "error":
             continue
         tools = [
-            ToolInfo(t.name, _first_line(t.description))
+            ToolInfo(
+                t.name,
+                _first_line(t.description),
+                read_only=approvals.is_read_only(entry.name, t.name, t),
+                input_schema=getattr(t, "input_schema", None) or {},
+            )
             for t in entry.tools
             if entry.name != _PRECURSOR_SERVER or t.name in _HEADLESS_PRECURSOR_TOOLS
         ]

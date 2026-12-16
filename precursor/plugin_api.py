@@ -29,6 +29,9 @@ from precursor.backend.plugins.settings import (
 from precursor.backend.plugins.settings import (
     read_settings as read_plugin_settings,
 )
+from precursor.backend.plugins.settings import (
+    write_settings as write_plugin_settings,
+)
 from precursor.backend.schemas.issues import IssueComment, IssueDetail, IssueLabel
 from precursor.backend.services.app_settings import (
     resolve_global_github_repo,
@@ -173,5 +176,6 @@ __all__ = [
     "send_to_conversation",
     "start_conversation",
     "tool_servers",
+    "write_plugin_settings",
     "write_html_canvas",
 ]

@@ -75,7 +75,7 @@ def register(registry: PluginRegistry) -> None:
 | `PluginRegistry`, `FrontendExtension` | registration |
 | `get_session`, `SessionLocal` | DB session in a route / outside a request |
 | `get_settings`, `Settings` | process settings |
-| `get_plugin_settings`, `read_plugin_settings` | the plugin's own [settings](#settings-pages) |
+| `get_plugin_settings`, `read_plugin_settings`, `write_plugin_settings` | the plugin's own [settings](#settings-pages) |
 | `Topic` | the topic model |
 | `GitHubClient`, `GitHubInsufficientScopeError`, `GitHubRepoNotAccessibleError`, `IssueDetail`, `IssueComment`, `IssueLabel` | GitHub access and shared read models |
 | `require_github_repo`, `require_github_token`, `resolve_github_token`, `resolve_global_github_repo`, `resolve_issue_associations_enabled` | the same guards and resolvers core uses, so errors match |
@@ -89,7 +89,7 @@ def register(registry: PluginRegistry) -> None:
 | `search_hits`, `SearchHit` | IQ's matches (kind, title, excerpt, link) for the plugin's own display |
 | `ask_assistant`, `AssistantAnswer` | one turn of the app's assistant in a plugin's chat, with the user's MCP servers; tells when a tool awaits approval; a turn past its `timeout` is stopped; `kind=` stores the prompt with a [message kind](#message-kinds); `on_text=` hears the reply as it streams, `servers=` keeps only some of the enabled tool servers, `model_prompt=` is what the model reads instead of the stored prompt |
 | `create_chat`, `owned_chats`, `rename_chat`, `archive_chat`, `discard_chat`, `OwnedChat` | chats a plugin starts and lists (one per session, say), limited to its own; `discard_chat` deletes one nothing was said in, with its canvases |
-| `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and their tools, so a plugin's model knows when to delegate |
+| `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and their tools (read-only or not, with their arguments), so a plugin's model knows when to delegate or what to read with `call_tool` |
 | `call_tool` | one read-only tool of an enabled server, no model involved (refuses tools that may change data and calls the chat's approval rules would hold) |
 | `generate_text`, `LLMCallFailed` | one tool-less completion with the app's chat model |
 | `write_html_canvas`, `CanvasRef`, `CanvasError`, `canvas_guide` | store an HTML canvas of an existing conversation (embed block, `/raw` URL; refuses a moved canvas) and the guide for writing one |
@@ -204,6 +204,7 @@ from precursor.plugin_api import get_plugin_settings, read_plugin_settings
 
 values = await get_plugin_settings("my-plugin")  # own session; works in the MCP subprocess
 values = await read_plugin_settings(session, "my-plugin")  # inside a request
+await write_plugin_settings(session, "my-plugin", {**values, "x": 1})  # replaces it, commits
 ```
 
 ::: warning Don't put secrets in there
