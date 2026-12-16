@@ -254,6 +254,24 @@ import an older host lacks stops the bundle from loading.
 | Format | `<plugin>.<name>`: lowercase letters, digits, `-`, `_`; at most 32 characters (else `PluginConversationError`; `registerMessageKind` ignores it). Core's kinds never hold a dot. |
 | Model, IQ, timeline | the row is read by its role; a `user` row opens a turn and can be rewound |
 | Chat view | label and icon on user and assistant rows; the assistant's own turns are named **Precursor** in a chat holding plugin rows (among those loaded); an unregistered kind shows its role's label |
+| Bubble | every bubble shows its author: an icon in its top corner and a 3 px coloured edge on that side (user: avatar, accent colour; assistant: logo, instance colour), which the fields below change for a kind |
+
+Optional fields of the sender, drawing the kind's author on its bubbles (an
+older host ignores them):
+
+```tsx
+host.registerMessageKind?.("my-plugin.heard", { label: "You, spoken", avatar: "user", badge: Mic });
+host.registerMessageKind?.("my-plugin.delegated", {
+  label: "My assistant", avatar: Orb, tone: "#7c3aed", badge: PrecursorMark, replyBadge: Orb,
+});
+```
+
+| Field | Effect |
+| --- | --- |
+| `avatar` | the corner icon (20 px): a component, or `"user"` / `"assistant"` for core's icon and colour; defaults to `icon`, else the role |
+| `tone` | the edge colour with the kind's own avatar, any CSS colour; otherwise the role's |
+| `badge` | a badge at the icon's bottom right (10 px): the channel the row came through |
+| `replyBadge` | that badge on the assistant's replies in the turn a row of this kind opens, the one being written included |
 
 ### `SectionHost`
 

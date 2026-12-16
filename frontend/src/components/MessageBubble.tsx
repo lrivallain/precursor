@@ -27,6 +27,8 @@ import { useSkills } from "../lib/skillsStore";
 import { errorNoticeBody, isErrorNotice } from "../lib/systemNotice";
 import type { Attachment, MessageRole, Skill } from "../lib/types";
 import type { MessageKindIconProps } from "../lib/messageKinds";
+import type { RowAuthor } from "../lib/messageAuthors";
+import { AuthorIcon, useAuthorEdge } from "./MessageAuthor";
 import { parseStepPlanNote } from "../lib/stepPlans";
 import { Markdown } from "./Markdown";
 import { StepPlanLink, StepPlanNoteHeader } from "./steps/StepPlanNoteHeader";
@@ -41,6 +43,8 @@ interface Props {
   senderLabel?: string;
   /** Drawn before the sender label (a plugin's logo for its message kind). */
   senderIcon?: ComponentType<MessageKindIconProps>;
+  /** Who wrote the row: the icon in the bubble's corner and the colour of its edge. */
+  author?: RowAuthor;
   // For assistant turns: the model's thinking, shown in a collapsed area above
   // the reply (streaming in while the turn is pending).
   reasoning?: string | null;
@@ -113,7 +117,7 @@ function matchSkillInvocation(
   return { skill, argument: (m[2] ?? "").trim() };
 }
 
-export function MessageBubble({ role, content, senderLabel, senderIcon, reasoning, pending, attachments, onDelete, permalink, onStop, collapsible, agentSessionId, createdAt, model, provider, elapsedMs, isError, onRetry, highlighted, onRewindHere, onEditResend, revealActions, onStartSideChat, footer, quotableId, onEditReply, editor, edited }: Props) {
+export function MessageBubble({ role, content, senderLabel, senderIcon, author: rowAuthor, reasoning, pending, attachments, onDelete, permalink, onStop, collapsible, agentSessionId, createdAt, model, provider, elapsedMs, isError, onRetry, highlighted, onRewindHere, onEditResend, revealActions, onStartSideChat, footer, quotableId, onEditReply, editor, edited }: Props) {
   const isUser = role === "user";
   const skills = useSkills();
   const skillInvocation =
@@ -122,9 +126,15 @@ export function MessageBubble({ role, content, senderLabel, senderIcon, reasonin
     isUser && !pending && !skillInvocation ? matchBuiltinCommand(content) : null;
   const showThinking = pending && !content;
   const planNote = isUser && !pending ? parseStepPlanNote(content) : null;
+  // A filed plan output is laid out as a document, not as a message.
+  const author = planNote ? undefined : rowAuthor;
+  const edge = useAuthorEdge(author, isUser ? "right" : "left");
   const thinking = role === "assistant" ? reasoning?.trim() ?? "" : "";
   const imageAttachments = (attachments ?? []).filter((a) => a.mime.startsWith("image/"));
   const fileAttachments = (attachments ?? []).filter((a) => !a.mime.startsWith("image/"));
+  // The bubble opens on its text (no thinking row, attachments, command or editor):
+  // only then does the icon's float need adding to its width (index.css).
+  const textFirst = !thinking && !showThinking && !skillInvocation && !builtinCommand && !editor && !attachments?.length;
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState<null | "text" | "md" | "html">(null);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -209,7 +219,7 @@ export function MessageBubble({ role, content, senderLabel, senderIcon, reasonin
         className="flex flex-col items-end gap-1 group min-w-0"
       >
         <SenderLabel label={senderLabel ?? roleLabel[role]} icon={senderIcon} />
-        <div className="relative rounded-lg border border-border bg-accent/10 max-w-full">
+        <div className="relative rounded-lg border border-border bg-accent/10 max-w-full" style={edge}>
           {(permalink || onDelete) && (
             <div className="hover-reveal absolute -top-2 -left-2 z-10 flex items-center gap-1 rounded-full bg-surface border border-border px-1 py-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
               {permalink && <CopyMessageLink path={permalink} />}
@@ -245,6 +255,7 @@ export function MessageBubble({ role, content, senderLabel, senderIcon, reasonin
                 {preview}
               </span>
             )}
+            {author && <AuthorIcon author={author} className="ml-auto" />}
           </button>
           {expanded && (
             <div className="px-3 pb-2 -mt-0.5">
@@ -274,9 +285,13 @@ export function MessageBubble({ role, content, senderLabel, senderIcon, reasonin
       <div
         className={`relative ${planNote ? "p-4 sm:p-5" : "px-3 py-2"} rounded-lg border ${
           onRetry ? "border-red-500/40" : "border-border"
-        } ${planNote ? "section-steps step-plan-document" : isUser ? "bg-accent/10" : "bg-surface"} max-w-full ${planNote ? "w-full" : ""}`}
+        } ${planNote ? "section-steps step-plan-document" : isUser ? "bg-accent/10" : "bg-surface"} max-w-full ${planNote ? "w-full" : ""} ${author ? "message-author-bubble" : ""}`}
+        style={edge}
+        data-author-side={author ? (isUser ? "end" : "start") : undefined}
+        data-author-text-first={author && textFirst ? "" : undefined}
         data-testid={planNote ? "step-plan-output" : undefined}
       >
+        {author && <AuthorIcon author={author} className="message-author-icon" />}
         {highlighted && (
           // Ties the prompt to the timeline rail's blue (current) dash.
           <span

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { api } from "./api";
 import { VersionedStore, useStoreVersion } from "./externalStore";
-import { instanceIdentity, logoTint, type InstanceIdentity } from "./instanceIdentity";
+import { LOGO_COLOR, instanceIdentity, logoTint, type InstanceIdentity } from "./instanceIdentity";
 import { LOGO, useTintedLogo } from "./instanceLogoStore";
 import { setInstanceTint } from "./theme";
 
@@ -59,6 +59,11 @@ export function useInstanceIdentity(): InstanceIdentity | null {
 /** The marked logo's data URL, or null with one instance (or until it is ready). */
 function useMarkedLogo(): string | null {
   return useTintedLogo(logoTint(useInstanceIdentity()));
+}
+
+/** The assistant's colour in a conversation: the logo's, so the instance's when it is tinted. */
+export function useAssistantColor(): string {
+  return logoTint(useInstanceIdentity()) ?? LOGO_COLOR;
 }
 
 /** The logo to show in the app: in the instance's colour when there are several. */

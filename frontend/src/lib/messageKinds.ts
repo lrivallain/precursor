@@ -22,6 +22,18 @@ export interface MessageKindSender {
   label: string;
   /** Drawn before the label; a plugin passes its own logo. */
   icon?: ComponentType<MessageKindIconProps>;
+  /**
+   * The icon in the bubble's corner: the kind's own component, or `"user"` /
+   * `"assistant"` to reuse core's icon and colour for that author. Defaults
+   * to `icon`, else the row's role.
+   */
+  avatar?: ComponentType<MessageKindIconProps> | "user" | "assistant";
+  /** The colour of the bubble's edge when `avatar` is the kind's own (any CSS colour). */
+  tone?: string;
+  /** A small badge at the avatar's bottom right: the channel the row came through. */
+  badge?: ComponentType<MessageKindIconProps>;
+  /** The badge on the assistant's replies to a row of this kind (the turn it opens). */
+  replyBadge?: ComponentType<MessageKindIconProps>;
 }
 
 type KindRow = Pick<Message, "role" | "kind">;
