@@ -5,9 +5,10 @@ Plugins should import from ``precursor.plugin_api`` rather than reaching into
 internals behind it move freely between releases. It bundles the plugin
 registry, the FastAPI dependencies a plugin needs to talk to the database and
 settings, the GitHub helpers core already maintains, conversations a plugin
-can own, read, search and start, references to canvases, live sessions and
-messages it can find, read, link to and show again, and the credentials of the
-Azure Speech resource set in Settings.
+can own, read, search and start (and the approvals their turns wait on),
+references to canvases, live sessions and messages it can find, read, link to
+and show again, and the credentials of the Azure Speech resource set in
+Settings.
 
 A plugin declares itself with an entry point::
 
@@ -47,6 +48,12 @@ from precursor.backend.services.github_client import (
 from precursor.backend.services.github_context import (
     require_github_repo,
     require_github_token,
+)
+from precursor.backend.services.plugin_approvals import (
+    PendingApproval,
+    decide_approval,
+    pending_approvals,
+    resume_assistant,
 )
 from precursor.backend.services.plugin_canvases import (
     CanvasRef,
@@ -126,6 +133,7 @@ __all__ = [
     "LiveInsight",
     "LiveSessionDigest",
     "OwnedChat",
+    "PendingApproval",
     "PluginConversationError",
     "PluginRegistry",
     "Reference",
@@ -145,6 +153,7 @@ __all__ = [
     "canvas_guide",
     "conversation_canvases",
     "create_chat",
+    "decide_approval",
     "discard_chat",
     "embed_canvas",
     "ensure_chat",
@@ -158,6 +167,7 @@ __all__ = [
     "get_settings",
     "message_reference",
     "owned_chats",
+    "pending_approvals",
     "read_canvas_text",
     "read_conversation",
     "read_live_session",
@@ -171,6 +181,7 @@ __all__ = [
     "resolve_global_github_repo",
     "resolve_issue_associations_enabled",
     "resolve_speech_service_auth",
+    "resume_assistant",
     "search_content",
     "search_hits",
     "send_to_conversation",

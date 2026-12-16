@@ -290,6 +290,14 @@ def lifecycle_stream(
     task = asyncio.create_task(run(queue, listener, steer), name=f"turn-{kind}-{container_id}")
     track(kind, container_id, task)
 
+    def ended(_done: asyncio.Task[None]) -> None:
+        # A Stop before the turn's first step skips ``run`` and its finally:
+        # without this the relay would wait for an end that never comes.
+        turn_steering.close_queue(steer)
+        queue.put_nowait(_END_OF_TURN)
+
+    task.add_done_callback(ended)
+
     async def relay() -> AsyncIterator[dict[str, str]]:
         try:
             yield {"event": "turn", "data": json.dumps({"turn_id": steer.turn_id})}

@@ -121,6 +121,27 @@ exported like the rest:
   so it doesn't wait for servers it won't use; `model_prompt=` is what the model
   reads instead of `prompt` (extra instructions), while the chat keeps `prompt`.
   To stop such a turn, cancel the task awaiting it.
+- When such a turn stops on an approval, the plugin can carry on without the
+  page. `pending_approvals(session, owner, chat_id)` lists the calls waiting
+  in one of its chats, oldest first (`PendingApproval`: `id`, `kind` `"tool"`
+  or `"intent"`, `tool_name`, `server`, the raw `arguments`, `expires_at`,
+  `None` for a chat's calls, which wait until answered; for the model's own
+  `request_approval`, the `action`, `reason` and `risk` it gives, to read out;
+  for a tool call, `reason` says why it must wait). `decide_approval(session,
+  owner, chat_id, approval_id, approve=, feedback=)` answers one for this call
+  only, as the approval card does (open views of the chat update), and returns
+  how many still wait. `resume_assistant(owner, chat_id, on_text=, timeout=,
+  servers=)` then runs the rest of the turn headless: the decided calls run,
+  the model reads the answers and goes on, and it returns an `AssistantAnswer`
+  (`awaiting_approval` again if it stops on another). Like `ask_assistant`,
+  `on_text=` hears its text as it is written, `servers=` keeps only some of
+  the enabled tool servers (pass the turn's own), a Stop or `timeout=` (120 s)
+  stops it, and so does cancelling the task awaiting it; a sign-in a tool
+  needs meanwhile raises the app's banner. A stopped, timed-out or failed turn
+  raises `PluginConversationError` with the reason. All three refuse a chat
+  the plugin doesn't own (it made it with `create_chat` or `ensure_chat`), and
+  `resume_assistant` refuses while a call still waits, another turn runs there
+  or nothing is left to resume (`PluginConversationError`).
 - `create_chat(session, owner, title=, system_prompt=)` starts a new chat on the
   plugin's own list (one per voice session, say); `owned_chats(session, owner)`
   lists the ones still in the app, last used (newest message) first
