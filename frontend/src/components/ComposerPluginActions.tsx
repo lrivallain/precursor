@@ -1,0 +1,48 @@
+import { useState } from "react";
+import { composerActionsFor, runComposerAction, type ShownComposerAction } from "../lib/composerActions";
+import { useComposerCompact } from "../lib/composerCompact";
+import { composerPluginStore, type ConversationRef } from "../lib/composerPlugins";
+import { useStoreVersion } from "../lib/externalStore";
+import { identityKey } from "../lib/identityKey";
+import { useConversationRef } from "../lib/useConversationRef";
+import { PluginBoundary } from "./PluginBoundary";
+
+/** The plugins' buttons in a conversation's composer toolbar (#656), each its own. */
+export function ComposerPluginActions({ conversation }: { conversation: ConversationRef }) {
+  useStoreVersion(composerPluginStore);
+  const ref = useConversationRef(conversation);
+  return (
+    <>
+      {composerActionsFor(ref, composerPluginStore.all()).map((shown) => (
+        <PluginBoundary
+          key={`${shown.key}:${identityKey(shown.action)}`}
+          what={`the composer action "${shown.key}"`}
+        >
+          <ActionButton shown={shown} conversation={ref} />
+        </PluginBoundary>
+      ))}
+    </>
+  );
+}
+
+function ActionButton({ shown, conversation }: { shown: ShownComposerAction; conversation: ConversationRef }) {
+  const compact = useComposerCompact();
+  // Held until the run settles, so a double click doesn't start the same thing twice.
+  const [busy, setBusy] = useState(false);
+  const { label, icon: Icon } = shown.action;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setBusy(true);
+        void runComposerAction(shown, conversation).finally(() => setBusy(false));
+      }}
+      disabled={busy}
+      className={`${compact ? "p-1.5" : "p-2"} rounded-lg text-muted hover:text-text hover:bg-bg disabled:opacity-40`}
+      aria-label={label}
+      data-tooltip={label}
+    >
+      <Icon size={18} />
+    </button>
+  );
+}

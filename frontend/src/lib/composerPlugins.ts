@@ -3,6 +3,7 @@
  * for live state the transcript doesn't keep (what a voice session hears, the
  * tool at work), and a send override, so typed text can go to the plugin while
  * it is active for that conversation instead of starting an assistant turn.
+ * Plugins can also add icon buttons to the composer's toolbar (#656).
  *
  * Registered from a plugin's frontend bundle through `@precursor/host`; plugin
  * bundles load after the app has rendered, so the list is a store.
@@ -22,6 +23,19 @@ export interface ComposerStripProps {
   conversation: ConversationRef;
 }
 
+/** An icon button a plugin adds to the composer's toolbar, next to the microphone (#656). */
+export interface ComposerAction {
+  /** Unique within its plugin. */
+  id: string;
+  /** Tooltip (`data-tooltip`) and accessible name. */
+  label: string;
+  icon: ComponentType<{ size?: number; className?: string }>;
+  /** Runs on click or keyboard activation, with the composer's conversation. */
+  run: (conversation: ConversationRef) => void | Promise<void>;
+  /** Hidden where it doesn't apply; shown everywhere when omitted. */
+  visible?: (conversation: ConversationRef) => boolean;
+}
+
 export interface ComposerPlugin {
   /** Unique; registering the same id again replaces the earlier entry. */
   id: string;
@@ -37,6 +51,8 @@ export interface ComposerPlugin {
    * run. Slash commands and messages carrying attachments are never offered.
    */
   onSend?: (text: string, conversation: ConversationRef) => boolean | Promise<boolean>;
+  /** Icon buttons in the toolbar of every topic's and chat's composer, in this order. */
+  actions?: readonly ComposerAction[];
 }
 
 class ComposerPluginStore extends VersionedStore {

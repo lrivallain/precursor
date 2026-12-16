@@ -3,6 +3,7 @@ import { CommandDraftCard } from "./CommandDraftCard";
 import { Composer } from "./Composer";
 import { ComposerApprovalControl } from "./ComposerApprovalControl";
 import { ComposerModelControls } from "./ComposerModelControls";
+import { ComposerPluginActions } from "./ComposerPluginActions";
 import { ChatStatsPanel } from "./ChatStatsPanel";
 import { ConversationNotes, NotesConfirmModal } from "./ConversationNotes";
 import { ComposerNotices, TranscriptMessage, TranscriptTail } from "./ConversationTranscript";
@@ -332,6 +333,7 @@ export function ChatSessionPanel({
               interimText={composer.interimText}
               height={composerHeight}
               onResizeStart={onComposerResize}
+              toolbarActions={<ComposerPluginActions conversation={{ kind: "chat", id: chat.id, publicId: chat.public_id }} />}
               toolbarStart={
                 <>
                   <ComposerModelControls conversation={{ kind: "chat", id: chat.id, selection: chat.llm_selection, onUpdated: onChatUpdated }} />

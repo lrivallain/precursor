@@ -145,11 +145,11 @@ export { sectionColor } from "../lib/sections";
 export type { SectionColor } from "../lib/sections";
 
 // Conversations in a plugin section (#634): the Chats section's view of a chat,
-// and the composer's plugin strip and send override, for every topic and chat.
+// and the composer's plugin strip, send override and actions, for every topic and chat.
 export { ChatView } from "../components/ChatView";
 export type { ChatViewProps } from "../components/ChatView";
 export { registerComposerPlugin } from "../lib/composerPlugins";
-export type { ComposerPlugin, ComposerStripProps, ConversationRef } from "../lib/composerPlugins";
+export type { ComposerAction, ComposerPlugin, ComposerStripProps, ConversationRef } from "../lib/composerPlugins";
 
 export type {
   IssueComment,
@@ -169,7 +169,7 @@ export type {
  * before use, a named import of a missing export fails to load): `registerOverlay`,
  * `SectionHost.openChat`, `openAgent`, `setPageTitle`, `registerMessageKind`,
  * `ChatView`, `registerComposerPlugin`, `Select`, `registerQuickAction`; `MessageKindSender`'s `avatar`,
- * `tone`, `badge` and `replyBadge` (an older host ignores them).
+ * `tone`, `badge` and `replyBadge`, `ComposerPlugin`'s `actions` (an older host ignores them).
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always
