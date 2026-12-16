@@ -22,7 +22,7 @@ export class PluginBoundary extends Component<Props, { failed: boolean }> {
   }
 
   componentDidCatch(error: unknown): void {
-    console.error(`Precursor: ${this.props.what} failed and was hidden`, error);
+    console.error(`Precursor: ${this.props.what} failed and was ${this.props.fallback == null ? "hidden" : "replaced"}`, error);
   }
 
   render(): ReactNode {

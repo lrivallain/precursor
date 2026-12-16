@@ -369,9 +369,10 @@ that doesn't use the hook is unchanged: it owns its saving.
 A settings page that throws while rendering doesn't take the Settings panel
 down. The page is replaced by a short message (the page failed to load, see the
 browser console, with a link to the **Plugins** tab to turn the plugin off),
-and the error is logged as `plugin settings page "<id>"`. Its unsaved draft
-(the one `usePluginSettings` keeps under the page's `id`) is dropped, so it
-doesn't keep the panel dirty. Leaving the tab and coming back tries the page
+and the error is logged as `plugin settings page "<id>"`. The unsaved drafts
+of every plugin id the page passed to `usePluginSettings` are dropped, so they
+neither keep the panel dirty nor get saved unseen (a draft another page shares
+goes too). Leaving the tab and coming back tries the page
 again, and so does registering a new component under the same id (a fixed
 build).
 

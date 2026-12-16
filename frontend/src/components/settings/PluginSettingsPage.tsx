@@ -19,7 +19,7 @@ interface Props {
  */
 export function PluginSettingsPage({ page, drafts, onOpenPlugins }: Props) {
   return (
-    <PluginSettingsScope value={{ drafts, label: page.label }}>
+    <PluginSettingsScope value={{ drafts, label: page.label, pageId: page.id }}>
       <PluginBoundary
         key={`${page.id}:${identityKey(page.Component)}`}
         what={`plugin settings page "${page.id}"`}
@@ -31,15 +31,21 @@ export function PluginSettingsPage({ page, drafts, onOpenPlugins }: Props) {
   );
 }
 
-function PageFailed({ pageId, drafts, onOpenPlugins }: { pageId: string; drafts: PluginDrafts; onOpenPlugins: () => void }) {
-  // Its draft (keyed by the page id, the plugin's storage namespace) can no
-  // longer be seen or fixed: drop it, so it doesn't keep the panel dirty.
-  useEffect(() => drafts.discard(pageId), [drafts, pageId]);
+interface FailedProps {
+  pageId: string;
+  drafts: PluginDrafts;
+  onOpenPlugins: () => void;
+}
+
+function PageFailed({ pageId, drafts, onOpenPlugins }: FailedProps) {
+  // The drafts it used can no longer be seen or fixed: drop them, so they
+  // don't keep the panel dirty or get saved unseen.
+  useEffect(() => drafts.discardPage(pageId), [drafts, pageId]);
   return (
     <div role="alert" className="rounded border border-red-500/30 bg-red-500/10 p-4 text-sm space-y-2">
       <p className="font-medium text-red-500">This plugin's settings page failed to load.</p>
       <p className="text-muted">
-        The browser console has the details. Unsaved changes on this page were discarded. You can turn the
+        The browser console has the details. Any unsaved changes on this page were discarded. You can turn the
         plugin off under{" "}
         <button type="button" onClick={onOpenPlugins} className="text-accent underline hover:no-underline">
           Plugins

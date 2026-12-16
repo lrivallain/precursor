@@ -36,6 +36,8 @@ export interface PluginSettingsScopeValue {
   drafts: PluginDrafts;
   /** The page's label, naming its save errors in the footer. */
   label: string;
+  /** The page's id, to drop the drafts it used if it fails (#672). */
+  pageId: string;
 }
 
 export const PluginSettingsScope = createContext<PluginSettingsScopeValue | null>(null);
@@ -62,14 +64,19 @@ function useSharedDraft<T extends Record<string, unknown>>(
   const drafts = scope?.drafts ?? null;
   useSyncExternalStore(drafts?.subscribe ?? noSubscribe, drafts?.getSnapshot ?? noVersion);
   const label = scope?.label ?? pluginId;
+  const pageId = scope?.pageId ?? pluginId;
 
   useEffect(
-    // A draft kept from an earlier visit to this tab wins over a reload,
-    // unless its load failed and it is still untouched.
-    () => (drafts && needsLoad(drafts.get(pluginId)) ? loadDraft(drafts, pluginId, label, defaults) : undefined),
+    () => {
+      if (!drafts) return undefined;
+      drafts.use(pageId, pluginId);
+      // A draft kept from an earlier visit to this tab wins over a reload,
+      // unless its load failed and it is still untouched.
+      return needsLoad(drafts.get(pluginId)) ? loadDraft(drafts, pluginId, label, defaults) : undefined;
+    },
     // `defaults` is a literal at the call site; see `useOwnDraft`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drafts, pluginId],
+    [drafts, pluginId, pageId],
   );
 
   const setValue = useCallback(
