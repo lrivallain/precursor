@@ -133,6 +133,10 @@ export type { ContextMenuItem, ContextMenuSubItem } from "../components/ContextM
 // The app-wide confirm dialog, for a plugin's destructive actions.
 export { useConfirm } from "../components/ConfirmDialog";
 export type { ConfirmOptions } from "../components/ConfirmDialog";
+// The app's dropdown (searchable, with a suffix per option), so a plugin's
+// settings pick from lists the way core's do.
+export { Select } from "../components/Select";
+export type { SelectOption } from "../components/Select";
 export { useScrollActiveIntoView } from "../lib/useScrollActiveIntoView";
 export { useResizableBox } from "../lib/useResizableBox";
 export { sectionColor } from "../lib/sections";
@@ -162,8 +166,8 @@ export type {
  * Additions since 2 (no bump; reach them through `import * as host` and check
  * before use, a named import of a missing export fails to load): `registerOverlay`,
  * `SectionHost.openChat`, `openAgent`, `setPageTitle`, `registerMessageKind`,
- * `ChatView`, `registerComposerPlugin`; `MessageKindSender`'s `avatar`, `tone`,
- * `badge` and `replyBadge` (an older host ignores them).
+ * `ChatView`, `registerComposerPlugin`, `Select`; `MessageKindSender`'s `avatar`,
+ * `tone`, `badge` and `replyBadge` (an older host ignores them).
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always

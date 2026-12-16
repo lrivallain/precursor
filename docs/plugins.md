@@ -129,8 +129,9 @@ exported like the rest:
   nothing was said in it and no turn is running) act on them and refuse a chat
   the plugin doesn't own.
 - `tool_servers(session)` describes the user's enabled tool servers
-  (`ToolServer`: name and `ToolInfo` name and first line of description), so a
-  plugin's own model knows when to hand a request to `ask_assistant`. Only the
+  (`ToolServer`: name and `ToolInfo` name, first line of description,
+  `read_only` and `input_schema`), so a plugin's own model knows when to hand a
+  request to `ask_assistant`, or which read-only tool to run with `call_tool`. Only the
   tools such a turn can call are listed (of Precursor's own server, the
   workspace file tools).
 - `call_tool(session, chat_id, server, tool, arguments, timeout=)` runs one
@@ -302,14 +303,18 @@ longer uses.
 The plugin's **backend** reads the same blob:
 
 ```python
-from precursor.plugin_api import get_plugin_settings, read_plugin_settings
+from precursor.plugin_api import get_plugin_settings, read_plugin_settings, write_plugin_settings
 
 values = await get_plugin_settings("my-plugin")  # opens its own session
 values = await read_plugin_settings(session, "my-plugin")  # inside a request
+await write_plugin_settings(session, "my-plugin", {**values, "x": 1})  # replaces it, commits
 ```
 
 `get_plugin_settings` works from anywhere — including the plugin's MCP
 subprocess — so a tool server can read what the panel wrote.
+`write_plugin_settings` lets the backend change them itself (a voice command
+that adds an entry, say); it replaces the whole document, so start from what
+you read.
 > **Don't put secrets in there.** Unlike core's own settings, a plugin's blob is
 > returned to the client verbatim — there is no redaction, because core has no
 > schema telling it which key is a credential. A plugin needing a token should
@@ -421,7 +426,7 @@ Every section component receives a `host` — the only thing core promises it:
 The single module a plugin imports from. It re-exports the host's **own** React,
 `react/jsx-runtime`, `react-dom` portals, the plugin registry, the HTTP client
 (`api`, `request`, `apiErrorMessage`) and shared chrome (`Modal`, `Markdown`,
-`EmptyHero`, `IssueLabelChip`, `ContextMenu`, `useConfirm`, …).
+`EmptyHero`, `IssueLabelChip`, `ContextMenu`, `useConfirm`, `Select`, …).
 `HOST_API_VERSION` is this contract's version (currently **2**); the backend's
 `PLUGIN_API_VERSION` is the parallel number for the Python contract and moves
 independently.

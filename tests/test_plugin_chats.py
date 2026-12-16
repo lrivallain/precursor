@@ -118,11 +118,21 @@ async def test_a_plugin_cannot_touch_a_chat_it_does_not_own() -> None:
 async def test_tool_servers_are_the_enabled_ones_with_known_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    schema = {"type": "object", "properties": {"id": {"type": "string"}}}
+
     def entry(name: str, state: str, tools: list[str]) -> Any:
         return SimpleNamespace(
             name=name,
             state=state,
-            tools=[SimpleNamespace(name=t, description=f"{t} does things.\nMore.") for t in tools],
+            tools=[
+                SimpleNamespace(
+                    name=t,
+                    description=f"{t} does things.\nMore.",
+                    read_only=t.startswith("get_"),
+                    input_schema=schema,
+                )
+                for t in tools
+            ],
         )
 
     entries = [
@@ -146,6 +156,10 @@ async def test_tool_servers_are_the_enabled_ones_with_known_tools(
         # Only what an ask_assistant turn keeps of Precursor's own server.
         ("precursor", [("read_workspace_file", "read_workspace_file does things.")]),
     ]
+    # What a plugin needs to call one itself: whether it may, and its arguments.
+    home, precursor = (s.tools[0] for s in servers)
+    assert (home.read_only, home.input_schema) == (True, schema)
+    assert precursor.read_only is True  # a built-in read, by Precursor's own list
 
 
 async def test_a_line_cannot_land_in_a_chat_being_discarded(
