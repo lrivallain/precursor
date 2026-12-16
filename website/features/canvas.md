@@ -94,6 +94,14 @@ is **on by default**, because its tools only write to the Canvas workspace; turn
 it off to stop conversations from drawing. The tools are only offered where the
 `precursor` server is enabled for the conversation.
 
+Under the *balanced* and *plan* [approval policies](/features/approvals),
+drawing in the conversation itself runs without asking, but a write
+(`write_canvas`, `edit_canvas`) aimed at **another** conversation's canvas
+waits for your approval. That holds for unattended turns too (a schedule, a
+wakeup, a plugin), so a turn steered by something it read can't quietly
+rewrite another conversation's canvas. Reading another conversation's canvases
+(`list_canvases`, `read_canvas`) stays free.
+
 ## Interactive canvases and the SDK
 
 An interactive canvas is a self-contained HTML page. It runs **on Precursor's

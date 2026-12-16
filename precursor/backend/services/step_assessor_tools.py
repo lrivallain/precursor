@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import re
 import zipfile
+from dataclasses import replace
 from html import unescape
 from pathlib import Path
 from typing import Any
@@ -312,9 +313,7 @@ def assessor_gate(gate: approval_service.ApprovalGate | None) -> approval_servic
         if gate.policy == approval_service.POLICY_AUTONOMOUS
         else gate.policy
     )
-    return approval_service.ApprovalGate(
-        policy=policy, rules=gate.rules, allow_plan_delegation=False
-    )
+    return replace(gate, policy=policy, allow_plan_delegation=False)
 
 
 def _tool_target(call: ToolCallRequest) -> str:

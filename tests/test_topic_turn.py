@@ -22,6 +22,7 @@ from sqlalchemy import select
 
 from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.models import AppSetting, Message, MessageRole, Topic, UsageRecord
+from precursor.backend.models.tool_approval import APPROVAL_PENDING, ToolApproval
 from precursor.backend.services import app_settings, canvases
 from precursor.backend.services.artifacts import list_artifacts
 from precursor.backend.services.llm.base import (
@@ -472,3 +473,42 @@ async def test_a_headless_turn_writes_then_edits_its_conversation_canvas(
     async with SessionLocal() as session:
         attached = await list_artifacts(session, "topic", topic_id)
     assert [a.path for a in attached] == [info.path]
+
+
+async def test_a_headless_canvas_write_to_another_conversation_waits_for_approval(
+    monkeypatch, enabled_servers
+) -> None:
+    await set_app_setting("mcp_expose", {"canvas": True})
+    topic_id, other_id = await _topic(), await _topic()
+    async with SessionLocal() as session:
+        topic, other = await session.get(Topic, topic_id), await session.get(Topic, other_id)
+        assert topic is not None and other is not None
+        topic.approval_policy = "balanced"
+        await session.commit()
+        own, foreign = topic.public_id, other.public_id
+    canvas = {"name": "notes", "kind": "html", "content": "<p>hi</p>"}
+    provider = _ScriptedProvider(
+        _calls(
+            _Call("c1", "precursor__write_canvas", json.dumps({**canvas, "conversation_id": own})),
+            _Call(
+                "c2",
+                "precursor__write_canvas",
+                json.dumps({**canvas, "conversation_id": foreign.upper()}),
+            ),
+        ),
+        _answer("Done."),
+    )
+    _install_provider(monkeypatch, provider)
+    _install_mcp(monkeypatch, tools=[_precursor_tool("write_canvas")], handler=_run_canvas_tool)
+    try:
+        await run_topic_turn(topic_id, "Draw notes here and in the other topic")
+    finally:
+        await set_app_setting("mcp_expose", {})
+    # Its own canvas is drawn; the other conversation's waits for the user.
+    assert canvases.find_canvas(own, "notes") is not None
+    assert canvases.find_canvas(foreign, "notes") is None
+    async with SessionLocal() as session:
+        rows = await session.execute(select(ToolApproval).where(ToolApproval.topic_id == topic_id))
+        parked = list(rows.scalars().all())
+    assert [(a.raw_tool, a.status) for a in parked] == [("write_canvas", APPROVAL_PENDING)]
+    assert "another conversation" in (parked[0].reason or "")

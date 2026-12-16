@@ -58,9 +58,10 @@ from precursor.backend.services.app_settings import (
     resolve_chat_approval_policy,
     resolve_topic_approval_policy,
 )
+from precursor.backend.services.canvases import conversation_public_id, is_conversation_id
 from precursor.backend.services.llm.base import ToolDef
 from precursor.backend.services.mcp.client import MCPToolDef
-from precursor.backend.services.workspaces import WORKSPACE_WRITE_TOOLS
+from precursor.backend.services.workspaces import CANVAS_WRITE_TOOLS, WORKSPACE_WRITE_TOOLS
 
 if TYPE_CHECKING:
     from precursor.backend.schemas.approval import ApprovalPolicy
@@ -117,6 +118,24 @@ _PLAN_DELEGATION_TOOLS = frozenset(
 )
 
 
+def _canvas_elsewhere(own: str | None, server: str, raw_name: str, arguments: str) -> bool:
+    """Whether a canvas write aims at another conversation than the gated one.
+
+    Drawing in your own conversation runs under ``balanced``; replacing another
+    conversation's canvas (an unattended turn steered by what it read) does not.
+    """
+    if server != "precursor" or raw_name not in CANVAS_WRITE_TOOLS:
+        return False
+    try:
+        target = json.loads(arguments or "{}").get("conversation_id")
+    except (ValueError, AttributeError):
+        target = None
+    target = target.strip().lower() if isinstance(target, str) else ""
+    if not is_conversation_id(target):
+        return False  # Names no conversation: the tool refuses it, no need to ask.
+    return own is None or target != own.lower()
+
+
 def is_read_only(server: str, raw_name: str, tool: MCPToolDef | None = None) -> bool:
     """Whether a call can't change anything, so ``balanced`` lets it through."""
     mutating = _BUILTIN_MUTATING.get(server)
@@ -140,6 +159,8 @@ class ApprovalGate:
     policy: str = POLICY_AUTONOMOUS
     rules: tuple[approval_rules.CompiledRule, ...] = ()
     allow_plan_delegation: bool = True
+    # The gated conversation's public id: a canvas write aimed elsewhere asks.
+    conversation_id: str | None = None
 
     @property
     def offers_intent(self) -> bool:
@@ -168,9 +189,13 @@ class ApprovalGate:
             and raw_name in _PLAN_DELEGATION_TOOLS
         ):
             return GateDecision()
-        if self.policy in (POLICY_BALANCED, POLICY_PLAN) and not is_read_only(
-            server, raw_name, tool
-        ):
+        if self.policy not in (POLICY_BALANCED, POLICY_PLAN):
+            return GateDecision()
+        if _canvas_elsewhere(self.conversation_id, server, raw_name, arguments):
+            return GateDecision(
+                "This canvas belongs to another conversation, so this conversation's policy asks first."
+            )
+        if not is_read_only(server, raw_name, tool):
             return GateDecision("This tool may change data, so the balanced policy asks first.")
         return GateDecision()
 
@@ -317,7 +342,8 @@ async def build_gate(session: AsyncSession, kind: ContainerKind, container_id: i
                 inherited = await approval_rules.load_for_conversation(session, *source)
                 own_rules = (rule for rule in rules if rule.rank == 0)
                 rules = (*own_rules, *(replace(rule, rank=rule.rank + 1) for rule in inherited))
-    return ApprovalGate(policy=policy, rules=rules)
+    own_id = await conversation_public_id(session, kind, container_id)
+    return ApprovalGate(policy=policy, rules=rules, conversation_id=own_id)
 
 
 # -- Persistence -----------------------------------------------------------

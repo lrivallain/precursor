@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, ShieldAlert, X } from "lucide-react";
 import { apiErrorMessage } from "../lib/api";
-import type { ArgClause, ToolApproval, ToolApprovalDecision } from "../lib/types";
+import { defaultClause } from "../lib/approvalClause";
+import type { ToolApproval, ToolApprovalDecision } from "../lib/types";
 
 interface Props {
   approvals: ToolApproval[];
@@ -14,31 +15,6 @@ function prettyJson(s: string): string {
   } catch {
     return s;
   }
-}
-
-const PATH_ARGS = ["path", "file_path", "filepath", "file", "filename", "dir", "directory", "folder"];
-
-/** The first path-like string argument of a call, to offer a folder condition on. */
-function pathArgument(raw: string): { arg: string; value: string } | null {
-  try {
-    const parsed: unknown = JSON.parse(raw || "{}");
-    if (parsed === null || typeof parsed !== "object") return null;
-    const args = parsed as Record<string, unknown>;
-    for (const name of PATH_ARGS) {
-      const v = args[name];
-      if (typeof v === "string" && v.trim()) return { arg: name, value: v.trim() };
-    }
-  } catch {
-    // Unparseable arguments simply offer no path condition.
-  }
-  return null;
-}
-
-/** The condition a rule would carry: inside the call's folder, or that exact path. */
-function defaultClause(p: { arg: string; value: string }): ArgClause {
-  const cut = p.value.replace(/\/+$/, "").lastIndexOf("/");
-  if (cut > 0) return { arg: p.arg, op: "under", value: p.value.slice(0, cut) };
-  return { arg: p.arg, op: "equals", value: p.value };
 }
 
 /** The inline cards a parked turn waits on, rendered at the transcript tail. */
@@ -78,8 +54,7 @@ function ApprovalCard({
   const [limitValue, setLimitValue] = useState("");
   const isIntent = a.kind === "intent";
   const settled = a.status !== "pending";
-  const pathArg = isIntent ? null : pathArgument(a.arguments);
-  const clause = pathArg ? defaultClause(pathArg) : null;
+  const clause = isIntent ? null : defaultClause(a);
 
   async function decide(decision: ToolApprovalDecision): Promise<void> {
     setBusy(true);
