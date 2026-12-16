@@ -1,10 +1,15 @@
+import { useSyncExternalStore } from "react";
 import { Modal } from "./Modal";
-import { currentShortcutContext, shortcutGroups, type ShortcutContext } from "../lib/shortcuts";
+import { pluginShortcutChanges, pluginShortcutGroups, pluginShortcuts } from "../lib/pluginShortcuts";
+import type { SectionPlugin } from "../lib/plugins";
+import { currentShortcutContext, shortcutGroups, type ShortcutContext, type ShortcutGroup } from "../lib/shortcuts";
 
 interface Props {
   onClose: () => void;
   /** Defaults to this window: browser tab or installed app, macOS or not. */
   context?: ShortcutContext;
+  /** The enabled plugin sections, which name and order the plugins' groups. */
+  sections?: SectionPlugin[];
 }
 
 const SEPARATORS = new Set(["or", "then"]);
@@ -15,9 +20,19 @@ function contextLabel({ mac, installed }: ShortcutContext): string {
   return installed ? `The installed app on ${os}.` : `A browser tab on ${os}: the browser keeps ${keys}, so tabs use the t keys.`;
 }
 
-/** Every keyboard shortcut that applies here, grouped; opened with `?`, ⌘K or the persona menu. */
-export function ShortcutsHelp({ onClose, context = currentShortcutContext() }: Props) {
-  const groups = shortcutGroups(context).filter((group) => group.entries.length > 0);
+const NO_SECTIONS: SectionPlugin[] = [];
+
+/**
+ * Every keyboard shortcut that applies here, grouped, plugins' after core's;
+ * opened with `?`, ⌘K or the persona menu. Follows plugins registering and
+ * unregistering theirs while it is open.
+ */
+export function ShortcutsHelp({ onClose, context = currentShortcutContext(), sections = NO_SECTIONS }: Props) {
+  useSyncExternalStore(pluginShortcutChanges.subscribe, pluginShortcutChanges.getVersion);
+  const groups: ShortcutGroup<string>[] = [
+    ...shortcutGroups(context),
+    ...pluginShortcutGroups(pluginShortcuts(), { enabled: sections }, context.mac),
+  ].filter((group) => group.entries.length > 0);
   return (
     <Modal
       onClose={onClose}
@@ -31,8 +46,8 @@ export function ShortcutsHelp({ onClose, context = currentShortcutContext() }: P
       </h2>
       <p className="mt-1 text-xs text-muted">{contextLabel(context)}</p>
       <div className="mt-4 grid gap-5 sm:grid-cols-2">
-        {groups.map((group) => (
-          <section key={group.title}>
+        {groups.map((group, g) => (
+          <section key={`${g}:${group.title}`}>
             <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted">{group.title}</h3>
             <ul className="mt-2 flex flex-col gap-1.5">
               {group.entries.map((entry) => (

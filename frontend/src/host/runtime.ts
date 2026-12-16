@@ -107,6 +107,12 @@ export type {
   SettingsPagePlugin,
 } from "../lib/plugins";
 
+// App-wide keyboard shortcuts, listed in the help under the plugin's name
+// (#664), with the matchers core's own are built from.
+export { registerShortcut } from "../lib/pluginShortcuts";
+export type { PluginShortcut, ShortcutScope } from "../lib/pluginShortcuts";
+export { bareKey, modKey } from "../lib/shortcuts";
+
 // Name the sender of a plugin's message kind (`jarvis.voice`) in the chat view,
 // and draw its author on the bubble: avatar, edge colour, badges (#647).
 export { registerMessageKind } from "../lib/messageKinds";
@@ -172,7 +178,8 @@ export type {
  * `tone`, `badge` and `replyBadge`, `ComposerPlugin`'s `actions` (an older host ignores them);
  * `OverlayHost.openTopic`, `openChat` and `openAgent`, and the same host as
  * `ComposerStripProps.host` and `ComposerAction.run`'s second argument (#663;
- * an older host lacks them, so call `host?.openTopic?.(…)`).
+ * an older host lacks them, so call `host?.openTopic?.(…)`);
+ * `registerShortcut`, `modKey` and `bareKey` (#664).
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always

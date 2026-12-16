@@ -5,7 +5,7 @@
  */
 
 import type { CoreSidebarMode } from "../components/Sidebar";
-import type { OverlayHost, QuickActionPlugin } from "./plugins";
+import { runGuarded, type OverlayHost, type QuickActionPlugin } from "./plugins";
 
 export type CreateSection = Exclude<CoreSidebarMode, "iq">;
 
@@ -76,13 +76,5 @@ export function dockActions(opts: {
 
 /** Run a plugin's tile; a throw or a rejected promise is logged and goes no further. */
 export function runQuickAction(plugin: QuickActionPlugin, host: OverlayHost): void {
-  const fail = (error: unknown) => {
-    console.error(`Precursor: plugin quick action "${plugin.id}" failed`, error);
-  };
-  try {
-    const result = plugin.run(host);
-    void Promise.resolve(result).catch(fail);
-  } catch (error) {
-    fail(error);
-  }
+  runGuarded(`plugin quick action "${plugin.id}"`, () => plugin.run(host));
 }

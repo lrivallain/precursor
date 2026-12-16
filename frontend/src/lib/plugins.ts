@@ -161,13 +161,28 @@ export interface SectionPlugin {
 const sections = new Map<string, SectionPlugin>();
 
 // `resolveSections` runs on every settings/descriptor change, so the warning
-// below has to fire once per section rather than once per render.
+// below has to fire once per section rather than once per render (and a
+// shortcut's collision once, not on every key press).
 const warned = new Set<string>();
 
-function warnOnce(key: string, message: string): void {
+/** `console.warn` the message the first time `key` is seen. */
+export function warnOnce(key: string, message: string): void {
   if (warned.has(key)) return;
   warned.add(key);
   console.warn(message);
+}
+
+/**
+ * Call a plugin's callback; a throw or a rejected promise is logged as
+ * `Precursor: <what> failed` and goes no further.
+ */
+export function runGuarded(what: string, fn: () => unknown): void {
+  const fail = (error: unknown) => console.error(`Precursor: ${what} failed`, error);
+  try {
+    void Promise.resolve(fn()).catch(fail);
+  } catch (error) {
+    fail(error);
+  }
 }
 
 /**

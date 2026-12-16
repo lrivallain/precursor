@@ -55,6 +55,14 @@ function bare(key: string) {
   return (e: KeyLike): boolean => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === key;
 }
 
+/**
+ * The matchers core's shortcuts are built from, for plugins' (`registerShortcut`).
+ * `modKey("j", true)`: ⌘ or Ctrl + Shift + J (the key in lower case), nothing
+ * else held. `bareKey(" ")`: Space with no ⌘, Ctrl or Alt (Shift is the
+ * character's own, as for `?`).
+ */
+export { mod as modKey, bare as bareKey };
+
 const leader = (key: string, action: LeaderAction, description: string): Shortcut => ({
   group: "tabs",
   keys: ["T", key.toUpperCase()],
@@ -137,6 +145,12 @@ export const SHORTCUTS = {
 
 export type ShortcutId = keyof typeof SHORTCUTS;
 
+/** The first core shortcut whose key press `e` is, or null (shortcuts with a matcher only). */
+export function coreShortcutFor(e: KeyLike): ShortcutId | null {
+  const hit = (Object.entries(SHORTCUTS) as [ShortcutId, Shortcut][]).find(([, s]) => s.matches?.(e));
+  return hit?.[0] ?? null;
+}
+
 /** Whether `e` is that shortcut's key press. */
 export function matchesShortcut(id: ShortcutId, e: KeyLike): boolean {
   const s: Shortcut = SHORTCUTS[id];
@@ -174,16 +188,17 @@ export function keyCap(key: string, mac: boolean): string {
   return caps[key]?.[mac ? 0 : 1] ?? key;
 }
 
-export interface ShortcutEntry {
-  id: ShortcutId;
+/** One line of the help; a plugin's has its own id (`Id` = string). */
+export interface ShortcutEntry<Id extends string = ShortcutId> {
+  id: Id;
   /** One key cap per element; "or" and "then" are separators. */
   keys: string[];
   description: string;
 }
 
-export interface ShortcutGroup {
+export interface ShortcutGroup<Id extends string = ShortcutId> {
   title: string;
-  entries: ShortcutEntry[];
+  entries: ShortcutEntry<Id>[];
 }
 
 /** The help's groups for a context: the shortcuts that apply there, with this platform's key caps. */
