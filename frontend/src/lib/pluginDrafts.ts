@@ -53,6 +53,7 @@ export function joinSaveErrors(core: string | null, plugins: readonly string[]):
 
 export class PluginDrafts extends VersionedStore {
   private readonly drafts = new Map<string, PluginDraft>();
+  private readonly inFlight = new Map<string, Promise<string | null>>();
 
   constructor(private readonly put: PutPluginSettings) {
     super();
@@ -88,11 +89,11 @@ export class PluginDrafts extends VersionedStore {
 
   /**
    * The footer's Save: every changed draft; returns the errors, named. A draft
-   * the page is already saving is left to that save.
+   * the page is already saving is sent again after that save if still changed.
    */
   async saveAll(): Promise<string[]> {
-    const ids = [...this.drafts].filter(([, draft]) => isDraftDirty(draft) && !draft.saving).map(([id]) => id);
-    const results = await Promise.all(ids.map(async (id) => ({ id, error: await this.send(id) })));
+    const ids = [...this.drafts].filter(([, draft]) => isDraftDirty(draft)).map(([id]) => id);
+    const results = await Promise.all(ids.map(async (id) => ({ id, error: await this.sendAfterPending(id) })));
     const errors: string[] = [];
     for (const { id, error } of results) {
       const draft = this.drafts.get(id);
@@ -102,7 +103,21 @@ export class PluginDrafts extends VersionedStore {
     return errors;
   }
 
-  private async send(id: string): Promise<string | null> {
+  private async sendAfterPending(id: string): Promise<string | null> {
+    // Awaited only when pending, so a plain save starts (and shows `saving`) at once.
+    const pending = this.inFlight.get(id);
+    if (pending) await pending;
+    const draft = this.drafts.get(id);
+    return draft && isDraftDirty(draft) ? this.send(id) : null;
+  }
+
+  private send(id: string): Promise<string | null> {
+    const sending = this.sendNow(id).finally(() => this.inFlight.delete(id));
+    this.inFlight.set(id, sending);
+    return sending;
+  }
+
+  private async sendNow(id: string): Promise<string | null> {
     const draft = this.drafts.get(id);
     if (!draft) return null;
     // What was sent becomes the saved state, even if the user edits meanwhile.
@@ -110,7 +125,7 @@ export class PluginDrafts extends VersionedStore {
     this.update(id, { saving: true });
     try {
       await this.put(id, sent);
-      this.update(id, { saved: JSON.stringify(sent) });
+      this.update(id, { saved: JSON.stringify(sent), loaded: true });
       return null;
     } catch (e) {
       return apiErrorMessage(e, "Failed to save settings");

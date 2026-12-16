@@ -85,17 +85,45 @@ describe("PluginDrafts.saveAll", () => {
     expect(drafts.anyDirty()).toBe(true);
   });
 
-  it("leaves a draft the page is already saving to that save", async () => {
+  it("waits for the page's own save, then sends only a newer edit", async () => {
+    const finishers: Array<() => void> = [];
+    const put = vi.fn(() => new Promise<void>((resolve) => finishers.push(resolve)));
+    const drafts = store(put);
+    drafts.adopt("a", "A", { x: 1 });
+    drafts.edit("a", { x: 2 });
+    const own = drafts.saveOne("a");
+    drafts.edit("a", { x: 3 });
+    const footer = drafts.saveAll();
+    expect(put).toHaveBeenCalledOnce();
+    finishers[0]();
+    await own;
+    await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(put).toHaveBeenLastCalledWith("a", { x: 3 });
+    finishers[1]();
+    expect(await footer).toEqual([]);
+    expect(drafts.anyDirty()).toBe(false);
+  });
+
+  it("sends nothing more when the page's own save covered the edit", async () => {
     let finish: () => void = () => {};
     const put = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
     const drafts = store(put);
     drafts.adopt("a", "A", { x: 1 });
     drafts.edit("a", { x: 2 });
     const own = drafts.saveOne("a");
-    expect(await drafts.saveAll()).toEqual([]);
-    expect(put).toHaveBeenCalledOnce();
+    const footer = drafts.saveAll();
     finish();
     await own;
+    expect(await footer).toEqual([]);
+    expect(put).toHaveBeenCalledOnce();
+  });
+
+  it("counts a draft rebuilt after a failed load as loaded once saved", async () => {
+    const drafts = store();
+    drafts.adopt("a", "A", { x: 0 }, "Failed to load settings");
+    drafts.edit("a", { x: 1 });
+    await drafts.saveAll();
+    expect(needsLoad(drafts.get("a"))).toBe(false);
   });
 
   it("sends only the changed drafts and marks them saved", async () => {
