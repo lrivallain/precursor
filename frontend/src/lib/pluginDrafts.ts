@@ -53,7 +53,8 @@ export function joinSaveErrors(core: string | null, plugins: readonly string[]):
 
 export class PluginDrafts extends VersionedStore {
   private readonly drafts = new Map<string, PluginDraft>();
-  private readonly inFlight = new Map<string, Promise<string | null>>();
+  /** The last save queued per plugin, while one is pending (see `send`). */
+  private readonly queues = new Map<string, Promise<string | null>>();
 
   constructor(private readonly put: PutPluginSettings) {
     super();
@@ -88,12 +89,14 @@ export class PluginDrafts extends VersionedStore {
   }
 
   /**
-   * The footer's Save: every changed draft; returns the errors, named. A draft
-   * the page is already saving is sent again after that save if still changed.
+   * The footer's Save: every changed draft, and every draft with a save still
+   * pending (its value may have changed back meanwhile); returns the errors, named.
    */
   async saveAll(): Promise<string[]> {
-    const ids = [...this.drafts].filter(([, draft]) => isDraftDirty(draft)).map(([id]) => id);
-    const results = await Promise.all(ids.map(async (id) => ({ id, error: await this.sendAfterPending(id) })));
+    const ids = [...this.drafts]
+      .filter(([id, draft]) => isDraftDirty(draft) || this.queues.has(id))
+      .map(([id]) => id);
+    const results = await Promise.all(ids.map(async (id) => ({ id, error: await this.send(id) })));
     const errors: string[] = [];
     for (const { id, error } of results) {
       const draft = this.drafts.get(id);
@@ -103,34 +106,33 @@ export class PluginDrafts extends VersionedStore {
     return errors;
   }
 
-  private async sendAfterPending(id: string): Promise<string | null> {
-    // Awaited only when pending, so a plain save starts (and shows `saving`) at once.
-    const pending = this.inFlight.get(id);
-    if (pending) await pending;
-    const draft = this.drafts.get(id);
-    return draft && isDraftDirty(draft) ? this.send(id) : null;
-  }
-
+  // Saves of one plugin run one after another, so an older PUT can never land
+  // after a newer one; each sends the draft as it is when its turn comes.
   private send(id: string): Promise<string | null> {
-    const sending = this.sendNow(id).finally(() => this.inFlight.delete(id));
-    this.inFlight.set(id, sending);
-    return sending;
+    const queued = this.queues.get(id);
+    const result = queued ? queued.then(() => this.sendNow(id)) : this.sendNow(id);
+    this.queues.set(id, result);
+    this.update(id, { saving: true });
+    void result.then(() => {
+      // Only the last queued save clears the queue and the flag.
+      if (this.queues.get(id) !== result) return;
+      this.queues.delete(id);
+      this.update(id, { saving: false });
+    });
+    return result;
   }
 
   private async sendNow(id: string): Promise<string | null> {
     const draft = this.drafts.get(id);
-    if (!draft) return null;
+    if (!draft || !isDraftDirty(draft)) return null;
     // What was sent becomes the saved state, even if the user edits meanwhile.
     const sent = draft.value;
-    this.update(id, { saving: true });
     try {
       await this.put(id, sent);
       this.update(id, { saved: JSON.stringify(sent), loaded: true });
       return null;
     } catch (e) {
       return apiErrorMessage(e, "Failed to save settings");
-    } finally {
-      this.update(id, { saving: false });
     }
   }
 

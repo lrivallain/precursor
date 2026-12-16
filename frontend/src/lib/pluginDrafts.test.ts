@@ -170,8 +170,62 @@ describe("PluginDrafts.saveOne", () => {
       throw new Error("nope");
     });
     drafts.adopt("a", "A", { x: 1 });
+    drafts.edit("a", { x: 2 });
     await drafts.saveOne("a");
     expect(drafts.get("a")?.error).toBe("nope");
+  });
+
+  it("sends nothing for a draft with no change", async () => {
+    const put = vi.fn(async () => ({}));
+    const drafts = store(put);
+    drafts.adopt("a", "A", { x: 1 });
+    await drafts.saveOne("a");
+    expect(put).not.toHaveBeenCalled();
+  });
+});
+
+describe("PluginDrafts with saves overlapping", () => {
+  function deferredPut() {
+    const finishers: Array<() => void> = [];
+    const put = vi.fn((_id: string, _values: Record<string, unknown>) => new Promise<void>((resolve) => finishers.push(resolve)));
+    return { put, finish: (i: number) => finishers[i]() };
+  }
+
+  it("saves a value reverted while the page's save was in flight", async () => {
+    const { put, finish } = deferredPut();
+    const drafts = store(put);
+    drafts.adopt("a", "A", { x: 1 });
+    drafts.edit("a", { x: 2 });
+    const own = drafts.saveOne("a");
+    drafts.edit("a", { x: 1 });
+    const footer = drafts.saveAll();
+    finish(0);
+    await own;
+    await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(put).toHaveBeenLastCalledWith("a", { x: 1 });
+    finish(1);
+    expect(await footer).toEqual([]);
+    expect(drafts.anyDirty()).toBe(false);
+  });
+
+  it("queues the page's save behind the footer's, so the newer value lands last", async () => {
+    const { put, finish } = deferredPut();
+    const drafts = store(put);
+    drafts.adopt("a", "A", { x: 1 });
+    drafts.edit("a", { x: 2 });
+    const footer = drafts.saveAll();
+    drafts.edit("a", { x: 3 });
+    const own = drafts.saveOne("a");
+    expect(put).toHaveBeenCalledOnce();
+    finish(0);
+    await footer;
+    await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(put).toHaveBeenLastCalledWith("a", { x: 3 });
+    expect(drafts.get("a")?.saving).toBe(true);
+    finish(1);
+    await own;
+    await vi.waitFor(() => expect(drafts.get("a")?.saving).toBe(false));
+    expect(drafts.anyDirty()).toBe(false);
   });
 });
 
