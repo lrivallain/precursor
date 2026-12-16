@@ -37,7 +37,7 @@ import { useLoadedSettings, useSettingsForm, type LoadedSettings } from "./setti
 import { useSpeechSettings } from "./settings/useSpeechSettings";
 import { useSystemSettings } from "./settings/useSystemSettings";
 import { usePrivacySettings } from "./settings/usePrivacySettings";
-import { PluginSettingsScope } from "../lib/pluginSettings";
+import { PluginSettingsPage } from "./settings/PluginSettingsPage";
 
 // Every tab's state lives here, above the tab components: only the active tab
 // is mounted, but its edits must survive switching tabs and one Save sends all.
@@ -180,9 +180,11 @@ export function SettingsPanel({ onClose: closeNow, initialCategory, onCollection
           <div className="flex-1 overflow-y-auto p-6 space-y-6 min-w-0">
             {tabContent(category, { tabs, loaded, setCategory, onCollectionsChanged })}
             {activePluginPage && (
-              <PluginSettingsScope value={{ drafts: form.pluginDrafts, label: activePluginPage.label }}>
-                <activePluginPage.Component />
-              </PluginSettingsScope>
+              <PluginSettingsPage
+                page={activePluginPage}
+                drafts={form.pluginDrafts}
+                onOpenPlugins={() => setCategory("plugins")}
+              />
             )}
           </div>
         </div>

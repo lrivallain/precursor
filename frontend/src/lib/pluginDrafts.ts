@@ -55,6 +55,10 @@ export class PluginDrafts extends VersionedStore {
   private readonly drafts = new Map<string, PluginDraft>();
   /** The last save queued per plugin, while one is pending (see `send`). */
   private readonly queues = new Map<string, Promise<string | null>>();
+  /** The drafts each settings page used, by page id (a page may use another plugin id). */
+  private readonly usedBy = new Map<string, Set<string>>();
+  /** Bumped when a draft is discarded, so a save still in flight leaves its successor alone. */
+  private readonly epochs = new Map<string, number>();
 
   constructor(private readonly put: PutPluginSettings) {
     super();
@@ -75,6 +79,27 @@ export class PluginDrafts extends VersionedStore {
   /** `label` follows the page's current one, which a plugin may change at runtime. */
   edit(id: string, value: PluginValues, label?: string): void {
     this.update(id, label === undefined ? { value } : { value, label });
+  }
+
+  /** Record that settings page `pageId` uses the draft of plugin `id`. */
+  use(pageId: string, id: string): void {
+    const ids = this.usedBy.get(pageId) ?? new Set<string>();
+    this.usedBy.set(pageId, ids.add(id));
+  }
+
+  /**
+   * Drop the drafts a settings page used, edits included: the page failed, so
+   * they can be neither seen nor fixed and must not keep the panel dirty
+   * (#672). The next mount of the page loads its settings again.
+   */
+  discardPage(pageId: string): void {
+    let changed = false;
+    for (const id of this.usedBy.get(pageId) ?? []) {
+      if (!this.drafts.delete(id)) continue;
+      this.epochs.set(id, (this.epochs.get(id) ?? 0) + 1);
+      changed = true;
+    }
+    if (changed) this.notify();
   }
 
   /** Whether any held draft differs from what was last loaded or saved. */
@@ -110,7 +135,10 @@ export class PluginDrafts extends VersionedStore {
   // after a newer one; each sends the draft as it is when its turn comes.
   private send(id: string): Promise<string | null> {
     const queued = this.queues.get(id);
-    const result = queued ? queued.then(() => this.sendNow(id)) : this.sendNow(id);
+    // A save belongs to the draft held when it was asked for: one queued
+    // before a discard must not write (and mark saved) a draft loaded since.
+    const epoch = this.epochs.get(id);
+    const result = queued ? queued.then(() => this.sendNow(id, epoch)) : this.sendNow(id, epoch);
     this.queues.set(id, result);
     this.update(id, { saving: true });
     void result.then(() => {
@@ -122,14 +150,15 @@ export class PluginDrafts extends VersionedStore {
     return result;
   }
 
-  private async sendNow(id: string): Promise<string | null> {
+  private async sendNow(id: string, epoch: number | undefined): Promise<string | null> {
     const draft = this.drafts.get(id);
-    if (!draft || !isDraftDirty(draft)) return null;
+    if (!draft || !isDraftDirty(draft) || this.epochs.get(id) !== epoch) return null;
     // What was sent becomes the saved state, even if the user edits meanwhile.
     const sent = draft.value;
     try {
       await this.put(id, sent);
-      this.update(id, { saved: JSON.stringify(sent), loaded: true });
+      // Discarded meanwhile: a draft loaded since is not the one that was sent.
+      if (this.epochs.get(id) === epoch) this.update(id, { saved: JSON.stringify(sent), loaded: true });
       return null;
     } catch (e) {
       return apiErrorMessage(e, "Failed to save settings");
