@@ -41,6 +41,8 @@ describe("composerActionsFor", () => {
     const plugins: ComposerPlugin[] = [{ id: "p", actions: [broken, action("y")] }];
     expect(composerActionsFor(topic, plugins).map(actionName)).toEqual(["p:y"]);
     expect(error).toHaveBeenCalledOnce();
+    composerActionsFor(topic, plugins); // the next render says nothing new
+    expect(error).toHaveBeenCalledOnce();
   });
 
   it("keeps the first of two actions sharing an id within a plugin", () => {
@@ -66,6 +68,8 @@ describe("composerActionsFor", () => {
       { id: "bad", actions: [null, { label: "no id", icon: Icon, run: () => {} }, action("ok")] },
     ] as unknown as ComposerPlugin[];
     expect(composerActionsFor(topic, plugins).map(actionName)).toEqual(["bad:ok"]);
+    expect(error).toHaveBeenCalledTimes(3);
+    composerActionsFor(topic, plugins);
     expect(error).toHaveBeenCalledTimes(3);
   });
 });

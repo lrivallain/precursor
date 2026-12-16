@@ -41,11 +41,19 @@ export function composerActionsFor(
   return shown;
 }
 
+// Composers re-render on every streamed token: say each problem once.
+const reported = new WeakSet<object>();
+function reportOnce(target: object, ...args: unknown[]): void {
+  if (reported.has(target)) return;
+  reported.add(target);
+  console.error(...args);
+}
+
 function wellFormed(plugin: ComposerPlugin): ComposerAction[] {
   const actions: unknown = plugin.actions;
   if (actions === undefined) return [];
   if (!Array.isArray(actions)) {
-    console.error(`Precursor: composer plugin "${plugin.id}" has \`actions\` that isn't an array; ignored`);
+    reportOnce(plugin, `Precursor: composer plugin "${plugin.id}" has \`actions\` that isn't an array; ignored`);
     return [];
   }
   return actions.filter((action: unknown): action is ComposerAction => {
@@ -54,7 +62,10 @@ function wellFormed(plugin: ComposerPlugin): ComposerAction[] {
       && typeof (action as ComposerAction).id === "string"
       && typeof (action as ComposerAction).run === "function"
       && (action as ComposerAction).icon != null;
-    if (!ok) console.error(`Precursor: composer plugin "${plugin.id}" has a malformed action; ignored`, action);
+    if (!ok) {
+      const target = typeof action === "object" && action !== null ? action : plugin;
+      reportOnce(target, `Precursor: composer plugin "${plugin.id}" has a malformed action; ignored`, action);
+    }
     return ok;
   });
 }
@@ -64,7 +75,7 @@ function isVisible(entry: ShownComposerAction, conversation: ConversationRef): b
   try {
     return entry.action.visible(conversation);
   } catch (err) {
-    console.error(`Precursor: composer action "${actionName(entry)}" failed to say whether it shows`, err);
+    reportOnce(entry.action, `Precursor: composer action "${actionName(entry)}" failed to say whether it shows`, err);
     return false;
   }
 }

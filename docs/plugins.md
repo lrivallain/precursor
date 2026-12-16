@@ -595,7 +595,7 @@ precursor.registerComposerPlugin?.({
 | `label` | The button's tooltip and accessible name. |
 | `icon` | A component taking `size` and `className` (a `lucide-react` icon fits). |
 | `run(conversation)` | Called on click or keyboard activation with the composer's conversation (`kind`, `id`, `publicId`); may be async. That button ignores clicks until a returned promise settles (each copy of the composer on its own: guard in `run` if it must never run twice). A throw or a rejection is logged and goes no further. |
-| `visible(conversation)` | Optional; return `false` to hide the button for that conversation. Checked when the composer renders and whenever a composer plugin registers, so it suits facts that hold for the conversation; to show or hide on your own state, register the plugin again (same id) when that state changes. A throw hides it. |
+| `visible(conversation)` | Optional; return `false` to hide the button for that conversation. Checked when the composer renders and whenever a composer plugin registers, so it suits facts that hold for the conversation; to show or hide on your own state, pass the same entry object to `registerComposerPlugin` again when that state changes: it re-checks every composer, and keeping the object keeps the buttons (and a `run` in progress) and the first unregister function working. A throw hides it. |
 
 Buttons follow plugin registration order, then the order of `actions`. A
 button whose icon throws is hidden, a malformed entry is skipped (both logged),
