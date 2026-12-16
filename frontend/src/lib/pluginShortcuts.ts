@@ -100,15 +100,14 @@ function matchesSafely(shortcut: PluginShortcut, e: KeyboardEvent): boolean {
 
 const isChord = (e: KeyLike) => e.metaKey || e.ctrlKey || e.altKey;
 
-const isBare = (e: KeyLike, key: string) => e.key === key && !isChord(e) && !e.shiftKey;
-
 /**
  * The core shortcut that owns a key press, or null: one with a matcher, and
  * the keys core reads without one: Escape (dialogs, menus, panels), `t` (the
  * tab sequence) and, installed as an app, its tab chords (⌘T, ⌘W, ⌘1…9, ⌃Tab).
  */
 export function reservedCoreKey(e: KeyboardEvent): ShortcutId | null {
-  if (isBare(e, "Escape")) return "escape";
+  // Core's Escape handlers (dialogs, panels, a rewind) read the key whatever else is held.
+  if (e.key === "Escape") return "escape";
   if (leaderStep(null, e, 0).type === "arm") return "tabNew";
   return coreShortcutFor(e) ?? appChordId(e);
 }

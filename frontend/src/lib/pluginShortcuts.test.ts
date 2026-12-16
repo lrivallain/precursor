@@ -63,6 +63,7 @@ describe("pluginShortcutFor", () => {
   it("leaves core the keys it reads without a matcher: Escape and the t sequence", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(pick(key("Escape"), [shortcut("p1.stop", { matches: bareKey("Escape") })])).toBeNull();
+    expect(pick(key("Escape", { shiftKey: true }), [shortcut("p1.stop", { matches: bareKey("Escape") })])).toBeNull();
     expect(pick(key("t"), [shortcut("p1.t", { matches: bareKey("t") })])).toBeNull();
     expect(warn.mock.calls.map((c) => c[0])).toEqual([
       'Precursor: plugin shortcut "p1.stop" collides with the app\'s "escape" shortcut and is skipped.',
