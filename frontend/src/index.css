@@ -347,6 +347,45 @@
   --font-sans: "Lexend", system-ui, -apple-system, sans-serif;
 }
 
+/* A message bubble with its author's icon in the top corner (#647): floated,
+   so the text flows around it. A float beside the text's block doesn't count
+   in the bubble's width, which would wrap a short message, so a bubble opening
+   on its text is widened by the icon (calc-size); one opening on a flex row
+   (thinking, attachments) already counts it. A browser without calc-size gets
+   a gutter instead. */
+.message-author-bubble {
+  display: flow-root;
+}
+.message-author-bubble[data-author-text-first] {
+  width: calc-size(max-content, size + 1.75rem);
+}
+.message-author-bubble > .message-author-icon {
+  float: left;
+  margin: 0.125rem 0.5rem 0.25rem 0;
+}
+.message-author-bubble[data-author-side="end"] > .message-author-icon {
+  float: right;
+  margin: 0.125rem 0 0.25rem 0.5rem;
+}
+/* A list's markers hang outside its text, under the icon: a list (or a quote,
+   for its bar) beside the icon moves over as a whole instead. */
+.message-author-bubble .markdown > :is(ul, ol, blockquote) {
+  display: flow-root;
+}
+@supports not (width: calc-size(max-content, size)) {
+  .message-author-bubble[data-author-side="start"] { padding-left: 2.5rem; }
+  .message-author-bubble[data-author-side="end"] { padding-right: 2.5rem; }
+  .message-author-bubble > .message-author-icon,
+  .message-author-bubble[data-author-side="end"] > .message-author-icon {
+    position: absolute;
+    top: 0.625rem;
+    float: none;
+    margin: 0;
+  }
+  .message-author-bubble[data-author-side="start"] > .message-author-icon { left: 0.75rem; }
+  .message-author-bubble[data-author-side="end"] > .message-author-icon { right: 0.75rem; }
+}
+
 /* Per-section accent. A `.section-<mode>` class is set on an ancestor (the
    workspace root, keyed to its sidebar mode, and the home start surfaces) so
    descendants can tint themselves to the current section via the helpers below

@@ -76,6 +76,21 @@ side chat** header button, the sidebar right-click menu, **Side chats** in the r
 
 <Screenshot src="/screenshots/side-chats-panel.png" alt="A topic's right panel listing three side chats with unread, reminder and activity details" caption="The topic's side chats in its right panel: unread counts, reminders and last activity at a glance." />
 
+## Who wrote each message
+
+Every bubble shows its author at a glance:
+
+- **An icon in its top corner**, with the text flowing around it: your avatar (as in
+  the menu under your name) on your prompts, on the right; the Precursor logo on
+  replies, on the left, in the instance's colour when
+  [several instances](/features/background-app#several-instances) are set up.
+- **A coloured edge** on the icon's side: the accent colour for you, the logo's
+  colour for the assistant.
+
+A [plugin](/features/plugins) that speaks in a conversation (a voice assistant, say)
+gives its own messages their icon and colour, and can add a small badge: the channel a
+message came through, or the voice that reads a reply out loud.
+
 ## Editing replies
 
 Click **Edit reply** (the pen) in an assistant reply's toolbar, change the Markdown, **Save**

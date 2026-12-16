@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useContext, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useContext } from "react";
 import {
   Archive,
   Info,
@@ -7,16 +7,16 @@ import {
   ShieldCheck,
   MonitorSmartphone,
   Sparkles,
-  User,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { githubIdentityChanges } from "../lib/githubAccounts";
-import type { CopilotQuota, Me } from "../lib/types";
+import { personaOf, useMe } from "../lib/meStore";
+import type { CopilotQuota } from "../lib/types";
 import { openMobileAccess, useRemoteContext } from "../lib/mobileAccess";
 import { useInstanceIdentity } from "../lib/useInstanceIdentity";
 import { AboutModal } from "./AboutModal";
 import { ShellContext } from "./shell/shellContext";
 import { MobileAccessHost } from "./MobileAccessModal";
+import { PersonaAvatar } from "./PersonaAvatar";
 
 interface Props {
   collapsed?: boolean;
@@ -25,33 +25,13 @@ interface Props {
 }
 
 export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }: Props) {
-  const [me, setMe] = useState<Me | null>(null);
+  const me = useMe();
   const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const shell = useContext(ShellContext);
   const [quota, setQuota] = useState<CopilotQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  // Re-read the identity when Settings switches the GitHub account or token.
-  const identityVersion = useSyncExternalStore(
-    githubIdentityChanges.subscribe,
-    githubIdentityChanges.getVersion,
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    api.me.get()
-      .then((m) => {
-        if (!cancelled) setMe(m);
-      })
-      .catch(() => {
-        if (!cancelled)
-          setMe({ github: null, github_token_source: "none", proxy_user: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [identityVersion]);
 
   // Close on outside click / Escape while the popover is open.
   useEffect(() => {
@@ -96,8 +76,8 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
     };
   }, [menuOpen, connected]);
 
-  const proxyUser = me?.proxy_user ?? null;
-  const label = me?.github?.name || me?.github?.login || proxyUser || "Guest";
+  const persona = personaOf(me);
+  const { label, proxyUser } = persona;
   const sub = me?.github
     ? `@${me.github.login}${proxyUser ? " · via proxy" : ""}`
     : proxyUser
@@ -147,13 +127,7 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
     />
   );
   const ariaLabel = `Open user menu — ${tooltip.replace(/\n/g, ". ")}`;
-  const avatar = (
-    <Avatar
-      url={me?.github?.avatar_url ?? null}
-      alt={label}
-      initials={proxyOnly ? initialsOf(proxyUser) : null}
-    />
-  );
+  const avatar = <PersonaAvatar persona={persona} />;
   const statusMark = showShield ? (
     <span
       aria-hidden="true"
@@ -448,48 +422,3 @@ function formatResetDate(value: string | null): string | null {
     day: "numeric",
   });
 }
-
-// "jane.doe@corp.com" → "JD"; "jdoe" → "J". Keeps the proxy persona recognisable
-// without a photo.
-function initialsOf(name: string | null): string | null {
-  if (!name) return null;
-  const parts = name.split("@")[0].split(/[\s._-]+/).filter(Boolean);
-  const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : (parts[0] ?? "").slice(0, 2);
-  return letters ? letters.toUpperCase() : null;
-}
-
-function Avatar({
-  url,
-  alt,
-  initials,
-}: {
-  url: string | null;
-  alt: string;
-  initials?: string | null;
-}) {
-  if (url) {
-    return (
-      <img
-        src={url}
-        alt={alt}
-        className="w-7 h-7 rounded-full border border-border shrink-0"
-      />
-    );
-  }
-  if (initials) {
-    return (
-      <span
-        aria-hidden="true"
-        className="w-7 h-7 rounded-full bg-accent/15 border border-accent/40 flex items-center justify-center text-[11px] font-semibold text-accent shrink-0"
-      >
-        {initials}
-      </span>
-    );
-  }
-  return (
-    <span className="w-7 h-7 rounded-full bg-bg border border-border flex items-center justify-center text-muted shrink-0">
-      <User size={14} />
-    </span>
-  );
-}
-

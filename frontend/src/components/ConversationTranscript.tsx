@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { ApprovalCards } from "./ApprovalCards";
 import { CompactionMarker } from "./CompactContext";
 import { MessageBubble } from "./MessageBubble";
@@ -18,7 +18,16 @@ import { StepPlanTrace } from "./steps/StepPlanTrace";
 import type { PromptRewindActions } from "../lib/useConversation";
 import type { ReplyEditController } from "../lib/useReplyEdit";
 import { messagePermalink } from "../lib/routes";
-import { ASSISTANT_SENDER, messageKindSender, opensTurn, senderOf, useMessageKinds } from "../lib/messageKinds";
+import {
+  ASSISTANT_SENDER,
+  messageKindSender,
+  opensTurn,
+  senderOf,
+  useMessageKinds,
+  type MessageKindIconProps,
+} from "../lib/messageKinds";
+import { authorOf } from "../lib/messageAuthors";
+import { useReplyBadges } from "../lib/useReplyBadges";
 import { SubSessionStrip } from "./SubSessionStrip";
 import { ComposerPluginStrips } from "./ComposerPluginStrips";
 import { WakeupBanner } from "./WakeupIndicator";
@@ -54,6 +63,8 @@ interface TranscriptMessageProps {
   replyEdit?: ReplyEditController;
   /** A plugin speaks in this conversation: name the assistant's turns too. */
   namedSpeakers?: boolean;
+  /** The badge a plugin's kind puts on this reply (`useReplyBadges`). */
+  replyBadge?: ComponentType<MessageKindIconProps>;
 }
 
 /** One persisted-conversation row: a tool call, or a user/assistant/system bubble. */
@@ -116,6 +127,7 @@ function renderRow({
   sideChats,
   replyEdit,
   namedSpeakers,
+  replyBadge,
 }: TranscriptMessageProps) {
   if (m.kind === "compaction") {
     return (
@@ -177,6 +189,7 @@ function renderRow({
       content={split ? split.text : m.content}
       senderLabel={sender?.label}
       senderIcon={sender?.icon}
+      author={authorOf(m, replyBadge)}
       reasoning={m.reasoning}
       attachments={m.attachments}
       collapsible={collapsible}
@@ -257,12 +270,15 @@ export function TranscriptTail({
   onDecideApproval,
   namedSpeakers,
 }: TranscriptTailProps) {
+  // The reply being written answers the latest turn.
+  const replyBadge = useReplyBadges(visibleMessages).pending;
   if (streaming) {
     return (
       <>
         <MessageBubble
           role="assistant"
           senderLabel={namedSpeakers ? ASSISTANT_SENDER.label : undefined}
+          author={authorOf({ role: "assistant", kind: null }, replyBadge)}
           content={stripSuggestionBlock(pendingContent)}
           reasoning={pendingReasoning}
           pending

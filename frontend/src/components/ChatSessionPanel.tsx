@@ -26,6 +26,7 @@ import { discussionPermalink } from "../lib/routes";
 import { eventBus } from "../lib/events";
 import { convKey } from "../lib/streamStore";
 import { hasPluginRows } from "../lib/messageKinds";
+import { useReplyBadges } from "../lib/useReplyBadges";
 
 interface TopicNoteState {
   loading: boolean;
@@ -92,6 +93,7 @@ export function ChatSessionPanel({
   const { streamKey, systemNote, visibleMessages, streaming, reminders } = conv;
   const rewindFrom = conv.rewind.preview?.fromId ?? null;
   const namedSpeakers = useMemo(() => hasPluginRows(visibleMessages), [visibleMessages]);
+  const replyBadges = useReplyBadges(visibleMessages);
 
   useEffect(() => {
     if (chat.inherited_approval_plan_id == null) return;
@@ -264,6 +266,7 @@ export function ChatSessionPanel({
                 }
                 replyEdit={conv.replyEdit}
                 namedSpeakers={namedSpeakers}
+                replyBadge={replyBadges.byId.get(m.id)}
               />
             ))}
             <TranscriptTail

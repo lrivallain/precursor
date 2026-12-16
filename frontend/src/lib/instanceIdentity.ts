@@ -11,6 +11,9 @@ export interface InstanceIdentity {
 
 type IdentityFields = Pick<Api.VersionInfo, "instance_name" | "instance_color" | "instance_count">;
 
+/** The sky between the logo's two gradient stops: the plain logo's colour. */
+export const LOGO_COLOR = "#0ea5e9";
+
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 // For an instance added without --color: stable per name, so it never changes.
 const PALETTE = ["#f97316", "#22c55e", "#a855f7", "#ec4899", "#14b8a6", "#ef4444"];

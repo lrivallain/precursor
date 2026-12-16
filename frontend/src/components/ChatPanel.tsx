@@ -41,6 +41,7 @@ import type {
 } from "../lib/types";
 import { RoleSelector } from "./RoleSelector";
 import { discussionPermalink } from "../lib/routes";
+import { useReplyBadges } from "../lib/useReplyBadges";
 
 interface ChatPanelProps {
   topic: Topic;
@@ -155,6 +156,7 @@ export function ChatPanel({ topic, onTopicUpdated, onArchived, onNavigateTopic, 
     },
   });
   const { streamKey, setPersisted, systemNote, visibleMessages, streaming, reminders } = conv;
+  const replyBadges = useReplyBadges(visibleMessages);
 
   const sideChatItems = useSideChats(topic.id);
   const stepPlanItems = useTopicStepPlans(topic.id);
@@ -648,10 +650,7 @@ export function ChatPanel({ topic, onTopicUpdated, onArchived, onNavigateTopic, 
           onNote={(markdown) => void conv.notes.appendToPad(markdown)}
         />
         <div ref={conv.scrollRef} onScroll={conv.onScroll} className="flex-1 overflow-y-auto p-4 pr-12 min-w-0">
-          <div
-            className="relative mx-auto space-y-3"
-            style={{ maxWidth: chatWidth }}
-          >
+          <div className="relative mx-auto space-y-3" style={{ maxWidth: chatWidth }}>
             <ResizeHandle onMouseDown={onChatResize} />
           {conv.linkError && <p role="status" className="text-sm text-red-500">{conv.linkError}</p>}
           {conv.loadingOlder && (
@@ -695,6 +694,7 @@ export function ChatPanel({ topic, onTopicUpdated, onArchived, onNavigateTopic, 
                 onStartSideChat={streaming ? undefined : (msg) => void runSideChat(msg.id)}
                 sideChats={sideChatsByReply.get(m.id)}
                 replyEdit={conv.replyEdit}
+                replyBadge={replyBadges.byId.get(m.id)}
               />
             );
 

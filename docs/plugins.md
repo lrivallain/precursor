@@ -373,6 +373,33 @@ stops the whole bundle from loading.
 - A kind with no registration (the plugin's frontend isn't loaded) falls back to
   its role's label. Core names its step-by-step automation prompts the same way.
 
+Every bubble also shows its author: an icon in its top corner (the user's
+avatar, or the Precursor logo in the instance's colour) and a 3 px coloured edge
+on that side (the accent colour, or the instance's). A kind can draw its own:
+
+```tsx
+host.registerMessageKind?.("my-plugin.heard", { label: "You, spoken", avatar: "user", badge: Mic });
+host.registerMessageKind?.("my-plugin.voice", { label: "My assistant", icon: Orb, avatar: Orb, tone: "#7c3aed" });
+host.registerMessageKind?.("my-plugin.delegated", {
+  label: "My assistant",
+  avatar: Orb,
+  tone: "#7c3aed",
+  badge: PrecursorMark,
+  replyBadge: Orb, // on the assistant's answer to it
+});
+```
+
+| Field | Effect |
+| --- | --- |
+| `avatar` | The icon in the corner (drawn at 20 px): the kind's own component, or `"user"` / `"assistant"` for core's icon **and colour** for that author. Defaults to `icon`, else the row's role. |
+| `tone` | The edge's colour when `avatar` is the kind's own: any CSS colour. Missing or not a colour, the row's role's colour. |
+| `badge` | A small badge at the icon's bottom right (drawn at 10 px): the channel the row came through. |
+| `replyBadge` | The same badge on the assistant's plain replies to a row of this kind: the turn the row opens, up to the next prompt, and the reply being written. |
+
+The components take `{ size?, className? }` like `icon`; one that throws is
+hidden and logged. These fields are newer than `HOST_API_VERSION` 2: an older
+host ignores them and shows the label only.
+
 ### `SectionHost`
 
 Every section component receives a `host` — the only thing core promises it:

@@ -1,10 +1,11 @@
 // The quick prompt's pure rules: which instance it opens on, what a key does,
 // what the bar says, and why Agent mode isn't available.
+import { LOGO_COLOR } from "../lib/instanceIdentity";
 import { logoColor } from "../manager/instanceState";
 import type { InstanceContext, Mode, QuickInstance, QuickSnapshot } from "./bridge";
 
-/** The sky between the logo's two gradient stops: `default`'s colour. */
-export const BRAND = "#0ea5e9";
+/** The plain logo's colour: `default`'s. */
+export const BRAND = LOGO_COLOR;
 
 /** The instance the bar opens on: the remembered one, else the first. */
 export function initialInstance(snapshot: QuickSnapshot): QuickInstance | null {

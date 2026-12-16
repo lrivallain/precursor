@@ -18,7 +18,9 @@ title: Chats
 
 ## Same composer as topics
 
-Chats share the topic conversation experience. Specifics:
+Chats share the topic conversation experience, including the
+[author icon and coloured edge](/features/topics#who-wrote-each-message) on every message.
+Specifics:
 
 - **Model picker**: models and presets of every configured provider, grouped by provider,
   including several Azure AI Foundry deployments on one endpoint. The choice is saved with
