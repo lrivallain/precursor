@@ -23,6 +23,7 @@ import { useSettings } from "../../lib/settingsStore";
 import { skillsStore } from "../../lib/skillsStore";
 import { getTabsStore } from "../../lib/tabsStore";
 import { useGlobalShortcuts } from "../../lib/useGlobalShortcuts";
+import { usePluginShortcuts } from "../../lib/usePluginShortcuts";
 import { useInstanceFavicon } from "../../lib/useInstanceIdentity";
 import { useReadSync } from "../../lib/useReadSync";
 import { RouteSourceProvider } from "../../lib/useRoute";
@@ -108,6 +109,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   useAppNotifications();
   useTabsWindowSync(settings?.tabs_max_mounted);
   useTabShortcuts(openTabPicker);
+  // After core's listeners, so core always wins a key.
+  usePluginShortcuts(enabledSections);
 
   const services = useMemo<ShellServices>(
     () => ({
@@ -140,7 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
         )}
         <TabLeaderHint />
-        {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
+        {shortcutsOpen && <ShortcutsHelp sections={enabledSections} onClose={() => setShortcutsOpen(false)} />}
         {/* Above everything with a single pane: each tab has its own sidebar too. */}
         <WindowTabBar />
         <div className="flex min-h-0 w-full flex-1">{children}</div>

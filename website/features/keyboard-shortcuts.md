@@ -99,6 +99,17 @@ See [Tabs](/features/tabs).
 | **⌘S** | Save the open file or document |
 | **+** / **−** / **0** | Zoom in, out or reset an image or text preview (also ⌘ + mouse wheel) |
 
+## Plugins
+
+An installed plugin can add shortcuts of its own (a voice assistant's
+**⌘⇧J** to start a voice session, say). The **?** list shows them in a group
+named after the plugin, while its section is enabled. They follow the same
+rules as core's: they act in the focused tab, never while a dialog is open,
+and a single key never fires while you type (nor takes Space or Enter from a
+focused button). Core's shortcuts always win: a plugin can't take **⌘K**,
+**?**, **Esc**, the **t** sequences or the installed app's tab keys. See
+[Plugins](/reference/plugins#keyboard-shortcuts).
+
 ## Floating quick actions
 
 <Screenshot src="/screenshots/quick-actions.png" alt="Floating quick actions menu with creation shortcuts" caption="Create from anywhere; drag the button to keep it within reach." />

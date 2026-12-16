@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Emitter } from "../../lib/externalStore";
 import { isModalOpen } from "../../lib/openModal";
-import { IS_MAC, isInstalledApp, shortcutsWith, type ShortcutId } from "../../lib/shortcuts";
+import type { ShortcutId } from "../../lib/shortcuts";
+import { appChord } from "../../lib/tabChords";
 import { LEADER_TIMEOUT_MS, leaderStep, type LeaderAction } from "../../lib/tabLeader";
 import { getTabsStore, type TabsStore } from "../../lib/tabsStore";
 import { isTypingTarget } from "../../lib/typingTarget";
@@ -13,40 +14,7 @@ import { isTypingTarget } from "../../lib/typingTarget";
 //   never overridden. Only ⌘ counts on a Mac, so ⌃T (transpose) and friends
 //   keep working in text fields. Keys are read from `code`.
 
-
 type TabAction = () => void;
-
-export interface ShortcutContext {
-  /** Running as an installed app (PWA), where the browser's tab keys are free. */
-  installed: boolean;
-  mac: boolean;
-}
-
-// A Latin letter by the character typed (on AZERTY, ⌘Z sits on KeyW and must
-// stay undo); any other letter by its key (Ctrl+T on a Russian layout types
-// "е" on KeyT); a digit by its key (AZERTY types digits with Shift).
-function keyName(e: KeyboardEvent): string {
-  if (/^[a-z]$/i.test(e.key)) return `Key${e.key.toUpperCase()}`;
-  return /^(Key[A-Z]|Digit[0-9])$/.test(e.code) ? e.code : e.key;
-}
-
-/** The chord as `<mod|ctrl>+[shift+]<KeyX|DigitN|key>`, or null when it can't be a tab shortcut. */
-export function chordOf(e: KeyboardEvent, { installed, mac }: ShortcutContext): string | null {
-  if (!installed) return null;
-  const mod = modifierOf(e, mac);
-  const shift = e.shiftKey ? "shift+" : "";
-  if (mod === "ctrl" && e.key === "Tab") return `ctrl+${shift}Tab`;
-  // Off a Mac, Ctrl is the app's ⌘; on a Mac, Ctrl alone is the text field's.
-  if (mod === (mac ? "meta" : "ctrl")) return `mod+${shift}${keyName(e)}`;
-  return null;
-}
-
-// The one modifier held besides Shift, or null for none or several.
-function modifierOf(e: KeyboardEvent, mac: boolean): "meta" | "ctrl" | null {
-  const held = (["meta", "ctrl", "alt"] as const).filter((m) => e[`${m}Key`]);
-  if (held.length !== 1 || held[0] === "alt") return null;
-  return held[0] === "meta" && !mac ? null : held[0];
-}
 
 // What each of the installed app's chords does, by registry id (lib/shortcuts.ts holds the keys).
 export const APP_TAB_ACTIONS: Partial<Record<ShortcutId, (tabs: TabsStore, count: number, digit: number) => TabAction | null>> = {
@@ -60,15 +28,10 @@ export const APP_TAB_ACTIONS: Partial<Record<ShortcutId, (tabs: TabsStore, count
   appTabGoto: (tabs, count, digit) => (count > 1 ? () => tabs.activateNumber(digit) : null),
 };
 
-const CHORD_IDS = new Map(shortcutsWith("chord").map(([id, chord]) => [chord, id]));
-
 /** The installed app's tab action for a key press, or null. */
 export function tabShortcut(e: KeyboardEvent, tabCount: number): TabAction | null {
-  const chord = chordOf(e, { installed: isInstalledApp(), mac: IS_MAC });
-  if (!chord) return null;
-  const digit = /^mod\+Digit([1-9])$/.exec(chord);
-  const id = CHORD_IDS.get(digit ? "mod+Digit" : chord);
-  return (id && APP_TAB_ACTIONS[id]?.(getTabsStore(), tabCount, Number(digit?.[1] ?? 0))) || null;
+  const chord = appChord(e);
+  return (chord && APP_TAB_ACTIONS[chord.id]?.(getTabsStore(), tabCount, chord.digit)) || null;
 }
 
 /** What a `t` sequence does. */
