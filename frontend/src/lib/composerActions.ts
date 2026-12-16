@@ -4,6 +4,7 @@
  */
 
 import type { ComposerAction, ComposerPlugin, ConversationRef } from "./composerPlugins";
+import type { OverlayHost } from "./plugins";
 
 /** One button of the toolbar: an action and the plugin it came from. */
 export interface ShownComposerAction {
@@ -84,9 +85,10 @@ function isVisible(entry: ShownComposerAction, conversation: ConversationRef): b
 export async function runComposerAction(
   shown: Pick<ShownComposerAction, "pluginId" | "action">,
   conversation: ConversationRef,
+  host: OverlayHost,
 ): Promise<void> {
   try {
-    await shown.action.run(conversation);
+    await shown.action.run(conversation, host);
   } catch (err) {
     console.error(`Precursor: composer action "${actionName(shown)}" failed`, err);
   }

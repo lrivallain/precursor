@@ -11,6 +11,7 @@
 
 import type { ComponentType } from "react";
 import { VersionedStore } from "./externalStore";
+import type { OverlayHost } from "./plugins";
 
 /** The conversation a composer belongs to. */
 export interface ConversationRef {
@@ -21,6 +22,11 @@ export interface ConversationRef {
 
 export interface ComposerStripProps {
   conversation: ConversationRef;
+  /**
+   * Opens a topic, chat, agent or section (#663). An older host doesn't pass
+   * it: reach it as `host?.openTopic?.(…)`.
+   */
+  host?: OverlayHost;
 }
 
 /** An icon button a plugin adds to the composer's toolbar, next to the microphone (#656). */
@@ -30,8 +36,12 @@ export interface ComposerAction {
   /** Tooltip (`data-tooltip`) and accessible name. */
   label: string;
   icon: ComponentType<{ size?: number; className?: string }>;
-  /** Runs on click or keyboard activation, with the composer's conversation. */
-  run: (conversation: ConversationRef) => void | Promise<void>;
+  /**
+   * Runs on click or keyboard activation, with the composer's conversation and
+   * a host that opens a topic, chat, agent or section (#663; an older host
+   * doesn't pass it).
+   */
+  run: (conversation: ConversationRef, host?: OverlayHost) => void | Promise<void>;
   /** Hidden where it doesn't apply; shown everywhere when omitted. */
   visible?: (conversation: ConversationRef) => boolean;
 }

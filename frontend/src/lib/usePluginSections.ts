@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { SidebarMode } from "../components/Sidebar";
 import { pluginSettingsTab } from "../components/settings/panelConfig";
+import { pluginOpeners } from "./overlayHost";
 import type { SectionHost, SectionPlugin } from "./plugins";
 import {
   isPluginMode,
@@ -11,9 +12,7 @@ import {
   type PluginRoute,
 } from "./routes";
 import { locHref } from "./routeSource";
-import { openChatById } from "./sideChats";
 import { useRouteSource } from "./useRoute";
-import { OPEN_AGENT_EVENT } from "./useWorkspaceEvents";
 import type { PluginDescriptor, Settings } from "./types";
 
 // What the plugin section host reads or drives. App's once-registered
@@ -139,12 +138,8 @@ export function usePluginSections(deps: PluginSectionsDeps): PluginSectionsContr
         void changeModeRef.current("topics");
         void handleSelectRef.current(topicId);
       },
-      openChat: (chatId: number) => {
-        openChatById(chatId).catch((e: unknown) => console.warn("Plugin could not open chat", chatId, e));
-      },
-      openAgent: (agentId: number) => {
-        window.dispatchEvent(new CustomEvent(OPEN_AGENT_EVENT, { detail: { id: agentId } }));
-      },
+      openChat: pluginOpeners.openChat,
+      openAgent: pluginOpeners.openAgent,
       openSettings: (pluginPageId?: string) => {
         openSettings(pluginPageId ? pluginSettingsTab(pluginPageId) : "plugins");
       },

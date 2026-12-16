@@ -389,7 +389,10 @@ host.registerOverlay?.({ id: "my-plugin", Component: MiniPlayer });
 `id` is the plugin's section id: the overlay shows only while that section is
 enabled. It is mounted once per window, so it survives navigation and tab
 switches, and gets `host.activeSection` (the section on screen in the focused
-tab) and `host.openSection(id)`. Keep state that must outlive the section in a
+tab), `host.openSection(id)` and `host.openTopic(id)`, `openChat(id)` and
+`openAgent(id)`. These open a conversation in the focused tab, which switches
+section, without a reload (or bring up the tab already showing it); they are
+newer than `openSection`, so call them as `host.openTopic?.(id)`. Keep state that must outlive the section in a
 module-level store, not in the section's components, which unmount when the
 user leaves it. Newer than `HOST_API_VERSION` 2: import the module as a
 namespace, as above, and call it only if present. A named import of a missing
@@ -420,7 +423,8 @@ const unregister = host.registerQuickAction?.({
 enabled. Plugins' tiles sit at the far end of the dock, in their sections'
 order, with the same magnification, label and keyboard access as core's.
 Without `colors` the glyph takes the app accent. `run` gets the same host as an
-overlay (`activeSection`, `openSection(id)`) on a click or keyboard activation;
+overlay (`activeSection`, `openSection(id)`, `openTopic?.(id)`, `openChat?.(id)`,
+`openAgent?.(id)`) on a click or keyboard activation;
 a throw or a rejected promise is logged and the dock stays. The call returns a
 function that removes the tile. Newer than `HOST_API_VERSION` 2: call it
 through the namespace, as above.
@@ -589,7 +593,7 @@ precursor.registerComposerPlugin?.({
 | Field | Purpose |
 | --- | --- |
 | `id` | Unique; registering the same id again replaces the entry. |
-| `Strip` | Rendered right above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live, non-persisted state; `conversation` keeps its identity while the conversation does. Return `null` for the conversations it has nothing for. Re-render it from your own store: the host only re-renders it with the composer. A strip that throws renders nothing. |
+| `Strip` | Rendered right above the composer with `{ conversation, host }`, for live, non-persisted state. `conversation` is `kind`, `id`, `publicId`; `host` is an overlay's host, so a strip can open a topic, chat or agent it lists (`host?.openChat?.(id)`: an older host passes none); `conversation` keeps its identity while the conversation does. Return `null` for the conversations it has nothing for. Re-render it from your own store: the host only re-renders it with the composer or on navigation. A strip that throws renders nothing. |
 | `onSend(text, conversation)` | Offered the typed text (trimmed) before the normal send; may be async. Return `true` when the plugin took it: the composer clears and no assistant turn starts. Return `false` and the normal send runs. Plugins are asked in registration order, the first `true` wins, and a handler that throws counts as `false`. |
 | `actions` | Icon buttons in the composer's toolbar, next to the microphone, in every topic and chat (below). |
 
@@ -627,7 +631,7 @@ precursor.registerComposerPlugin?.({
 | `id` | Unique within the plugin. |
 | `label` | The button's tooltip and accessible name. |
 | `icon` | A component taking `size` and `className` (a `lucide-react` icon fits). |
-| `run(conversation)` | Called on click or keyboard activation with the composer's conversation (`kind`, `id`, `publicId`); may be async. That button ignores clicks until a returned promise settles (each copy of the composer on its own: guard in `run` if it must never run twice). A throw or a rejection is logged and goes no further. |
+| `run(conversation, host)` | Called on click or keyboard activation with the composer's conversation (`kind`, `id`, `publicId`) and an overlay's host (`host?.openTopic?.(id)` and the rest; an older host passes none); may be async. That button ignores clicks until a returned promise settles (each copy of the composer on its own: guard in `run` if it must never run twice). A throw or a rejection is logged and goes no further. |
 | `visible(conversation)` | Optional; return `false` to hide the button for that conversation. Checked when the composer renders and whenever a composer plugin registers, so it suits facts that hold for the conversation; to show or hide on your own state, pass the same entry object to `registerComposerPlugin` again when that state changes: it re-checks every composer, and keeping the object keeps the buttons (and a `run` in progress) and the first unregister function working. A throw hides it. |
 
 Buttons follow plugin registration order, then the order of `actions`. A

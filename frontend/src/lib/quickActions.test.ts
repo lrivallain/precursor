@@ -3,7 +3,8 @@ import type { OverlayHost, QuickActionPlugin } from "./plugins";
 import { CORE_ACTIONS, DEFAULT_TILE_COLORS, dockActions, runQuickAction } from "./quickActions";
 
 const icon = () => null;
-const host: OverlayHost = { activeSection: "topics", openSection: () => {} };
+const noop = () => {};
+const host: OverlayHost = { activeSection: "topics", openSection: noop, openTopic: noop, openChat: noop, openAgent: noop };
 
 function plugin(id: string, extra: Partial<QuickActionPlugin> = {}): QuickActionPlugin {
   return { id, label: `New ${id}`, icon, run: () => {}, ...extra };

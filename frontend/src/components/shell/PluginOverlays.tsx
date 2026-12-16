@@ -1,8 +1,6 @@
 import { useMemo } from "react";
-import { overlayHost } from "../../lib/overlayHost";
 import { resolveOverlays, type SectionPlugin } from "../../lib/plugins";
-import { parseAppRoute } from "../../lib/routes";
-import { useRoute } from "../../lib/useRoute";
+import { useOverlayHost } from "../../lib/useOverlayHost";
 import { PluginBoundary } from "../PluginBoundary";
 
 /**
@@ -11,10 +9,8 @@ import { PluginBoundary } from "../PluginBoundary";
  * on every page, so a throw would otherwise blank the app.
  */
 export function PluginOverlays({ sections }: { sections: SectionPlugin[] }) {
-  const route = useRoute();
-  const activeSection = parseAppRoute(route).mode;
   const list = useMemo(() => resolveOverlays(sections.map((s) => s.id)), [sections]);
-  const host = useMemo(() => overlayHost(activeSection), [activeSection]);
+  const host = useOverlayHost();
   if (list.length === 0) return null;
   return (
     <>

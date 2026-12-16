@@ -229,7 +229,10 @@ host.registerOverlay?.({ id: "my-plugin", Component: MiniPlayer });
 `id` is the plugin's section id: the overlay shows only while that section is
 enabled. It is mounted once per window, so it survives navigation and tab
 switches, and gets `host.activeSection` (the section on screen in the focused
-tab) and `host.openSection(id)`. Keep state that must outlive the section in a
+tab), `host.openSection(id)` and `host.openTopic(id)`, `openChat(id)` and
+`openAgent(id)`. These open a conversation in the focused tab, which switches
+section, without a reload (or bring up the tab already showing it); they are
+newer than `openSection`, so call them as `host.openTopic?.(id)`. Keep state that must outlive the section in a
 module-level store, not in the section's components, which unmount when the
 user leaves it. Newer than `HOST_API_VERSION` 2: import the module as a
 namespace, as above, and call it only if present. A named import of a missing
@@ -260,7 +263,8 @@ const unregister = host.registerQuickAction?.({
 enabled. Plugins' tiles sit at the far end of the dock, in their sections'
 order, with the same magnification, label and keyboard access as core's.
 Without `colors` the glyph takes the app accent. `run` gets the same host as an
-overlay (`activeSection`, `openSection(id)`) on a click or keyboard activation;
+overlay (`activeSection`, `openSection(id)`, `openTopic?.(id)`, `openChat?.(id)`,
+`openAgent?.(id)`) on a click or keyboard activation;
 a throw or a rejected promise is logged and the dock stays. The call returns a
 function that removes the tile. Newer than `HOST_API_VERSION` 2: call it
 through the namespace, as above.
@@ -356,9 +360,9 @@ topic and chat and returns an unregister function:
 | Field | Purpose |
 | --- | --- |
 | `id` | unique; registering it again replaces the entry |
-| `Strip` | rendered above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live state; return `null` elsewhere. A strip that throws renders nothing |
+| `Strip` | rendered above the composer with `{ conversation, host }` (`conversation`: `kind`, `id`, `publicId`; `host`: an overlay's host, to open a topic, chat or agent, absent on an older host), for live state; return `null` elsewhere. A strip that throws renders nothing |
 | `onSend(text, conversation)` | offered the typed text before the normal send, may be async; `true` = taken (composer clears, no assistant turn), `false` = normal send. First `true` wins; a throw counts as `false` |
-| `actions` | icon buttons in the composer's toolbar, next to the microphone: `{ id, label, icon, run(conversation), visible?(conversation) }`. `label` is the tooltip and accessible name; `run` (may be async) gets the conversation on click or keyboard activation, and a throw or rejection is logged; `visible` returning `false` hides the button there (checked on render and when a composer plugin registers: register the same entry object again to re-check after your own state changes). Malformed entries are skipped and logged. Newer than `registerComposerPlugin`: an older host ignores it |
+| `actions` | icon buttons in the composer's toolbar, next to the microphone: `{ id, label, icon, run(conversation, host), visible?(conversation) }`. `label` is the tooltip and accessible name; `run` (may be async) gets the conversation and an overlay's host on click or keyboard activation, and a throw or rejection is logged; `visible` returning `false` hides the button there (checked on render and when a composer plugin registers: register the same entry object again to re-check after your own state changes). Malformed entries are skipped and logged. Newer than `registerComposerPlugin`: an older host ignores it |
 
 Slash commands and messages with attachments always take the normal send. Text
 typed while a handler runs stays in the composer.
