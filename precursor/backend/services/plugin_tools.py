@@ -89,34 +89,27 @@ async def call_tool(
     enabled = await resolve_mcp_enabled(session)
     if server == _PRECURSOR_SERVER or not enabled.get(server):
         raise PluginConversationError(f"Tool server {server!r} is not enabled.")
-    manager = get_mcp_client_manager()
-    entry = manager.get(server)
-    found = next((t for t in (entry.tools if entry else None) or [] if t.name == tool), None)
-    if found is None:
-        raise PluginConversationError(f"{server!r} has no tool {tool!r}.")
-    if not approvals.is_read_only(server, tool, found):
-        raise PluginConversationError(
-            f"{server}.{tool} may change data: only read-only tools run here."
-        )
     args = arguments or {}
     try:
         encoded = json.dumps(args)
     except (TypeError, ValueError) as exc:
         raise PluginConversationError(f"Arguments for {server}.{tool} aren't JSON: {exc}") from exc
     gate = await approvals.build_gate(session, "chat", chat_id)
-    why = gate.reason_for(found.qualified_name, server, tool, found, encoded)
-    if why is not None:
-        raise PluginConversationError(why)
     # The turn's own token: without it the GitHub server's warm worker would be
     # retired for an unauthenticated one.
     token = await resolve_github_token(session)
-    logger.info("Plugin tool call: %s.%s (chat %s)", server, tool, chat_id)
+    manager = get_mcp_client_manager()
     try:
         with anyio.fail_after(timeout):
             async with manager.acquired([server], github_token=token) as active:
                 down = dict(active.unavailable)
                 if server in down:
                     raise PluginConversationError(f"{server!r} is unavailable: {down[server]}")
+                # The connected server's own catalogue, not the cached one: a tool
+                # it no longer offers, or now marks as mutating, is refused.
+                found = _connected_tool(active.tools, server, tool)
+                _check(gate, found, server, tool, encoded)
+                logger.info("Plugin tool call: %s.%s (chat %s)", server, tool, chat_id)
                 result = await active.call_tool(server, tool, args)
     except PluginConversationError:
         raise
@@ -128,3 +121,21 @@ async def call_tool(
     if getattr(result, "is_error", False) or getattr(result, "isError", False):
         raise PluginConversationError(f"{server}.{tool} failed: {text[:500]}")
     return text
+
+
+def _connected_tool(tools: list[Any], server: str, tool: str) -> Any:
+    found = next((t for t in tools if t.server == server and t.name == tool), None)
+    if found is None:
+        raise PluginConversationError(f"{server!r} has no tool {tool!r}.")
+    return found
+
+
+def _check(gate: approvals.ApprovalGate, found: Any, server: str, tool: str, encoded: str) -> None:
+    """Refuse a call that may change data, or that the chat's rules would hold."""
+    if not approvals.is_read_only(server, tool, found):
+        raise PluginConversationError(
+            f"{server}.{tool} may change data: only read-only tools run here."
+        )
+    why = gate.reason_for(found.qualified_name, server, tool, found, encoded)
+    if why is not None:
+        raise PluginConversationError(why)

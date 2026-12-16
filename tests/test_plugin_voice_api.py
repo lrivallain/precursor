@@ -110,16 +110,18 @@ def _manager(
     *,
     down: list[tuple[str, str]] | None = None,
     acquired_with: list[dict[str, Any]] | None = None,
+    connected: list[Any] | None = None,
 ) -> Any:
-    tools = [
-        SimpleNamespace(name="fetch", read_only=True, qualified_name="workiq__fetch"),
-        SimpleNamespace(
-            name="delete_entity", read_only=False, qualified_name="workiq__delete_entity"
-        ),
-    ]
+    """A fake MCP manager: its cache (`get`) offers fetch as read-only; the
+    connected server offers `connected` (by default the same, plus a mutating tool)."""
+    cached = [_tool("fetch", read_only=True)]
+    live = (
+        connected if connected is not None else [*cached, _tool("delete_entity", read_only=False)]
+    )
 
     class Active:
         unavailable: ClassVar[list[tuple[str, str]]] = down or []
+        tools: ClassVar[list[Any]] = live
 
         async def call_tool(self, server: str, tool: str, args: dict[str, Any]) -> Any:
             called.append((server, tool, args))
@@ -135,7 +137,22 @@ def _manager(
             acquired_with.append(kw)
         yield Active()
 
-    return SimpleNamespace(get=lambda name: SimpleNamespace(tools=tools), acquired=acquired)
+    return SimpleNamespace(get=lambda name: SimpleNamespace(tools=cached), acquired=acquired)
+
+
+def _tool(name: str, *, read_only: bool) -> Any:
+    return SimpleNamespace(
+        server="workiq", name=name, read_only=read_only, qualified_name=f"workiq__{name}"
+    )
+
+
+def _autonomous(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An autonomous approval policy, whatever the test database's default."""
+
+    async def gate(_session: Any, _kind: str, _id: int) -> approvals.ApprovalGate:
+        return approvals.ApprovalGate(policy=approvals.POLICY_AUTONOMOUS)
+
+    monkeypatch.setattr(approvals, "build_gate", gate)
 
 
 @pytest.fixture
@@ -148,6 +165,7 @@ def workiq(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, dict[str, An
         return {"workiq": True, "precursor": True, "off": False}
 
     monkeypatch.setattr(plugin_tools, "resolve_mcp_enabled", enabled)
+    _autonomous(monkeypatch)
     return called
 
 
@@ -195,12 +213,7 @@ async def test_call_tool_refuses_what_the_approval_rules_would_hold(
 async def test_call_tool_reports_an_error_result(monkeypatch: pytest.MonkeyPatch) -> None:
     called: list[Any] = []
     failed = SimpleNamespace(content=[SimpleNamespace(text="401")], is_error=True)
-    monkeypatch.setattr(plugin_tools, "get_mcp_client_manager", lambda: _manager(failed, called))
-
-    async def enabled(_session: Any) -> dict[str, bool]:
-        return {"workiq": True}
-
-    monkeypatch.setattr(plugin_tools, "resolve_mcp_enabled", enabled)
+    await _enable_workiq(monkeypatch, _manager(failed, called))
     chat = await _chat()
     async with SessionLocal() as session:
         with pytest.raises(plugin_api.PluginConversationError, match="failed: 401"):
@@ -223,6 +236,7 @@ async def test_recent_lines_carry_their_kind() -> None:
 
 async def _enable_workiq(monkeypatch: pytest.MonkeyPatch, manager: Any) -> None:
     monkeypatch.setattr(plugin_tools, "get_mcp_client_manager", lambda: manager)
+    _autonomous(monkeypatch)
 
     async def enabled(_session: Any) -> dict[str, bool]:
         return {"workiq": True}
@@ -285,3 +299,35 @@ async def test_call_tool_refuses_arguments_that_are_not_json(
     async with SessionLocal() as session:
         with pytest.raises(plugin_api.PluginConversationError, match="JSON"):
             await plugin_api.call_tool(session, chat.id, "workiq", "fetch", {"x": object()})
+
+
+@pytest.mark.parametrize(
+    ("connected", "why"),
+    [
+        ([], "no tool"),  # gone from the connected server, though still cached
+        ([_tool("fetch", read_only=False)], "may change data"),  # stale read-only cache
+    ],
+)
+async def test_call_tool_trusts_the_connected_catalogue_not_the_cache(
+    monkeypatch: pytest.MonkeyPatch, connected: list[Any], why: str
+) -> None:
+    called: list[Any] = []
+    ok = SimpleNamespace(content=[SimpleNamespace(text="ok")], is_error=False)
+    await _enable_workiq(monkeypatch, _manager(ok, called, connected=connected))
+    chat = await _chat()
+    async with SessionLocal() as session:
+        with pytest.raises(plugin_api.PluginConversationError, match=why):
+            await plugin_api.call_tool(session, chat.id, "workiq", "fetch")
+    assert called == []
+
+
+async def test_call_tool_finds_a_tool_the_cache_does_not_know_yet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called: list[Any] = []
+    ok = SimpleNamespace(content=[SimpleNamespace(text="ok")], is_error=False)
+    live = [_tool("fetch", read_only=True), _tool("retrieve", read_only=True)]
+    await _enable_workiq(monkeypatch, _manager(ok, called, connected=live))
+    chat = await _chat()
+    async with SessionLocal() as session:
+        assert await plugin_api.call_tool(session, chat.id, "workiq", "retrieve") == "ok"
