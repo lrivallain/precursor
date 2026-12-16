@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { composerActionsFor, runComposerAction, type ShownComposerAction } from "../lib/composerActions";
+import { actionName, composerActionsFor, runComposerAction, type ShownComposerAction } from "../lib/composerActions";
 import { useComposerCompact } from "../lib/composerCompact";
 import { composerPluginStore, type ConversationRef } from "../lib/composerPlugins";
 import { useStoreVersion } from "../lib/externalStore";
@@ -16,7 +16,7 @@ export function ComposerPluginActions({ conversation }: { conversation: Conversa
       {composerActionsFor(ref, composerPluginStore.all()).map((shown) => (
         <PluginBoundary
           key={`${shown.key}:${identityKey(shown.action)}`}
-          what={`the composer action "${shown.key}"`}
+          what={`the composer action "${actionName(shown)}"`}
         >
           <ActionButton shown={shown} conversation={ref} />
         </PluginBoundary>
@@ -27,18 +27,21 @@ export function ComposerPluginActions({ conversation }: { conversation: Conversa
 
 function ActionButton({ shown, conversation }: { shown: ShownComposerAction; conversation: ConversationRef }) {
   const compact = useComposerCompact();
-  // Held until the run settles, so a double click doesn't start the same thing twice.
+  // Held until the run settles, so a double click doesn't start the same thing
+  // twice. aria-disabled rather than disabled: a disabled button drops the
+  // keyboard focus that just activated it.
   const [busy, setBusy] = useState(false);
   const { label, icon: Icon } = shown.action;
   return (
     <button
       type="button"
       onClick={() => {
+        if (busy) return;
         setBusy(true);
         void runComposerAction(shown, conversation).finally(() => setBusy(false));
       }}
-      disabled={busy}
-      className={`${compact ? "p-1.5" : "p-2"} rounded-lg text-muted hover:text-text hover:bg-bg disabled:opacity-40`}
+      aria-disabled={busy || undefined}
+      className={`${compact ? "p-1.5" : "p-2"} rounded-lg text-muted hover:text-text hover:bg-bg aria-disabled:opacity-40`}
       aria-label={label}
       data-tooltip={label}
     >

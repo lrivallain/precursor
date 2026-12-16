@@ -7,52 +7,76 @@ import type { ComposerAction, ComposerPlugin, ConversationRef } from "./composer
 
 /** One button of the toolbar: an action and the plugin it came from. */
 export interface ShownComposerAction {
-  /** Unique across plugins: `pluginId:actionId`. */
+  /** Unique across plugins (a React key). */
   key: string;
   pluginId: string;
   action: ComposerAction;
 }
 
+/** How an action is named in the console. */
+export function actionName({ pluginId, action }: Pick<ShownComposerAction, "pluginId" | "action">): string {
+  return `${pluginId}:${action.id}`;
+}
+
 /**
  * The actions to show for `conversation`, in plugin registration order then
- * each plugin's own order. A `visible` that throws hides its action (logged);
- * a duplicate id within a plugin keeps the first.
+ * each plugin's own order. A `visible` that throws hides its action, and so
+ * does a malformed entry (plugin bundles aren't type-checked against the
+ * host); both are logged. A duplicate id within a plugin keeps the first.
  */
 export function composerActionsFor(
   conversation: ConversationRef,
   plugins: readonly ComposerPlugin[],
 ): ShownComposerAction[] {
   const shown: ShownComposerAction[] = [];
-  const seen = new Set<string>();
   for (const plugin of plugins) {
-    for (const action of plugin.actions ?? []) {
-      const key = `${plugin.id}:${action.id}`;
-      if (seen.has(key) || !isVisible(plugin.id, action, conversation)) continue;
-      seen.add(key);
-      shown.push({ key, pluginId: plugin.id, action });
+    const seen = new Set<string>();
+    for (const action of wellFormed(plugin)) {
+      if (seen.has(action.id)) continue;
+      seen.add(action.id);
+      const entry = { key: JSON.stringify([plugin.id, action.id]), pluginId: plugin.id, action };
+      if (isVisible(entry, conversation)) shown.push(entry);
     }
   }
   return shown;
 }
 
-function isVisible(pluginId: string, action: ComposerAction, conversation: ConversationRef): boolean {
-  if (!action.visible) return true;
+function wellFormed(plugin: ComposerPlugin): ComposerAction[] {
+  const actions: unknown = plugin.actions;
+  if (actions === undefined) return [];
+  if (!Array.isArray(actions)) {
+    console.error(`Precursor: composer plugin "${plugin.id}" has \`actions\` that isn't an array; ignored`);
+    return [];
+  }
+  return actions.filter((action: unknown): action is ComposerAction => {
+    const ok =
+      typeof action === "object" && action !== null
+      && typeof (action as ComposerAction).id === "string"
+      && typeof (action as ComposerAction).run === "function"
+      && (action as ComposerAction).icon != null;
+    if (!ok) console.error(`Precursor: composer plugin "${plugin.id}" has a malformed action; ignored`, action);
+    return ok;
+  });
+}
+
+function isVisible(entry: ShownComposerAction, conversation: ConversationRef): boolean {
+  if (!entry.action.visible) return true;
   try {
-    return action.visible(conversation);
+    return entry.action.visible(conversation);
   } catch (err) {
-    console.error(`Precursor: composer action "${pluginId}:${action.id}" failed to say whether it shows`, err);
+    console.error(`Precursor: composer action "${actionName(entry)}" failed to say whether it shows`, err);
     return false;
   }
 }
 
 /** Run an action; a throw or a rejected promise is logged and goes no further. */
 export async function runComposerAction(
-  { pluginId, action }: Pick<ShownComposerAction, "pluginId" | "action">,
+  shown: Pick<ShownComposerAction, "pluginId" | "action">,
   conversation: ConversationRef,
 ): Promise<void> {
   try {
-    await action.run(conversation);
+    await shown.action.run(conversation);
   } catch (err) {
-    console.error(`Precursor: composer action "${pluginId}:${action.id}" failed`, err);
+    console.error(`Precursor: composer action "${actionName(shown)}" failed`, err);
   }
 }

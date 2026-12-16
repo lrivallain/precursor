@@ -583,7 +583,7 @@ precursor.registerComposerPlugin?.({
       label: "Talk about this with Jarvis",
       icon: AudioLines,
       run: (conversation) => voice.start({ about: conversation }),
-      visible: ({ publicId }) => !voice.isLive(publicId), // hidden while that session runs
+      visible: ({ kind }) => kind === "chat", // chats only
     },
   ],
 });
@@ -594,14 +594,14 @@ precursor.registerComposerPlugin?.({
 | `id` | Unique within the plugin. |
 | `label` | The button's tooltip and accessible name. |
 | `icon` | A component taking `size` and `className` (a `lucide-react` icon fits). |
-| `run(conversation)` | Called on click or keyboard activation with the composer's conversation (`kind`, `id`, `publicId`); may be async. The button is disabled until a returned promise settles. A throw or a rejection is logged and goes no further. |
-| `visible(conversation)` | Optional; return `false` to hide the button for that conversation. A throw hides it. |
+| `run(conversation)` | Called on click or keyboard activation with the composer's conversation (`kind`, `id`, `publicId`); may be async. That button ignores clicks until a returned promise settles (each copy of the composer on its own: guard in `run` if it must never run twice). A throw or a rejection is logged and goes no further. |
+| `visible(conversation)` | Optional; return `false` to hide the button for that conversation. Checked when the composer renders and whenever a composer plugin registers, so it suits facts that hold for the conversation; to show or hide on your own state, register the plugin again (same id) when that state changes. A throw hides it. |
 
 Buttons follow plugin registration order, then the order of `actions`. A
-button whose icon throws is hidden, and unregistering the plugin removes its
-buttons. On a narrow toolbar (a phone, a side pane) they keep their icon and
-take less padding. `actions` is newer than `registerComposerPlugin`; an older
-host ignores it.
+button whose icon throws is hidden, a malformed entry is skipped (both logged),
+and unregistering the plugin removes its buttons. On a narrow toolbar (a
+phone, a side pane) they keep their icon and take less padding. `actions` is
+newer than `registerComposerPlugin`; an older host ignores it.
 
 ### Building a plugin frontend
 

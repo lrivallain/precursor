@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { composerActionsFor, runComposerAction } from "./composerActions";
+import { actionName, composerActionsFor, runComposerAction } from "./composerActions";
 import type { ComposerAction, ComposerPlugin } from "./composerPlugins";
 
 const topic = { kind: "topic" as const, id: 3, publicId: "t-3" };
@@ -21,14 +21,14 @@ describe("composerActionsFor", () => {
       { id: "b" },
       { id: "c", actions: [action("one")] },
     ];
-    expect(composerActionsFor(topic, plugins).map((s) => s.key)).toEqual(["a:one", "a:two", "c:one"]);
+    expect(composerActionsFor(topic, plugins).map(actionName)).toEqual(["a:one", "a:two", "c:one"]);
   });
 
   it("hides an action whose visible() says no for this conversation", () => {
     const onlyChats = action("voice", { visible: (c) => c.kind === "chat" });
     const plugins: ComposerPlugin[] = [{ id: "j", actions: [onlyChats] }];
     expect(composerActionsFor(topic, plugins)).toEqual([]);
-    expect(composerActionsFor(chat, plugins)).toEqual([{ key: "j:voice", pluginId: "j", action: onlyChats }]);
+    expect(composerActionsFor(chat, plugins).map((s) => s.action)).toEqual([onlyChats]);
   });
 
   it("hides and logs an action whose visible() throws", () => {
@@ -39,7 +39,7 @@ describe("composerActionsFor", () => {
       },
     });
     const plugins: ComposerPlugin[] = [{ id: "p", actions: [broken, action("y")] }];
-    expect(composerActionsFor(topic, plugins).map((s) => s.key)).toEqual(["p:y"]);
+    expect(composerActionsFor(topic, plugins).map(actionName)).toEqual(["p:y"]);
     expect(error).toHaveBeenCalledOnce();
   });
 
@@ -47,6 +47,26 @@ describe("composerActionsFor", () => {
     const first = action("dup");
     const plugins: ComposerPlugin[] = [{ id: "p", actions: [first, action("dup")] }];
     expect(composerActionsFor(topic, plugins).map((s) => s.action)).toEqual([first]);
+  });
+
+  it("keeps actions whose ids only collide once joined with their plugin's", () => {
+    const plugins: ComposerPlugin[] = [
+      { id: "a:b", actions: [action("c")] },
+      { id: "a", actions: [action("b:c")] },
+    ];
+    const shown = composerActionsFor(topic, plugins);
+    expect(shown).toHaveLength(2);
+    expect(new Set(shown.map((s) => s.key)).size).toBe(2);
+  });
+
+  it("skips and logs malformed actions instead of throwing", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const plugins = [
+      { id: "obj", actions: {} },
+      { id: "bad", actions: [null, { label: "no id", icon: Icon, run: () => {} }, action("ok")] },
+    ] as unknown as ComposerPlugin[];
+    expect(composerActionsFor(topic, plugins).map(actionName)).toEqual(["bad:ok"]);
+    expect(error).toHaveBeenCalledTimes(3);
   });
 });
 

@@ -355,7 +355,7 @@ topic and chat and returns an unregister function:
 | `id` | unique; registering it again replaces the entry |
 | `Strip` | rendered above the composer with `{ conversation }` (`kind`, `id`, `publicId`), for live state; return `null` elsewhere. A strip that throws renders nothing |
 | `onSend(text, conversation)` | offered the typed text before the normal send, may be async; `true` = taken (composer clears, no assistant turn), `false` = normal send. First `true` wins; a throw counts as `false` |
-| `actions` | icon buttons in the composer's toolbar, next to the microphone: `{ id, label, icon, run(conversation), visible?(conversation) }`. `label` is the tooltip and accessible name; `run` (may be async) gets the conversation on click or keyboard activation, and a throw or rejection is logged; `visible` returning `false` hides the button there. Newer than `registerComposerPlugin`: an older host ignores it |
+| `actions` | icon buttons in the composer's toolbar, next to the microphone: `{ id, label, icon, run(conversation), visible?(conversation) }`. `label` is the tooltip and accessible name; `run` (may be async) gets the conversation on click or keyboard activation, and a throw or rejection is logged; `visible` returning `false` hides the button there (checked on render and when a composer plugin registers: register again to re-check after your own state changes). Malformed entries are skipped and logged. Newer than `registerComposerPlugin`: an older host ignores it |
 
 Slash commands and messages with attachments always take the normal send. Text
 typed while a handler runs stays in the composer.
