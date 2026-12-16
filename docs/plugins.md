@@ -375,7 +375,8 @@ stops the whole bundle from loading.
 
 Every bubble also shows its author: an icon in its top corner (the user's
 avatar, or the Precursor logo in the instance's colour) and a 3 px coloured edge
-on that side (the accent colour, or the instance's). A kind can draw its own:
+on that side (the accent colour, or the instance's). Prompts core writes itself
+(`wakeup`, `sub_session`, `step_automation`) get neither. A kind can draw its own:
 
 ```tsx
 host.registerMessageKind?.("my-plugin.heard", { label: "You, spoken", avatar: "user", badge: Mic });
