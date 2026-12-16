@@ -21,13 +21,13 @@ describe("defaultClause", () => {
     });
   });
 
-  it("ties a canvas write to the conversation it aims at, lower-cased", () => {
-    const id = " 7F6E5D4C-3B2A-4190-8F7E-6D5C4B3A2918 ";
+  it("ties a canvas write to the conversation it aims at, as the call spells it", () => {
+    const id = "7F6E5D4C-3B2A-4190-8F7E-6D5C4B3A2918";
     for (const tool of ["write_canvas", "edit_canvas"]) {
       expect(defaultClause(call(tool, { conversation_id: id, name: "x" }))).toEqual({
         arg: "conversation_id",
         op: "equals",
-        value: "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+        value: id,
       });
     }
     expect(defaultClause(call("write_canvas", { name: "x" }))).toBeNull();

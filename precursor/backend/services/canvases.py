@@ -285,7 +285,8 @@ async def conversation_exists(session: AsyncSession, conversation_id: str) -> bo
 
 
 def is_conversation_id(value: str) -> bool:
-    """Whether a top-level name in the canvas workspace is a conversation's folder."""
+    """Whether a value has the form of a conversation's public id (a lower-case UUID):
+    a top-level folder of the canvas workspace, or a canvas tool's target."""
     return _CONVERSATION_ID_RE.match(value) is not None
 
 

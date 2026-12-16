@@ -28,9 +28,10 @@ export function defaultClause(call: Call): ArgClause | null {
   if (args === null) return null;
   if (call.server === "precursor" && CANVAS_WRITES.has(call.raw_tool)) {
     const id = args.conversation_id;
-    // The gate compares ids lower-cased; the rule's ``equals`` doesn't.
+    // Kept as sent: saving the rule checks it matches this very call, exactly.
+    // A later call spelling the id another way just asks again.
     return typeof id === "string" && id.trim()
-      ? { arg: "conversation_id", op: "equals", value: id.trim().toLowerCase() }
+      ? { arg: "conversation_id", op: "equals", value: id }
       : null;
   }
   for (const name of PATH_ARGS) {
