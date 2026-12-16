@@ -22,7 +22,8 @@ from sqlalchemy import select
 
 from precursor.backend.db import SessionLocal, init_db
 from precursor.backend.models import AppSetting, Message, MessageRole, Topic, UsageRecord
-from precursor.backend.services import app_settings
+from precursor.backend.services import app_settings, canvases
+from precursor.backend.services.artifacts import list_artifacts
 from precursor.backend.services.llm.base import (
     ChatMessage,
     ProviderEvent,
@@ -33,12 +34,14 @@ from precursor.backend.services.llm.base import (
     UsageEvent,
 )
 from precursor.backend.services.llm.registry import PROVIDERS, ProviderSpec
+from precursor.backend.services.mcp import precursor_server as ps
 from precursor.backend.services.mcp.client import (
     ActiveTools,
     MCPToolDef,
     get_mcp_client_manager,
 )
 from precursor.backend.services.turn import run_topic_turn
+from tests.support import set_app_setting
 
 _FAKE_PROVIDER = "test-topic-turn-fake"
 
@@ -67,6 +70,7 @@ class _ScriptedProvider:
     def __init__(self, *rounds: list[ProviderEvent]) -> None:
         self.rounds = list(rounds)
         self.calls: list[list[ChatMessage]] = []
+        self.tool_names: list[set[str]] = []
 
     async def stream_chat_with_tools(
         self,
@@ -76,8 +80,9 @@ class _ScriptedProvider:
         tools: Sequence[ToolDef],
         reasoning_effort: str | None = None,
     ) -> AsyncIterator[ProviderEvent]:
-        _ = model, tools, reasoning_effort
+        _ = model, reasoning_effort
         self.calls.append(list(messages))
+        self.tool_names.append({t.name for t in tools})
         for event in self.rounds[min(len(self.calls), len(self.rounds)) - 1]:
             yield event
 
@@ -388,3 +393,82 @@ async def test_every_metered_round_reaches_the_usage_ledger(monkeypatch, enabled
         (13, 4, 17),
     ]
     assert {(u.source, u.model) for u in usage} == {("chat", "fake-model")}
+
+
+# -- Canvases in a headless turn (#669) --------------------------------------
+
+
+def _precursor_tool(name: str) -> MCPToolDef:
+    return MCPToolDef(
+        server="precursor",
+        name=name,
+        description=name,
+        input_schema={"type": "object", "properties": {}},
+    )
+
+
+def _calls(*calls: _Call) -> list[ProviderEvent]:
+    return [ToolCallsEvent(calls=list(calls)), TurnDoneEvent(finish_reason="tool_calls")]
+
+
+async def _run_canvas_tool(server: str, raw_name: str, args: dict[str, Any]) -> Any:
+    """The real canvas tool, its result shaped as the MCP client hands it back."""
+    assert server == "precursor"
+    result = await getattr(ps, raw_name)(**args)
+    return CallToolResult(
+        content=[TextContent(type="text", text=json.dumps(result))],
+        structured_content=result,
+    )
+
+
+async def test_a_headless_turn_writes_then_edits_its_conversation_canvas(
+    monkeypatch, enabled_servers
+) -> None:
+    await set_app_setting("mcp_expose", {"canvas": True})
+    topic_id = await _topic()
+    async with SessionLocal() as session:
+        topic = await session.get(Topic, topic_id)
+        assert topic is not None
+        conversation_id = topic.public_id
+    write = {"conversation_id": conversation_id, "name": "CVEs", "kind": "html"}
+    edit = {"conversation_id": conversation_id, "name": "cves"}
+    provider = _ScriptedProvider(
+        _calls(
+            _Call("c1", "precursor__write_canvas", json.dumps({**write, "content": "<p>one</p>"}))
+        ),
+        _calls(
+            _Call(
+                "c2",
+                "precursor__edit_canvas",
+                json.dumps({**edit, "edits": [{"find": "one", "replace": "two"}]}),
+            )
+        ),
+        _answer("Here it is."),
+    )
+    _install_provider(monkeypatch, provider)
+    names = ["post_message", "list_topics", "write_canvas", "edit_canvas", "read_canvas"]
+    _install_mcp(monkeypatch, tools=[_precursor_tool(n) for n in names], handler=_run_canvas_tool)
+    try:
+        await run_topic_turn(topic_id, "List the fixed CVEs on a page")
+        # Asked again later, the next headless turn is told the canvas exists.
+        await run_topic_turn(topic_id, "Add the new CVEs to the page")
+    finally:
+        await set_app_setting("mcp_expose", {})
+    assert "- cves (html, embed path:" in provider.calls[3][0].content
+
+    # The canvas tools stay; the rest of the server, post_message first, doesn't.
+    assert provider.tool_names[0] >= {"precursor__write_canvas", "precursor__edit_canvas"}
+    assert not provider.tool_names[0] & {"precursor__post_message", "precursor__list_topics"}
+    # The turn is told which conversation it draws in.
+    assert f"conversation_id is {conversation_id}" in provider.calls[0][0].content
+    rows = await _messages(topic_id)
+    assert [json.loads(m.content).get("error") for m in rows if m.role == MessageRole.TOOL] == [
+        None,
+        None,
+    ]
+    assert rows[5].content == "Here it is."
+    info = canvases.find_canvas(conversation_id, "cves")
+    assert info is not None and canvases.read_canvas(info) == "<p>two</p>"
+    async with SessionLocal() as session:
+        attached = await list_artifacts(session, "topic", topic_id)
+    assert [a.path for a in attached] == [info.path]

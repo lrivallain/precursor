@@ -28,6 +28,7 @@ from precursor.backend.services.sub_sessions.common import (
     load,
 )
 from precursor.backend.services.turn import SESSION_TOOLS, TurnResult, _headless_precursor_tools
+from precursor.backend.services.workspaces import HEADLESS_PRECURSOR_TOOLS
 from tests.sub_session_helpers import (  # noqa: F401 (fixtures)
     Turn,
     _agent_child,
@@ -293,6 +294,8 @@ async def test_headless_turns_keep_the_session_tools_only_inside_a_tree(
         assert conv is not None and isinstance(conv.row, Chat | Topic)
         allowed = await _headless_precursor_tools(session, conv.row, sub_session=runner_turn)
     assert (allowed >= SESSION_TOOLS) is expected
+    # Every headless turn draws in its conversation (#669), none can post.
+    assert allowed >= HEADLESS_PRECURSOR_TOOLS
     assert "post_message" not in allowed
 
 

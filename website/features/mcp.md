@@ -257,7 +257,7 @@ Only the tools of exposed sections are advertised.
 | [Sub-sessions](#sub-sessions) (`sessions`) | `spawn_session`, `send_to_session`, `get_session_status`, `read_session`, `list_sub_sessions`, `cancel_session`: delegate a task to a new chat, topic or agent and get its result back. Opt-in even for Precursor's own agents. |
 | [Agent](/features/agents-mode/artifacts-state#durable-state-the-private-scratchpad) and [workflow](/features/workflows/steps#pipeline-state-what-a-workflow-remembers) state | Durable key/value state. |
 | [Workspaces](/features/workspaces) / Edit workspaces | `list_workspaces`, `list_workspace_files`, `read_workspace_file`; edit adds `create_workspace` (empty or git clone), `create_workspace_file`, `write_workspace_file`, `create_workspace_folder`. Agents still ask before each write. |
-| [Canvases](/features/canvas) (`canvas`, on by default) | `canvas_guide`, `list_canvases`, `read_canvas`, `write_canvas`, `edit_canvas`: visuals shown inline in a reply, kept in the built-in Canvas workspace. |
+| [Canvases](/features/canvas) (`canvas`, on by default) | `canvas_guide`, `list_canvases`, `read_canvas`, `write_canvas`, `edit_canvas`: visuals shown inline in a reply, kept in the built-in Canvas workspace. Scheduled, wakeup, `post_message`, sub-session and plugin turns keep them, with the workspace file tools. |
 | Basic tools | Stateless helpers ([below](#basic-tools)). |
 
 With every section off, only `precursor_info` is advertised. The tool-by-tool

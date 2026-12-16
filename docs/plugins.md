@@ -123,7 +123,12 @@ first parameter of `ask_assistant`, of the approval functions and of
   in a topic or chat, with its history and instructions and the user's MCP
   servers on (WorkIQ, GitHub…), and returns an `AssistantAnswer` (`reply`,
   `awaiting_approval` when a tool waits for the user's approval there). The
-  turn and its reply are stored like any other. Someone is there to answer: a
+  turn and its reply are stored like any other. Of Precursor's own server it
+  keeps the workspace file tools and the canvas tools (`canvas_guide`,
+  `list_canvases`, `read_canvas`, `write_canvas`, `edit_canvas`), never the
+  rest (no `post_message`): asked for a detailed page, it draws a canvas in
+  the conversation and the reply embeds it; asked again, it edits that canvas
+  in place. Someone is there to answer: a
   call parked in a topic gets no unattended deadline, and the next turn moves
   on from one left parked, as in a chat. A turn already running there is
   waited for (`wait=`, 120 s); the turn itself gets `timeout=` (120 s), past
@@ -182,7 +187,7 @@ first parameter of `ask_assistant`, of the approval functions and of
   `read_only` and `input_schema`), so a plugin's own model knows when to hand a
   request to `ask_assistant`, or which read-only tool to run with `call_tool`. Only the
   tools such a turn can call are listed (of Precursor's own server, the
-  workspace file tools).
+  workspace file and canvas tools).
 - `call_tool(session, conversation, server, tool, arguments, timeout=)` runs
   one read-only tool of an enabled server and returns its text, with no model
   involved: the agenda read in about two seconds with WorkIQ's `fetch` instead

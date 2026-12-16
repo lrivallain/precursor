@@ -34,6 +34,17 @@ WORKSPACE_READ_TOOLS = frozenset({"list_workspaces", "list_workspace_files", "re
 WORKSPACE_WRITE_TOOLS = frozenset(
     {"create_workspace", "create_workspace_file", "write_workspace_file", "create_workspace_folder"}
 )
+# The canvas tools: they read and write only in the Canvas workspace, under an
+# existing conversation's folder (``services/canvases.py``).
+CANVAS_READ_TOOLS = frozenset({"canvas_guide", "list_canvases", "read_canvas"})
+CANVAS_WRITE_TOOLS = frozenset({"write_canvas", "edit_canvas"})
+# What a turn nobody drives (scheduler, wakeup, ``post_message``, a plugin's
+# ``ask_assistant``, a sub-session) keeps of the ``precursor`` server (a resume after an
+# approval keeps only this set). Never the whole server: a turn that could call
+# ``post_message`` would recurse. Files and canvases can't.
+HEADLESS_PRECURSOR_TOOLS = (
+    WORKSPACE_READ_TOOLS | WORKSPACE_WRITE_TOOLS | CANVAS_READ_TOOLS | CANVAS_WRITE_TOOLS
+)
 
 
 class WorkspaceError(Exception):
