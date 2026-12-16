@@ -276,12 +276,7 @@ export function AgentSettingsPanel({
   }
 
   return (
-    <div
-      className="fixed inset-0 bg-black/40 flex items-stretch justify-end z-50"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <div className="fixed inset-0 bg-black/40 flex items-stretch justify-end z-50">
       <div className="w-[min(480px,100%)] h-full bg-bg border-l border-border flex flex-col">
         <header className="flex items-center justify-between px-4 h-12 border-b border-border">
           <h2 className="font-semibold truncate">Agent settings</h2>

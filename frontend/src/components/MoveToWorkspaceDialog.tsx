@@ -81,7 +81,6 @@ export function MoveToWorkspaceDialog({
   return (
     <div
       className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
       <div

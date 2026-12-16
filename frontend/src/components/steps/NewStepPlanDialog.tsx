@@ -55,6 +55,7 @@ export function NewStepPlanDialog({
     <Modal
       onClose={busy ? undefined : onClose}
       closeOnEscape={!busy}
+      closeOnBackdrop={false}
       padded
       labelledBy="new-step-plan-title"
       panelClassName="w-full max-w-2xl rounded-2xl border border-border bg-bg p-5 shadow-xl"

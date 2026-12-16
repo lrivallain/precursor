@@ -3,8 +3,9 @@ import { useEscapeKey } from "../lib/useEscapeKey";
 import { BUTTON, PRIMARY } from "./ui";
 
 /**
- * A modal form over the window: Escape or a click outside closes it, except
- * while it is `busy` saving (so its failure still has a form to show in).
+ * A modal form over the window: Escape or Cancel closes it, except while it
+ * is `busy` saving (so its failure still has a form to show in). A click
+ * outside does not, so a stray click never throws the user's edits away.
  */
 export function Sheet({
   title,
@@ -29,12 +30,7 @@ export function Sheet({
     onSubmit();
   };
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-    >
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
       <form
         role="dialog"
         aria-modal="true"

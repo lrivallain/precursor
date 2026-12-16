@@ -151,12 +151,7 @@ export function CreateWorkspaceModal({
     f.kind === "folder" ? folderName(f.folder) || "Folder name" : f.kind === "git" ? "Team handbook" : "Scratch notes";
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center">
       <div className="w-[30rem] max-w-[92vw] rounded-lg border border-border bg-bg shadow-xl p-5 space-y-3">
         <h2 className="font-medium">New workspace</h2>
         <KindPicker kind={f.kind} onChange={f.setKind} />
