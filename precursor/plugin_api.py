@@ -93,7 +93,7 @@ from precursor.backend.services.plugin_references import (
     read_canvas_text,
     read_live_session,
 )
-from precursor.backend.services.plugin_tools import ToolInfo, ToolServer, tool_servers
+from precursor.backend.services.plugin_tools import ToolInfo, ToolServer, call_tool, tool_servers
 from precursor.backend.services.stt import (
     SpeechAuthError,
     SpeechServiceAuth,
@@ -138,6 +138,7 @@ __all__ = [
     "append_chat_message",
     "archive_chat",
     "ask_assistant",
+    "call_tool",
     "canvas_guide",
     "conversation_canvases",
     "create_chat",

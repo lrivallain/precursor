@@ -12,6 +12,7 @@ topic, chat or agent of its own.
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
@@ -56,6 +57,8 @@ class ConversationRef:
 class ChatLine:
     role: SpokenRole
     content: str
+    #: The line's message kind (a plugin's ``"jarvis.delegated"``, say), else None.
+    kind: str | None = None
 
 
 def conversation_ref(kind: ConversationKind, row: Topic | Chat) -> ConversationRef:
@@ -163,9 +166,9 @@ async def append_chat_message(
 async def recent_chat_messages(
     session: AsyncSession, chat_id: int, limit: int = 20
 ) -> list[ChatLine]:
-    """The chat's last user and assistant lines, oldest first."""
+    """The chat's last user and assistant lines, oldest first, with their kind."""
     found = await session.execute(
-        select(Message.role, Message.content)
+        select(Message.role, Message.content, Message.kind)
         .where(
             Message.chat_id == chat_id,
             Message.role.in_((MessageRole.USER, MessageRole.ASSISTANT)),
@@ -174,8 +177,10 @@ async def recent_chat_messages(
         .limit(max(1, limit))
     )
     lines = [
-        ChatLine(role="user" if role == MessageRole.USER else "assistant", content=content)
-        for role, content in found.all()
+        ChatLine(
+            role="user" if role == MessageRole.USER else "assistant", content=content, kind=kind
+        )
+        for role, content, kind in found.all()
         if content
     ]
     return lines[::-1]
@@ -375,6 +380,9 @@ async def ask_assistant(
     timeout: float = 120,
     wait: float = 120,
     kind: str | None = None,
+    on_text: Callable[[str], Awaitable[None]] | None = None,
+    servers: Collection[str] | None = None,
+    model_prompt: str | None = None,
 ) -> AssistantAnswer:
     """Run one turn of Precursor's assistant in a plugin's chat, with the user's tools.
 
@@ -390,6 +398,15 @@ async def ask_assistant(
     as ``append_chat_message``'s does, so the chat view doesn't show a request
     the plugin wrote as one the user typed. The model still reads it as a user
     turn.
+
+    ``on_text`` (an async callable) hears the reply's text as the model
+    writes it, every round's (a voice plugin reads it out sentence by sentence);
+    the full reply is still returned. A listener that raises is logged and
+    ignored. ``servers`` keeps only these of the user's enabled tool servers
+    for the turn (names as ``tool_servers`` gives them; it never enables
+    one), so a turn doesn't wait for servers it won't need. ``model_prompt``
+    is what the model reads for this turn instead of ``prompt`` (extra
+    instructions, say); ``prompt`` is what the chat keeps.
     """
     # deferred: turn imports most services
     from precursor.backend.services import turn
@@ -406,7 +423,14 @@ async def ask_assistant(
                 # failure. Broadcast: a plugin route's caller window has no optimistic
                 # copy of this turn, so it must hear its message and approval events.
                 with anyio.move_on_after(timeout) as scope, broadcast_events():
-                    result = await turn.run_chat_turn(chat_id, prompt, message_kind=kind)
+                    result = await turn.run_chat_turn(
+                        chat_id,
+                        prompt,
+                        message_kind=kind,
+                        llm_prompt=model_prompt,
+                        on_text=on_text,
+                        servers=frozenset(servers) if servers is not None else None,
+                    )
                 if scope.cancelled_caught:
                     raise PluginConversationError("No answer in time: the turn was stopped.")
                 break

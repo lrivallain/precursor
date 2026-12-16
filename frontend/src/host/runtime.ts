@@ -160,7 +160,8 @@ export type {
  *
  * Additions since 2 (no bump; reach them through `import * as host` and check
  * before use, a named import of a missing export fails to load): `registerOverlay`,
- * `SectionHost.openChat`, `openAgent`, `setPageTitle`.
+ * `SectionHost.openChat`, `openAgent`, `setPageTitle`, `registerMessageKind`,
+ * `ChatView`, `registerComposerPlugin`.
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always
