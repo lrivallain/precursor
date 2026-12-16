@@ -81,7 +81,7 @@ _ENSURE_LOCK = LoopLock()
 PLUGIN_CHAT_WRITES = LoopLock()
 
 
-def _setting_key(owner: str) -> str:
+def ensured_chat_key(owner: str) -> str:
     return f"plugin_chat:{owner}"
 
 
@@ -98,7 +98,7 @@ async def ensure_chat(
     async with _ENSURE_LOCK:
         # Kept by public id: SQLite reuses a deleted row's integer id, which
         # would make the plugin adopt an unrelated chat created since.
-        public_id = await _get_db_value(session, _setting_key(owner))
+        public_id = await _get_db_value(session, ensured_chat_key(owner))
         chat = (
             await session.scalar(select(Chat).where(Chat.public_id == public_id))
             if isinstance(public_id, str)
@@ -108,7 +108,7 @@ async def ensure_chat(
             chat = Chat(title=title, slug=await allocate_unique_slug(session, uuid4().hex, Chat))
             session.add(chat)
             await session.flush()
-            await store_setting(session, _setting_key(owner), chat.public_id)
+            await store_setting(session, ensured_chat_key(owner), chat.public_id)
         if system_prompt is not None and (
             chat.description != system_prompt or not chat.description_as_system_prompt
         ):
