@@ -65,7 +65,7 @@ from precursor.backend.services.turn_engine import (
     run_tool_loop,
 )
 from precursor.backend.services.unattended_approvals import announce_parked
-from precursor.backend.services.workspaces import WORKSPACE_READ_TOOLS, WORKSPACE_WRITE_TOOLS
+from precursor.backend.services.workspaces import HEADLESS_PRECURSOR_TOOLS
 
 SKILL_READ_TOOLS = frozenset({"list_skills", "get_skill"})
 SESSION_TOOLS = frozenset(name for name, section in TOOL_SECTIONS.items() if section == "sessions")
@@ -229,14 +229,16 @@ async def _headless_precursor_tools(
     """The tools of Precursor's own MCP server a programmatically-driven turn keeps.
 
     Never the whole server: a scheduler or ``post_message`` turn that could call
-    ``post_message`` would recurse. The workspace file tools stay, as they did
-    when they were a separate server. A turn the sub-session runner started
+    ``post_message`` would recurse. The workspace file tools and the canvas
+    tools stay (``HEADLESS_PRECURSOR_TOOLS``): they only touch files, so every
+    headless turn may draw or update its conversation's canvases (#669). A turn
+    the sub-session runner started
     keeps the sub-session tools when its conversation is a child under the
     depth limit, or a parent handed back its children's results: delegation is
     bounded by its own limits (``services/sub_sessions``). Scheduled, wakeup
     and ``post_message`` turns never get them.
     """
-    allowed = WORKSPACE_READ_TOOLS | WORKSPACE_WRITE_TOOLS
+    allowed = HEADLESS_PRECURSOR_TOOLS
     if isinstance(container, Chat) and (container.step_id or container.step_plan_id):
         # A step draft must be able to load the skill its step names.
         allowed |= SKILL_READ_TOOLS

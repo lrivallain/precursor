@@ -125,7 +125,7 @@ from precursor.backend.services.turn_events import (
 from precursor.backend.services.turn_events import take_steering
 from precursor.backend.services.turn_steering import SteerItem, SteerQueue
 from precursor.backend.services.usage_stats import record_usage
-from precursor.backend.services.workspaces import WORKSPACE_READ_TOOLS, WORKSPACE_WRITE_TOOLS
+from precursor.backend.services.workspaces import HEADLESS_PRECURSOR_TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -1600,7 +1600,7 @@ async def run_message_stream(
         enabled_servers, github_token=github_token, advertise_cached=True
     ) as active:
         if restrict_precursor:
-            active.restrict_server_tools("precursor", WORKSPACE_READ_TOOLS | WORKSPACE_WRITE_TOOLS)
+            active.restrict_server_tools("precursor", HEADLESS_PRECURSOR_TOOLS)
         # Warm MCP sessions for the enabled servers (reused across turns). Each
         # contributes tools we aggregate for the LLM.
         for event in _unavailable_server_events(active):

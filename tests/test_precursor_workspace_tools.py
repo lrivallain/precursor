@@ -21,7 +21,14 @@ from precursor.backend.services.agents.permissions import should_auto_approve
 from precursor.backend.services.app_settings import MCP_EXPOSE_SECTIONS
 from precursor.backend.services.mcp import precursor_server as ps
 from precursor.backend.services.mcp.client import ActiveTools, MCPClientManager, MCPToolDef
-from precursor.backend.services.workspaces import WORKSPACE_READ_TOOLS, WORKSPACE_WRITE_TOOLS
+from precursor.backend.services.mcp.server import TOOL_SECTIONS
+from precursor.backend.services.workspaces import (
+    CANVAS_READ_TOOLS,
+    CANVAS_WRITE_TOOLS,
+    HEADLESS_PRECURSOR_TOOLS,
+    WORKSPACE_READ_TOOLS,
+    WORKSPACE_WRITE_TOOLS,
+)
 
 
 async def _set_expose(value: dict[str, bool]) -> None:
@@ -47,6 +54,16 @@ def test_workspace_sections_are_registered_and_tools_match() -> None:
     assert {"workspaces", "workspaces_write"} <= set(MCP_EXPOSE_SECTIONS)
     registered = {fn.__name__ for fn in ps._registrar.tools}
     assert registered >= (WORKSPACE_READ_TOOLS | WORKSPACE_WRITE_TOOLS)
+
+
+def test_headless_turns_keep_the_file_and_canvas_sections_only() -> None:
+    # Named per section, so a tool added to one of them is kept by headless turns.
+    sections = {"workspaces", "workspaces_write", "canvas"}
+    assert {n for n, s in TOOL_SECTIONS.items() if s in sections} == HEADLESS_PRECURSOR_TOOLS
+    assert {
+        n for n, s in TOOL_SECTIONS.items() if s == "canvas"
+    } == CANVAS_READ_TOOLS | CANVAS_WRITE_TOOLS
+    assert "post_message" not in HEADLESS_PRECURSOR_TOOLS
 
 
 async def test_workspace_tools_are_gated_by_default() -> None:

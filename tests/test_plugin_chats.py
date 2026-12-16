@@ -140,7 +140,11 @@ async def test_tool_servers_are_the_enabled_ones_with_known_tools(
         entry("off", "connected", ["x"]),
         entry("broken", "error", ["y"]),
         entry("empty", "connected", []),
-        entry("precursor", "connected", ["post_message", "read_workspace_file"]),
+        entry(
+            "precursor",
+            "connected",
+            ["post_message", "read_workspace_file", "list_topics", "write_canvas"],
+        ),
     ]
     manager = SimpleNamespace(list_entries=lambda: entries)
     monkeypatch.setattr(plugin_tools, "get_mcp_client_manager", lambda: manager)
@@ -153,13 +157,22 @@ async def test_tool_servers_are_the_enabled_ones_with_known_tools(
         servers = await plugin_api.tool_servers(session)
     assert [(s.name, [(t.name, t.description) for t in s.tools]) for s in servers] == [
         ("home", [("get_state", "get_state does things.")]),
-        # Only what an ask_assistant turn keeps of Precursor's own server.
-        ("precursor", [("read_workspace_file", "read_workspace_file does things.")]),
+        # Only what an ask_assistant turn keeps of Precursor's own server:
+        # its workspace file and canvas tools (#669).
+        (
+            "precursor",
+            [
+                ("read_workspace_file", "read_workspace_file does things."),
+                ("write_canvas", "write_canvas does things."),
+            ],
+        ),
     ]
     # What a plugin needs to call one itself: whether it may, and its arguments.
     home, precursor = (s.tools[0] for s in servers)
     assert (home.read_only, home.input_schema) == (True, schema)
     assert precursor.read_only is True  # a built-in read, by Precursor's own list
+    # A canvas write needs no approval in balanced mode, but it does write.
+    assert servers[1].tools[1].read_only is False
 
 
 async def test_a_line_cannot_land_in_a_chat_being_discarded(

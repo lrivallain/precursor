@@ -123,7 +123,12 @@ first parameter of `ask_assistant`, of the approval functions and of
   in a topic or chat, with its history and instructions and the user's MCP
   servers on (WorkIQ, GitHub…), and returns an `AssistantAnswer` (`reply`,
   `awaiting_approval` when a tool waits for the user's approval there). The
-  turn and its reply are stored like any other. Someone is there to answer: a
+  turn and its reply are stored like any other. Of Precursor's own server it
+  keeps the workspace file tools and the canvas tools (`canvas_guide`,
+  `list_canvases`, `read_canvas`, `write_canvas`, `edit_canvas`), never the
+  rest (no `post_message`): asked for a detailed page, it draws a canvas in
+  the conversation and the reply embeds it; asked again, it edits that canvas
+  in place. Someone is there to answer: a
   call parked in a topic gets no unattended deadline, and the next turn moves
   on from one left parked, as in a chat. A turn already running there is
   waited for (`wait=`, 120 s); the turn itself gets `timeout=` (120 s), past
@@ -182,7 +187,7 @@ first parameter of `ask_assistant`, of the approval functions and of
   `read_only` and `input_schema`), so a plugin's own model knows when to hand a
   request to `ask_assistant`, or which read-only tool to run with `call_tool`. Only the
   tools such a turn can call are listed (of Precursor's own server, the
-  workspace file tools).
+  workspace file and canvas tools).
 - `call_tool(session, conversation, server, tool, arguments, timeout=)` runs
   one read-only tool of an enabled server and returns its text, with no model
   involved: the agenda read in about two seconds with WorkIQ's `fetch` instead
@@ -365,6 +370,16 @@ loads again the next time the tab opens, as long as nothing was edited.
 rendered elsewhere, or an older host without the field), `sharedSave` is
 `false` or missing and the page saves on its own as before. A settings page
 that doesn't use the hook is unchanged: it owns its saving.
+
+A settings page that throws while rendering doesn't take the Settings panel
+down. The page is replaced by a short message (the page failed to load, see the
+browser console, with a link to the **Plugins** tab to turn the plugin off),
+and the error is logged as `plugin settings page "<id>"`. The unsaved drafts
+of every plugin id the page passed to `usePluginSettings` are dropped, so they
+neither keep the panel dirty nor get saved unseen (a draft another page shares
+goes too). Leaving the tab and coming back tries the page
+again, and so does registering a new component under the same id (a fixed
+build).
 
 Values are stored as **one opaque JSON object per plugin**, at
 `/api/plugins/installed/<id>/settings` (and `plugin.<id>` in the settings table).

@@ -29,7 +29,7 @@ from precursor.backend.services.plugin_targets import (
     target_of,
 )
 from precursor.backend.services.turn_engine import format_tool_result
-from precursor.backend.services.workspaces import WORKSPACE_READ_TOOLS, WORKSPACE_WRITE_TOOLS
+from precursor.backend.services.workspaces import CANVAS_WRITE_TOOLS, HEADLESS_PRECURSOR_TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -54,10 +54,15 @@ def _first_line(text: str | None) -> str:
     return (text or "").strip().split("\n", 1)[0][:200]
 
 
-#: What ``ask_assistant``'s headless turn keeps of Precursor's own server
-#: (``turn._headless_precursor_tools``): the workspace file tools only.
 _PRECURSOR_SERVER = "precursor"
-_HEADLESS_PRECURSOR_TOOLS = WORKSPACE_READ_TOOLS | WORKSPACE_WRITE_TOOLS
+
+
+def _reads_only(server: str, tool: Any) -> bool:
+    """Whether a listed tool can't change anything. The canvas writes run without
+    asking under the balanced policy (``approvals.is_read_only``), but they do write."""
+    if server == _PRECURSOR_SERVER and tool.name in CANVAS_WRITE_TOOLS:
+        return False
+    return approvals.is_read_only(server, tool.name, tool)
 
 
 async def tool_servers(session: AsyncSession) -> list[ToolServer]:
@@ -72,11 +77,12 @@ async def tool_servers(session: AsyncSession) -> list[ToolServer]:
             ToolInfo(
                 t.name,
                 _first_line(t.description),
-                read_only=approvals.is_read_only(entry.name, t.name, t),
+                read_only=_reads_only(entry.name, t),
                 input_schema=getattr(t, "input_schema", None) or {},
             )
             for t in entry.tools
-            if entry.name != _PRECURSOR_SERVER or t.name in _HEADLESS_PRECURSOR_TOOLS
+            # Of Precursor's own server, what ``ask_assistant``'s headless turn keeps.
+            if entry.name != _PRECURSOR_SERVER or t.name in HEADLESS_PRECURSOR_TOOLS
         ]
         if tools:
             servers.append(ToolServer(entry.name, tools))

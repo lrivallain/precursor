@@ -44,6 +44,12 @@ Each canvas has a header to **reload** it, **download** it, open it in the
   files and the assistant knows it exists in later turns. Ask it to change one
   ("make the red path dashed", "add a retry step"): it edits the canvas in
   place rather than drawing a new one.
+- Turns nobody types in can draw too: a [scheduled prompt](/features/scheduler),
+  a wakeup, a `post_message` reply, a [sub-session](/features/mcp#sub-sessions)
+  or a [plugin](/reference/plugins)'s `ask_assistant` keep the canvas tools
+  (with the workspace file tools, never the rest of the `precursor` server).
+  A nightly prompt can refresh a dashboard canvas in place, and a voice
+  assistant can hand over "put the full list on a page".
 - The reply shows a canvas with a fenced block that names its path:
 
   ````markdown

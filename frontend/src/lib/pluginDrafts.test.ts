@@ -243,3 +243,88 @@ describe("save errors", () => {
     expect(joinSaveErrors(null, [])).toBeNull();
   });
 });
+
+describe("PluginDrafts.discardPage (a settings page that failed, #672)", () => {
+  it("drops an edited draft the page used, so the panel is clean again", () => {
+    const drafts = store();
+    drafts.use("jarvis", "jarvis");
+    drafts.adopt("jarvis", "Jarvis", { voice: "alloy" });
+    drafts.edit("jarvis", { voice: "echo" });
+    drafts.discardPage("jarvis");
+    expect(drafts.get("jarvis")).toBeUndefined();
+    expect(drafts.anyDirty()).toBe(false);
+    expect(needsLoad(drafts.get("jarvis"))).toBe(true);
+  });
+
+  it("follows the plugin id the page used, not its own id", () => {
+    const drafts = store();
+    drafts.use("foo-advanced", "foo");
+    drafts.adopt("foo", "Advanced", { x: 1 });
+    drafts.adopt("other", "Other", { y: 1 });
+    drafts.edit("foo", { x: 2 });
+    drafts.edit("other", { y: 2 });
+    drafts.discardPage("foo-advanced");
+    expect(drafts.get("foo")).toBeUndefined();
+    expect(drafts.get("other")?.value).toEqual({ y: 2 });
+  });
+
+  it("leaves the footer's Save nothing to write for it", async () => {
+    const put = vi.fn(async () => ({}));
+    const drafts = store(put);
+    drafts.use("jarvis", "jarvis");
+    drafts.adopt("jarvis", "Jarvis", { voice: "alloy" });
+    drafts.edit("jarvis", { voice: "echo" });
+    drafts.discardPage("jarvis");
+    expect(await drafts.saveAll()).toEqual([]);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("notifies only when it dropped a draft", () => {
+    const drafts = store();
+    drafts.use("a", "a");
+    drafts.adopt("a", "A", { x: 1 });
+    const listener = vi.fn();
+    drafts.subscribe(listener);
+    drafts.discardPage("unknown");
+    expect(listener).not.toHaveBeenCalled();
+    drafts.discardPage("a");
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't let a save in flight mark a draft loaded since as saved", async () => {
+    let finish: () => void = () => {};
+    const put = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const drafts = store(put);
+    drafts.use("a", "a");
+    drafts.adopt("a", "A", { x: 1 });
+    drafts.edit("a", { x: 2 });
+    const saving = drafts.saveAll();
+    drafts.discardPage("a");
+    drafts.adopt("a", "A", { x: 1 }); // reloaded before the PUT returned
+    drafts.edit("a", { x: 3 });
+    finish();
+    await saving;
+    expect(drafts.get("a")?.saved).toBe(JSON.stringify({ x: 1 }));
+    expect(drafts.anyDirty()).toBe(true);
+  });
+
+  it("skips a save queued before the discard, so a reloaded draft isn't written unasked", async () => {
+    const finishes: Array<() => void> = [];
+    const put = vi.fn(() => new Promise<void>((resolve) => finishes.push(resolve)));
+    const drafts = store(put);
+    drafts.use("a", "a");
+    drafts.adopt("a", "A", { x: 1 });
+    drafts.edit("a", { x: 2 });
+    const first = drafts.saveAll();
+    drafts.edit("a", { x: 3 });
+    const queued = drafts.saveOne("a"); // waits behind the first PUT
+    drafts.discardPage("a");
+    drafts.adopt("a", "A", { x: 1 }); // reopened before either save ran out
+    drafts.edit("a", { x: 4 });
+    finishes[0]();
+    await Promise.all([first, queued]);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(drafts.get("a")?.value).toEqual({ x: 4 });
+    expect(drafts.anyDirty()).toBe(true);
+  });
+});

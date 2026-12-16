@@ -89,10 +89,10 @@ def register(registry: PluginRegistry) -> None:
 | `start_conversation`, `PluginConversationError` | hand a subject over to a new topic, chat or agent (its turn is queued when the run limit is full) |
 | `find_conversation`, `read_conversation`, `send_to_conversation` | look up a topic, chat or agent by public id, read its last lines, send it a turn (a busy topic or chat is waited for) |
 | `search_hits`, `SearchHit` | IQ's matches (kind, title, excerpt, link) for the plugin's own display |
-| `ask_assistant`, `AssistantAnswer`, `ConversationLLMSelection` | one turn of the app's assistant in any topic or chat (or a chat id), with its history and the user's MCP servers; tells when a tool awaits approval (no unattended deadline, even in a topic); a turn past its `timeout` is stopped; `kind=` stores the prompt with a [message kind](#message-kinds); `on_text=` hears the reply as it streams, `servers=` keeps only some of the enabled tool servers, `model_prompt=` is what the model reads instead of the stored prompt, `model=` a model for this turn only (the conversation keeps its own) |
+| `ask_assistant`, `AssistantAnswer`, `ConversationLLMSelection` | one turn of the app's assistant in any topic or chat (or a chat id), with its history and the user's MCP servers; of Precursor's own server it keeps the workspace file and [canvas](/features/canvas) tools, so it can draw or edit a canvas in the conversation; tells when a tool awaits approval (no unattended deadline, even in a topic); a turn past its `timeout` is stopped; `kind=` stores the prompt with a [message kind](#message-kinds); `on_text=` hears the reply as it streams, `servers=` keeps only some of the enabled tool servers, `model_prompt=` is what the model reads instead of the stored prompt, `model=` a model for this turn only (the conversation keeps its own) |
 | `pending_approvals`, `decide_approval`, `resume_assistant`, `PendingApproval` | carry on a turn of a topic or chat parked on an approval: what waits (for the model's own `request_approval`, its `action`, `reason` and `risk`), answer one call as the approval card does, then run the rest of the turn headless (`on_text=`, `servers=`, `timeout=`, `model=`, may park again; a stopped or failed turn raises) |
 | `create_chat`, `owned_chats`, `rename_chat`, `archive_chat`, `discard_chat`, `OwnedChat` | chats a plugin starts and lists (one per session, say), limited to its own; `discard_chat` deletes one nothing was said in, with its canvases |
-| `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and their tools (read-only or not, with their arguments), so a plugin's model knows when to delegate or what to read with `call_tool` |
+| `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and the tools an `ask_assistant` turn can call (read-only or not, with their arguments), so a plugin's model knows when to delegate or what to read with `call_tool` |
 | `call_tool` | one read-only tool of an enabled server, no model involved, for a topic or chat (a `ConversationRef` or a chat id); refuses tools that may change data and calls that conversation's approval rules would hold |
 | `generate_text`, `LLMCallFailed` | one tool-less completion with the app's chat model |
 | `write_html_canvas`, `CanvasRef`, `CanvasError`, `canvas_guide` | store an HTML canvas of an existing conversation (embed block, `/raw` URL; refuses a moved canvas) and the guide for writing one |
@@ -209,6 +209,10 @@ failed save shows in the footer under the page's label, and the draft survives
 switching tabs until the panel closes. `sharedSave` is `true` there, so the page
 can drop its own Save button; `save()` keeps working for a page that keeps one.
 Elsewhere, or on an older host, `sharedSave` is `false` or missing.
+
+A page that throws is replaced by a message (see the console, turn the plugin
+off under **Plugins**) and the rest of the panel stays usable; its unsaved draft
+is dropped. Reopening the tab tries the page again.
 
 Values are **one opaque JSON document per plugin** at
 `/api/plugins/installed/<id>/settings` (`plugin.<id>` in the settings table).

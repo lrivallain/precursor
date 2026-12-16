@@ -36,6 +36,8 @@ export interface PluginSettingsScopeValue {
   drafts: PluginDrafts;
   /** The page's label, naming its save errors in the footer. */
   label: string;
+  /** The page's id, to drop the drafts it used if it fails (#672). */
+  pageId: string;
 }
 
 export const PluginSettingsScope = createContext<PluginSettingsScopeValue | null>(null);
@@ -62,6 +64,9 @@ function useSharedDraft<T extends Record<string, unknown>>(
   const drafts = scope?.drafts ?? null;
   useSyncExternalStore(drafts?.subscribe ?? noSubscribe, drafts?.getSnapshot ?? noVersion);
   const label = scope?.label ?? pluginId;
+  // Recorded during render (idempotent, no notify), so a page that throws on
+  // its first render still has the drafts it read dropped (#672).
+  drafts?.use(scope?.pageId ?? pluginId, pluginId);
 
   useEffect(
     // A draft kept from an earlier visit to this tab wins over a reload,
