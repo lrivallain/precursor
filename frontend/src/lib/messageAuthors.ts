@@ -6,7 +6,7 @@
  */
 
 import type { ComponentType } from "react";
-import { messageKindSender, opensTurn, type MessageKindIconProps } from "./messageKinds";
+import { isPluginKind, messageKindSender, opensTurn, type MessageKindIconProps } from "./messageKinds";
 import type { Message } from "./types";
 
 type Icon = ComponentType<MessageKindIconProps>;
@@ -46,8 +46,9 @@ export function isCssColor(value: string): boolean {
 
 /**
  * The author a user or assistant row shows, or `undefined` for other rows
- * (system notices, tool calls). `replyBadge` badges a plain assistant reply;
- * `replyBadges` says which ones get one.
+ * (system notices, tool calls, and the prompts core writes itself: wake-ups,
+ * sub-session reports, step automation). `replyBadge` badges a plain
+ * assistant reply; `replyBadges` says which ones get one.
  */
 export function authorOf(
   m: KindRow,
@@ -55,6 +56,7 @@ export function authorOf(
   isColor: (value: string) => boolean = isCssColor,
 ): RowAuthor | undefined {
   if (m.role !== "user" && m.role !== "assistant") return undefined;
+  if (!writtenByAuthor(m.kind)) return undefined;
   const own = m.role;
   const sender = messageKindSender(m.kind);
   if (!sender) {
@@ -69,6 +71,12 @@ export function authorOf(
         ? { color: sender.tone.trim() }
         : own;
   return sender.badge ? { avatar, tone, badge: sender.badge } : { avatar, tone };
+}
+
+// Who wrote a row: a plain one and the user's own step request by their role, a
+// plugin's by its kind; core's other kinds are prompts core wrote itself.
+function writtenByAuthor(kind: string | null | undefined): boolean {
+  return !kind || kind === "step_user_request" || isPluginKind(kind);
 }
 
 // A plugin bundle isn't type-checked against ours: take core's two names or a

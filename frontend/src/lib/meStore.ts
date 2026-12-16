@@ -39,6 +39,8 @@ export class MeStore extends VersionedStore {
     this.stopWatching?.();
     this.stopWatching = null;
     this.clearRetry();
+    // A read still on its way lands nowhere and schedules no retry.
+    this.attempt++;
   }
 
   private read(): void {

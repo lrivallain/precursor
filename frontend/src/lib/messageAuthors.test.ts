@@ -55,7 +55,13 @@ describe("authorOf", () => {
   it("falls back to the kind's icon, then to the row's role", () => {
     expect(authorOf(row(1, "user", "authors.iconic"))).toEqual({ avatar: Mic, tone: "user" });
     expect(authorOf(row(2, "assistant", "authors.bare"))).toEqual({ avatar: "assistant", tone: "assistant" });
-    expect(authorOf(row(3, "user", "step_automation"))).toEqual({ avatar: "user", tone: "user" });
+  });
+
+  it("leaves the prompts core writes itself alone, but not the user's own step request", () => {
+    expect(authorOf(row(1, "user", "wakeup"))).toBeUndefined();
+    expect(authorOf(row(2, "user", "sub_session"))).toBeUndefined();
+    expect(authorOf(row(3, "user", "step_automation"))).toBeUndefined();
+    expect(authorOf(row(4, "user", "step_user_request"))).toEqual({ avatar: "user", tone: "user" });
   });
 
   it("skips an avatar that is neither core's name nor a component", () => {
@@ -72,7 +78,6 @@ describe("authorOf", () => {
   it("puts a reply badge on plain assistant replies only", () => {
     expect(authorOf(row(1, "assistant"), Orb)).toEqual({ avatar: "assistant", tone: "assistant", badge: Orb });
     expect(authorOf(row(2, "user"), Orb)).toEqual({ avatar: "user", tone: "user" });
-    expect(authorOf(row(3, "assistant", "wakeup"), Orb)).toEqual({ avatar: "assistant", tone: "assistant" });
   });
 });
 

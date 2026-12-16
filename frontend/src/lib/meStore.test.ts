@@ -62,6 +62,23 @@ describe("MeStore", () => {
     }
   });
 
+  it("drops a read that fails after the last reader left, without retrying it", async () => {
+    vi.useFakeTimers();
+    try {
+      let reject: (error: Error) => void = () => {};
+      const fetchMe = vi.fn(() => new Promise<Me>((_, r) => (reject = r)));
+      const store = new MeStore(fetchMe);
+      const off = store.subscribe(() => {});
+      off();
+      reject(new Error("offline"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetchMe).toHaveBeenCalledTimes(1);
+      expect(store.get()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops retrying once nobody reads it", async () => {
     vi.useFakeTimers();
     try {
