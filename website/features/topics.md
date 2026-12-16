@@ -87,6 +87,9 @@ Every bubble shows its author at a glance:
 - **A coloured edge** on the icon's side: the accent colour for you, the logo's
   colour for the assistant.
 
+Prompts Precursor writes itself (a wake-up, a sub-session's report, a step-by-step
+automation prompt) keep their plain look.
+
 A [plugin](/features/plugins) that speaks in a conversation (a voice assistant, say)
 gives its own messages their icon and colour, and can add a small badge: the channel a
 message came through, or the voice that reads a reply out loud.
