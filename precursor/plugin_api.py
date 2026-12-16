@@ -176,6 +176,6 @@ __all__ = [
     "send_to_conversation",
     "start_conversation",
     "tool_servers",
-    "write_plugin_settings",
     "write_html_canvas",
+    "write_plugin_settings",
 ]
