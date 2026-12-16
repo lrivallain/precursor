@@ -184,7 +184,8 @@ export type {
  * an older host lacks them, so call `host?.openTopic?.(…)`);
  * `updateSection` and `updateSettingsPage`, to rename a section or a settings
  * page at runtime (#666; call `host.updateSection?.(…)`);
- * `registerShortcut`, `modKey` and `bareKey` (#664).
+ * `registerShortcut`, `modKey` and `bareKey` (#664); `PluginSettingsState.sharedSave`
+ * (#667; missing on an older host, which reads as "draw your own Save").
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always

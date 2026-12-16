@@ -175,7 +175,7 @@ Conventions that keep this reusable:
 | A tile in the floating quick actions (core's "New …" tiles, a plugin's `registerQuickAction`): the merged, ordered list and a guarded `run` | `dockActions`, `runQuickAction`; rendered by `QuickActions` | `lib/quickActions.ts`, `components/QuickActions.tsx` |
 | Mount a plugin's component so a throw hides it instead of taking its host down | `PluginBoundary` (`what` names it in the console) | `components/PluginBoundary.tsx` |
 | A banner shown above every section | add it to `AppBanners` | `components/AppBanners.tsx` |
-| A settings tab | a component in `components/settings/` taking `{ s }` from its own `use<Tab>Settings` hook, called in `SettingsPanel` (only the active tab is mounted); the hook returns a `SettingsSection` (`hydrate`, `payload`, `snapshot`, `onSaved`) that `useSettingsForm` merges into the one Save and the unsaved-changes check | `components/settings/settingsSection.ts`, `components/settings/useSettingsForm.ts` |
+| A settings tab | a component in `components/settings/` taking `{ s }` from its own `use<Tab>Settings` hook, called in `SettingsPanel` (only the active tab is mounted); the hook returns a `SettingsSection` (`hydrate`, `payload`, `snapshot`, `onSaved`) that `useSettingsForm` merges into the one Save and the unsaved-changes check; a plugin page on `usePluginSettings` joins them through `PluginSettingsScope` (its draft held by `PluginDrafts`) | `components/settings/settingsSection.ts`, `components/settings/useSettingsForm.ts`, `lib/pluginDrafts.ts` |
 
 Conventions that keep this reusable:
 
