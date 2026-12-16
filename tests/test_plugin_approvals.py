@@ -183,25 +183,24 @@ async def test_a_resume_past_its_timeout_is_stopped(monkeypatch: pytest.MonkeyPa
     assert not turn_lifecycle.is_busy("chat", chat_id)
 
 
-async def test_another_plugins_chat_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    owner, chat_id = await _parked(monkeypatch, fakes._ScriptedProvider(_intents("i1")))
-    (waiting,) = await _pending(owner, chat_id)
-
+async def test_a_plugin_answers_in_a_chat_it_does_not_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Approvals relay the user's answer: ownership is only for rename, archive, discard."""
+    _owner, chat_id = await _parked(monkeypatch, fakes._ScriptedProvider(_intents("i1")))
     stranger = unique_id("other")
+    (waiting,) = await _pending(stranger, chat_id)
+
     async with SessionLocal() as session:
         ensured = await plugin_api.ensure_chat(session, stranger, title="Its own")
         assert await plugin_api.pending_approvals(session, stranger, ensured.id) == []
-        with pytest.raises(plugin_api.PluginConversationError, match="not one of"):
-            await plugin_api.pending_approvals(session, stranger, chat_id)
-        with pytest.raises(plugin_api.PluginConversationError, match="not one of"):
-            await plugin_api.decide_approval(session, stranger, chat_id, waiting.id, approve=True)
         with pytest.raises(plugin_api.PluginConversationError, match="No such approval"):
             await plugin_api.decide_approval(
                 session, stranger, ensured.id, waiting.id, approve=True
             )
-    with pytest.raises(plugin_api.PluginConversationError, match="not one of"):
-        await plugin_api.resume_assistant(stranger, chat_id)
-    assert [p.id for p in await _pending(owner, chat_id)] == [waiting.id]
+        with pytest.raises(plugin_api.PluginConversationError, match="chat not found"):
+            await plugin_api.pending_approvals(session, stranger, 10**9)
+    assert await _decide(stranger, chat_id, waiting.id, approve=True) == 0
 
 
 async def test_a_decision_tells_open_views(monkeypatch: pytest.MonkeyPatch) -> None:

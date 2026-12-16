@@ -45,7 +45,7 @@ from precursor.backend.services.events import (
 )
 from precursor.backend.services.iq.sources import is_canvas_artifact
 from precursor.backend.services.message_links import discussion_path, message_url
-from precursor.backend.services.plugin_conversations import (
+from precursor.backend.services.plugin_targets import (
     ConversationRef,
     PluginConversationError,
 )

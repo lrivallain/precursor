@@ -5,7 +5,9 @@ Plugins should import from ``precursor.plugin_api`` rather than reaching into
 internals behind it move freely between releases. It bundles the plugin
 registry, the FastAPI dependencies a plugin needs to talk to the database and
 settings, the GitHub helpers core already maintains, conversations a plugin
-can own, read, search and start (and the approvals their turns wait on),
+can own, read, search and start, the assistant's turns and the plugin's own
+lines in any topic or chat (with the approvals those turns wait on, and the
+conversations it took part in),
 references to canvases, live sessions and messages it can find, read, link to
 and show again, and the credentials of the Azure Speech resource set in
 Settings.
@@ -33,6 +35,7 @@ from precursor.backend.plugins.settings import (
 from precursor.backend.plugins.settings import (
     write_settings as write_plugin_settings,
 )
+from precursor.backend.schemas.conversation_llm import ConversationLLMSelection
 from precursor.backend.schemas.issues import IssueComment, IssueDetail, IssueLabel
 from precursor.backend.services.app_settings import (
     resolve_global_github_repo,
@@ -49,6 +52,7 @@ from precursor.backend.services.github_context import (
     require_github_repo,
     require_github_token,
 )
+from precursor.backend.services.plugin_activity import PluginConversation, plugin_conversations
 from precursor.backend.services.plugin_approvals import (
     PendingApproval,
     decide_approval,
@@ -72,21 +76,22 @@ from precursor.backend.services.plugin_chats import (
 )
 from precursor.backend.services.plugin_conversations import (
     AssistantAnswer,
-    ChatLine,
-    ConversationRef,
-    PluginConversationError,
     SearchHit,
-    append_chat_message,
     ask_assistant,
     ensure_chat,
     find_conversation,
     read_conversation,
-    recent_chat_messages,
     recent_conversations,
     search_content,
     search_hits,
     send_to_conversation,
     start_conversation,
+)
+from precursor.backend.services.plugin_lines import (
+    append_chat_message,
+    append_message,
+    recent_chat_messages,
+    recent_messages,
 )
 from precursor.backend.services.plugin_references import (
     CanvasEntry,
@@ -102,6 +107,11 @@ from precursor.backend.services.plugin_references import (
     message_reference,
     read_canvas_text,
     read_live_session,
+)
+from precursor.backend.services.plugin_targets import (
+    ChatLine,
+    ConversationRef,
+    PluginConversationError,
 )
 from precursor.backend.services.plugin_tools import ToolInfo, ToolServer, call_tool, tool_servers
 from precursor.backend.services.stt import (
@@ -121,6 +131,7 @@ __all__ = [
     "CanvasError",
     "CanvasRef",
     "ChatLine",
+    "ConversationLLMSelection",
     "ConversationRef",
     "FrontendExtension",
     "GitHubClient",
@@ -134,6 +145,7 @@ __all__ = [
     "LiveSessionDigest",
     "OwnedChat",
     "PendingApproval",
+    "PluginConversation",
     "PluginConversationError",
     "PluginRegistry",
     "Reference",
@@ -147,6 +159,7 @@ __all__ = [
     "Topic",
     "TranscriptLine",
     "append_chat_message",
+    "append_message",
     "archive_chat",
     "ask_assistant",
     "call_tool",
@@ -168,12 +181,14 @@ __all__ = [
     "message_reference",
     "owned_chats",
     "pending_approvals",
+    "plugin_conversations",
     "read_canvas_text",
     "read_conversation",
     "read_live_session",
     "read_plugin_settings",
     "recent_chat_messages",
     "recent_conversations",
+    "recent_messages",
     "rename_chat",
     "require_github_repo",
     "require_github_token",

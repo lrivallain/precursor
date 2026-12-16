@@ -21,12 +21,11 @@ from precursor.backend.services import chat_delete, turn_lifecycle
 from precursor.backend.services.app_settings import _get_db_value
 from precursor.backend.services.events import publish_chat_changed
 from precursor.backend.services.loop_lock import LoopLock
-from precursor.backend.services.plugin_conversations import (
-    PLUGIN_CHAT_WRITES,
+from precursor.backend.services.plugin_lines import PLUGIN_CHAT_WRITES
+from precursor.backend.services.plugin_targets import (
     ConversationRef,
     PluginConversationError,
     conversation_ref,
-    ensured_chat_key,
 )
 from precursor.backend.services.setting_rows import store_setting
 from precursor.backend.services.slugs import allocate_unique_slug
@@ -105,18 +104,6 @@ async def _owned(session: AsyncSession, owner: str, public_id: str) -> Chat:
     chat = await session.scalar(select(Chat).where(Chat.public_id == public_id))
     if chat is None:
         raise PluginConversationError("chat not found")
-    return chat
-
-
-async def owned_chat(session: AsyncSession, owner: str, chat_id: int) -> Chat:
-    """Chat ``chat_id`` if ``owner`` keeps it (``create_chat`` or ``ensure_chat``),
-    else :class:`PluginConversationError`."""
-    chat = await session.get(Chat, chat_id)
-    if chat is None:
-        raise PluginConversationError("chat not found")
-    ensured = await _get_db_value(session, ensured_chat_key(owner))
-    if chat.public_id != ensured and chat.public_id not in await _ids(session, owner):
-        raise PluginConversationError("not one of this plugin's chats")
     return chat
 
 

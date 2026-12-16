@@ -79,7 +79,9 @@ def register(registry: PluginRegistry) -> None:
 | `Topic` | the topic model |
 | `GitHubClient`, `GitHubInsufficientScopeError`, `GitHubRepoNotAccessibleError`, `IssueDetail`, `IssueComment`, `IssueLabel` | GitHub access and shared read models |
 | `require_github_repo`, `require_github_token`, `resolve_github_token`, `resolve_global_github_repo`, `resolve_issue_associations_enabled` | the same guards and resolvers core uses, so errors match |
-| `ensure_chat`, `append_chat_message`, `recent_chat_messages`, `ConversationRef`, `ChatLine` | a chat the plugin owns (created on first use or after a delete or archive, its system prompt re-applied; commits), and its lines (with their `kind`); `append_chat_message(..., kind=)` marks who said a line ([message kinds](#message-kinds)) |
+| `ensure_chat`, `ConversationRef` | a chat the plugin owns (created on first use or after a delete or archive, its system prompt re-applied; commits) |
+| `append_message`, `recent_messages`, `append_chat_message`, `recent_chat_messages`, `ChatLine` | the plugin's lines in any topic or chat (a `ConversationRef`, or a chat id for the `_chat_` forms), read back with their `kind`; `kind=` marks who said a line ([message kinds](#message-kinds)) |
+| `plugin_conversations`, `PluginConversation` | the topics and chats holding a line under the plugin's kinds (`"my-plugin."`), latest activity first, with their last activity time: the conversations it took part in |
 | `recent_conversations`, `search_content` | the topics and chats touched last; IQ's cited excerpts for a query |
 | `find_reference`, `message_reference`, `Reference` | turn an in-app link, a public id, a live session's slug or a ```canvas block back into a reference (`kind` topic, chat, agent, `live`, `canvas` or `message`, with its `url`), shaped like `ConversationRef` |
 | `conversation_canvases`, `find_canvases`, `get_canvas`, `read_canvas_text`, `embed_canvas`, `CanvasEntry` | a topic's or chat's canvases (moved ones included), canvases found through IQ, one resolved from its fence, the words it shows; `embed_canvas` shows an existing canvas in another topic or chat (an assistant message with its fence, which follows moves) |
@@ -87,8 +89,8 @@ def register(registry: PluginRegistry) -> None:
 | `start_conversation`, `PluginConversationError` | hand a subject over to a new topic, chat or agent (its turn is queued when the run limit is full) |
 | `find_conversation`, `read_conversation`, `send_to_conversation` | look up a topic, chat or agent by public id, read its last lines, send it a turn (a busy topic or chat is waited for) |
 | `search_hits`, `SearchHit` | IQ's matches (kind, title, excerpt, link) for the plugin's own display |
-| `ask_assistant`, `AssistantAnswer` | one turn of the app's assistant in a plugin's chat, with the user's MCP servers; tells when a tool awaits approval; a turn past its `timeout` is stopped; `kind=` stores the prompt with a [message kind](#message-kinds); `on_text=` hears the reply as it streams, `servers=` keeps only some of the enabled tool servers, `model_prompt=` is what the model reads instead of the stored prompt |
-| `pending_approvals`, `decide_approval`, `resume_assistant`, `PendingApproval` | carry on a turn of a plugin's chat parked on an approval: what waits (for the model's own `request_approval`, its `action`, `reason` and `risk`), answer one call as the approval card does, then run the rest of the turn headless (`on_text=`, `servers=`, `timeout=`, may park again; a stopped or failed turn raises); limited to the plugin's own chats |
+| `ask_assistant`, `AssistantAnswer`, `ConversationLLMSelection` | one turn of the app's assistant in any topic or chat (or a chat id), with its history and the user's MCP servers; tells when a tool awaits approval (no unattended deadline, even in a topic); a turn past its `timeout` is stopped; `kind=` stores the prompt with a [message kind](#message-kinds); `on_text=` hears the reply as it streams, `servers=` keeps only some of the enabled tool servers, `model_prompt=` is what the model reads instead of the stored prompt, `model=` a model for this turn only (the conversation keeps its own) |
+| `pending_approvals`, `decide_approval`, `resume_assistant`, `PendingApproval` | carry on a turn of a topic or chat parked on an approval: what waits (for the model's own `request_approval`, its `action`, `reason` and `risk`), answer one call as the approval card does, then run the rest of the turn headless (`on_text=`, `servers=`, `timeout=`, `model=`, may park again; a stopped or failed turn raises) |
 | `create_chat`, `owned_chats`, `rename_chat`, `archive_chat`, `discard_chat`, `OwnedChat` | chats a plugin starts and lists (one per session, say), limited to its own; `discard_chat` deletes one nothing was said in, with its canvases |
 | `tool_servers`, `ToolServer`, `ToolInfo` | the user's enabled tool servers and their tools (read-only or not, with their arguments), so a plugin's model knows when to delegate or what to read with `call_tool` |
 | `call_tool` | one read-only tool of an enabled server, no model involved (refuses tools that may change data and calls the chat's approval rules would hold) |
@@ -265,9 +267,10 @@ through the namespace, as above.
 
 ### Message kinds
 
-A plugin's lines stored with `append_chat_message(..., kind="my-plugin.voice")`,
+A plugin's lines stored with `append_message(..., kind="my-plugin.voice")`,
 and a prompt it hands over with `ask_assistant(..., kind="my-plugin.delegated")`,
-carry that kind in the chat's messages; the frontend names their sender:
+carry that kind in the topic's or chat's messages; the frontend names their
+sender, in a topic as in a chat:
 
 ```tsx
 import * as host from "@precursor/host";

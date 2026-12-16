@@ -21,7 +21,7 @@ from precursor.backend.services import approvals
 from precursor.backend.services.app_settings import resolve_mcp_enabled
 from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.mcp.client import get_mcp_client_manager
-from precursor.backend.services.plugin_conversations import PluginConversationError
+from precursor.backend.services.plugin_targets import PluginConversationError
 from precursor.backend.services.turn_engine import format_tool_result
 from precursor.backend.services.workspaces import WORKSPACE_READ_TOOLS, WORKSPACE_WRITE_TOOLS
 
