@@ -47,4 +47,14 @@ describe("plugin quick actions", () => {
     expect(changes).toBe(3);
     stop();
   });
+
+  it("keeps a re-registration of the same action object when the first unregister runs", () => {
+    const action = { id: "qa-test-d", label: "Same", icon, run };
+    const first = registerQuickAction(action);
+    const second = registerQuickAction(action);
+    first();
+    expect(resolveQuickActions(["qa-test-d"])).toEqual([action]);
+    second();
+    expect(resolveQuickActions(["qa-test-d"])).toEqual([]);
+  });
 });

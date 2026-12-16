@@ -349,7 +349,9 @@ export interface QuickActionPlugin {
   run: (host: OverlayHost) => void | Promise<void>;
 }
 
-const quickActions = new Map<string, QuickActionPlugin>();
+// One entry per registration, so an old unregister can tell it was replaced
+// even when the same action object was registered again.
+const quickActions = new Map<string, { action: QuickActionPlugin }>();
 
 /** Emits when a quick action is registered or unregistered, for the dock to re-read them. */
 export const quickActionChanges = new Emitter();
@@ -359,10 +361,11 @@ export const quickActionChanges = new Emitter();
  * again (a no-op once another registration replaced it).
  */
 export function registerQuickAction(action: QuickActionPlugin): () => void {
-  quickActions.set(action.id, action);
+  const entry = { action };
+  quickActions.set(action.id, entry);
   quickActionChanges.emit();
   return () => {
-    if (quickActions.get(action.id) !== action) return;
+    if (quickActions.get(action.id) !== entry) return;
     quickActions.delete(action.id);
     quickActionChanges.emit();
   };
@@ -370,7 +373,7 @@ export function registerQuickAction(action: QuickActionPlugin): () => void {
 
 /** The registered quick actions whose section is enabled, in the sections' order. */
 export function resolveQuickActions(enabledSectionIds: string[]): QuickActionPlugin[] {
-  return bySection(quickActions, enabledSectionIds);
+  return bySection(quickActions, enabledSectionIds).map((entry) => entry.action);
 }
 
 function bySection<T>(registry: Map<string, T>, sectionIds: string[]): T[] {
