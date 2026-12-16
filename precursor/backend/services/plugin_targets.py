@@ -8,7 +8,8 @@ they took when a plugin could only talk in chats of its own.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import functools
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -59,6 +60,21 @@ def conversation_ref(kind: ConversationKind, row: Topic | Chat) -> ConversationR
         title=row.title,
         url=app_base_url() + discussion_path(kind, row.public_id),
     )
+
+
+def chat_id_alias[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Let ``fn``'s ``conversation`` argument still be passed as ``chat_id=``,
+    its name when a plugin could only talk in chats of its own."""
+
+    @functools.wraps(fn)
+    def accepting(*args: P.args, **kwargs: P.kwargs) -> R:
+        if "chat_id" in kwargs:
+            if "conversation" in kwargs:
+                raise TypeError(f"{fn.__name__}() got both chat_id and conversation")
+            kwargs["conversation"] = kwargs.pop("chat_id")
+        return fn(*args, **kwargs)
+
+    return accepting
 
 
 def target_of(conversation: Conversation) -> tuple[TurnKind, int]:

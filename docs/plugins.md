@@ -89,7 +89,7 @@ id. A `ConversationRef` must still name the same row (its public id), and an
 agent's is refused. These act as the user's request through the plugin: only
 renaming, archiving and discarding are limited to the plugin's own chats. The
 first parameter of `ask_assistant` and of the approval functions is now
-`conversation` (it was `chat_id`): pass it positionally.
+`conversation`; `chat_id=`, its former name, is still accepted.
 
 - `ensure_chat(session, owner, title=, system_prompt=)` returns the plugin's own
   chat (a `ConversationRef`), created on first use or after a delete or archive,
