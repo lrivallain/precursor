@@ -86,7 +86,7 @@ exported like the rest:
 - `ensure_chat(session, owner, title=, system_prompt=)` returns the plugin's own
   chat (a `ConversationRef`), created on first use or after a delete or archive,
   its system prompt re-applied each call (it commits the session); `append_chat_message` stores a finished line and
-  `recent_chat_messages` reads the last ones back. `append_chat_message(..., kind="my-plugin.voice")`
+  `recent_chat_messages` reads the last ones back (each `ChatLine` with its `kind`). `append_chat_message(..., kind="my-plugin.voice")`
   marks who said a line, so the chat view can name it (see [Message kinds](#message-kinds)).
 - `recent_conversations` lists the topics and chats the user touched last, and
   `search_content(query)` returns IQ's cited excerpts for a query.
@@ -110,7 +110,17 @@ exported like the rest:
   in the chat without a reply. A Stop, a timeout or a chat still busy raise
   `PluginConversationError`. `kind="my-plugin.delegated"` stores the prompt with
   that [message kind](#message-kinds), so a request the plugin wrote doesn't
-  show as one the user typed.
+  show as one the user typed. For a voice plugin, three more options:
+  `on_text=` (an async callable) hears the reply's text as the model writes it,
+  every round's, to read it out sentence by sentence (the full reply is still
+  returned). The text is raw: markdown, canvas fences and the trailing `suggest`
+  block the returned reply drops. The listener runs inside the turn, so it must
+  return quickly (queue the text, hand work to a task); one that raises is logged
+  and told nothing more; `servers=` keeps only
+  those of the user's enabled tool servers for the turn (it never enables one),
+  so it doesn't wait for servers it won't use; `model_prompt=` is what the model
+  reads instead of `prompt` (extra instructions), while the chat keeps `prompt`.
+  To stop such a turn, cancel the task awaiting it.
 - `create_chat(session, owner, title=, system_prompt=)` starts a new chat on the
   plugin's own list (one per voice session, say); `owned_chats(session, owner)`
   lists the ones still in the app, last used (newest message) first
@@ -123,6 +133,13 @@ exported like the rest:
   plugin's own model knows when to hand a request to `ask_assistant`. Only the
   tools such a turn can call are listed (of Precursor's own server, the
   workspace file tools).
+- `call_tool(session, chat_id, server, tool, arguments, timeout=)` runs one
+  read-only tool of an enabled server and returns its text, with no model
+  involved: the agenda read in about two seconds with WorkIQ's `fetch` instead
+  of a turn asking Copilot. Refused with `PluginConversationError`: a server
+  that isn't enabled (or Precursor's own), a tool that may change data, a call
+  the approval rules of the plugin's chat `chat_id` would hold, an unreachable
+  server, an error result or no result in time.
 - `generate_text(session, system=, prompt=, usage_source=)` runs one tool-less
   completion with the app's chat model (`LLMCallFailed` on error).
   `write_html_canvas(session, conversation_public_id, name, html)` stores an

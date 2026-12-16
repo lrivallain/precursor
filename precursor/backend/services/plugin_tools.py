@@ -1,19 +1,31 @@
-"""The user's tool servers, described for a plugin that delegates to them.
+"""The user's tool servers, described for a plugin that delegates to them,
+and read directly when a model turn isn't worth it.
 
-A plugin can't call the tools itself (``ask_assistant`` runs a turn that
-does), but it can tell its own model what they are good for, so the model
-knows when to delegate.
+``ask_assistant`` runs a turn that uses the tools; ``tool_servers`` tells the
+plugin's own model what they are good for, so it knows when to delegate. For
+data a plugin reads again and again (the agenda, unread mails), ``call_tool``
+runs one read-only tool of an enabled server, with no model involved.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import dataclass
+from typing import Any
 
+import anyio
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from precursor.backend.services import approvals
 from precursor.backend.services.app_settings import resolve_mcp_enabled
+from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.mcp.client import get_mcp_client_manager
+from precursor.backend.services.plugin_conversations import PluginConversationError
+from precursor.backend.services.turn_engine import format_tool_result
 from precursor.backend.services.workspaces import WORKSPACE_READ_TOOLS, WORKSPACE_WRITE_TOOLS
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -54,3 +66,76 @@ async def tool_servers(session: AsyncSession) -> list[ToolServer]:
         if tools:
             servers.append(ToolServer(entry.name, tools))
     return servers
+
+
+async def call_tool(
+    session: AsyncSession,
+    chat_id: int,
+    server: str,
+    tool: str,
+    arguments: dict[str, Any] | None = None,
+    *,
+    timeout: float = 30,
+) -> str:
+    """Run one read-only tool of an enabled server and return its text result.
+
+    No model is involved. Refused with ``PluginConversationError``: a server
+    that isn't enabled (or is Precursor's own: use ``plugin_api``), an unknown
+    tool, a tool that may change data, a call the approval rules of the
+    plugin's chat ``chat_id`` would hold for the user, a server that can't be
+    reached (a broken one is skipped at once, #644), an error result, or no
+    result within ``timeout`` seconds.
+    """
+    enabled = await resolve_mcp_enabled(session)
+    if server == _PRECURSOR_SERVER or not enabled.get(server):
+        raise PluginConversationError(f"Tool server {server!r} is not enabled.")
+    args = arguments or {}
+    try:
+        encoded = json.dumps(args)
+    except (TypeError, ValueError) as exc:
+        raise PluginConversationError(f"Arguments for {server}.{tool} aren't JSON: {exc}") from exc
+    gate = await approvals.build_gate(session, "chat", chat_id)
+    # The turn's own token: without it the GitHub server's warm worker would be
+    # retired for an unauthenticated one.
+    token = await resolve_github_token(session)
+    manager = get_mcp_client_manager()
+    try:
+        with anyio.fail_after(timeout):
+            async with manager.acquired([server], github_token=token) as active:
+                down = dict(active.unavailable)
+                if server in down:
+                    raise PluginConversationError(f"{server!r} is unavailable: {down[server]}")
+                # The connected server's own catalogue, not the cached one: a tool
+                # it no longer offers, or now marks as mutating, is refused.
+                found = _connected_tool(active.tools, server, tool)
+                _check(gate, found, server, tool, encoded)
+                logger.info("Plugin tool call: %s.%s (chat %s)", server, tool, chat_id)
+                result = await active.call_tool(server, tool, args)
+    except PluginConversationError:
+        raise
+    except TimeoutError as exc:
+        raise PluginConversationError(f"{server}.{tool} gave no result in time.") from exc
+    except Exception as exc:  # a dead worker, a sign-in needed, the transport
+        raise PluginConversationError(f"{server}.{tool} could not run: {exc}") from exc
+    text = format_tool_result(result)
+    if getattr(result, "is_error", False) or getattr(result, "isError", False):
+        raise PluginConversationError(f"{server}.{tool} failed: {text[:500]}")
+    return text
+
+
+def _connected_tool(tools: list[Any], server: str, tool: str) -> Any:
+    found = next((t for t in tools if t.server == server and t.name == tool), None)
+    if found is None:
+        raise PluginConversationError(f"{server!r} has no tool {tool!r}.")
+    return found
+
+
+def _check(gate: approvals.ApprovalGate, found: Any, server: str, tool: str, encoded: str) -> None:
+    """Refuse a call that may change data, or that the chat's rules would hold."""
+    if not approvals.is_read_only(server, tool, found):
+        raise PluginConversationError(
+            f"{server}.{tool} may change data: only read-only tools run here."
+        )
+    why = gate.reason_for(found.qualified_name, server, tool, found, encoded)
+    if why is not None:
+        raise PluginConversationError(why)

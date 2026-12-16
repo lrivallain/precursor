@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from dataclasses import dataclass
 
 import anyio
@@ -70,6 +71,22 @@ SESSION_TOOLS = frozenset(name for name, section in TOOL_SECTIONS.items() if sec
 
 logger = logging.getLogger(__name__)
 
+#: Hears a headless turn's assistant text as the model writes it.
+TextListener = Callable[[str], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class TurnOptions:
+    """What a caller adds to a headless turn: ``on_text`` hears the assistant's
+    text as it streams (every round's, tool rounds included); ``servers`` keeps
+    only those of the enabled tool servers (it never adds one)."""
+
+    on_text: TextListener | None = None
+    servers: frozenset[str] | None = None
+
+
+_NO_OPTIONS = TurnOptions()
+
 
 @dataclass(slots=True)
 class TurnResult:
@@ -121,8 +138,11 @@ async def run_chat_turn(
     *,
     llm_prompt: str | None = None,
     message_kind: str | None = None,
+    on_text: TextListener | None = None,
+    servers: Collection[str] | None = None,
 ) -> TurnResult:
-    """The same headless turn for a chat (a step's or a plan's discussion)."""
+    """The same headless turn for a chat (a step's or a plan's discussion);
+    ``on_text`` and ``servers`` as in ``TurnOptions``."""
     return await turn_lifecycle.run_tracked(
         "chat",
         chat_id,
@@ -132,6 +152,7 @@ async def run_chat_turn(
         prompt,
         llm_prompt=llm_prompt,
         message_kind=message_kind,
+        options=TurnOptions(on_text, frozenset(servers) if servers is not None else None),
     )
 
 
@@ -145,6 +166,7 @@ async def run_container_turn(
     message_kind: str | None = None,
     sub_session: bool = False,
     user_message_id: int | None = None,
+    options: TurnOptions = _NO_OPTIONS,
 ) -> TurnResult:
     """One headless turn. ``sub_session`` marks a turn the sub-session runner
     started (a child's, or a parent's hand-back): only those may delegate.
@@ -158,6 +180,7 @@ async def run_container_turn(
             kind,
             container_id,
             prompt,
+            options=options,
             clear_context=clear_context,
             llm_prompt=llm_prompt,
             message_kind=message_kind,
@@ -169,6 +192,24 @@ async def run_container_turn(
             await publish_stream_ended(container_id)
         else:
             await publish_stream_ended_chat(container_id)
+
+
+def _kept(enabled: list[str], servers: Collection[str] | None) -> list[str]:
+    """The enabled tool servers a turn uses: all, or those of ``servers``."""
+    return enabled if servers is None else [name for name in enabled if name in servers]
+
+
+async def _heard[E](on_text: TextListener | None, events: AsyncIterator[E]) -> AsyncIterator[E]:
+    """``events``, with each text delta told to ``on_text`` first. A listener's
+    failure is its own: logged once, it is told nothing more, and the turn goes on."""
+    async for ev in events:
+        if on_text is not None and isinstance(ev, AssistantTextDelta):
+            try:
+                await on_text(ev.content)
+            except Exception:
+                logger.exception("Headless run: a text listener failed; it hears no more")
+                on_text = None
+        yield ev
 
 
 async def _headless_precursor_tools(
@@ -236,6 +277,7 @@ async def _run(
     container_id: int,
     prompt: str,
     *,
+    options: TurnOptions,
     clear_context: bool = False,
     llm_prompt: str | None = None,
     message_kind: str | None = None,
@@ -289,7 +331,9 @@ async def _run(
         allowed = await _headless_precursor_tools(session, container, sub_session=sub_session)
 
     async with manager.acquired(
-        settings.enabled_servers, github_token=settings.github_token, advertise_cached=True
+        _kept(settings.enabled_servers, options.servers),
+        github_token=settings.github_token,
+        advertise_cached=True,
     ) as active:
         active.restrict_server_tools("precursor", allowed)
         for server_name, err in active.unavailable:
@@ -297,28 +341,31 @@ async def _run(
 
         turn_started = time.monotonic()
         last_assistant_id: int | None = None
-        async for ev in run_tool_loop(
-            active=active,
-            provider=settings.provider,
-            model=settings.model,
-            reasoning_effort=settings.reasoning_effort,
-            system_prompt=system_prompt,
-            history=history,
-            max_tool_rounds=settings.max_tool_rounds,
-            max_input_tokens=settings.max_input_tokens,
-            max_tool_result_tokens=settings.max_tool_result_tokens,
-            # Unattended: nobody is watching to complete a browser sign-in, so a
-            # tool that needs one raises the app-global banner and fails fast
-            # rather than parking the run for the full interactive window.
-            auth_wait_timeout=0.0,
-            gate=settings.gate,
-            caller=(kind, container_id),
-            tool_policy=settings.tool_policy,
-            # A woken-up turn can pause itself again while it still waits.
-            **wakeup_tools.loop_kwargs(kind, container_id),
+        async for ev in _heard(
+            options.on_text,
+            run_tool_loop(
+                active=active,
+                provider=settings.provider,
+                model=settings.model,
+                reasoning_effort=settings.reasoning_effort,
+                system_prompt=system_prompt,
+                history=history,
+                max_tool_rounds=settings.max_tool_rounds,
+                max_input_tokens=settings.max_input_tokens,
+                max_tool_result_tokens=settings.max_tool_result_tokens,
+                # Unattended: nobody is watching to complete a browser sign-in, so a
+                # tool that needs one raises the app-global banner and fails fast
+                # rather than parking the run for the full interactive window.
+                auth_wait_timeout=0.0,
+                gate=settings.gate,
+                caller=(kind, container_id),
+                tool_policy=settings.tool_policy,
+                # A woken-up turn can pause itself again while it still waits.
+                **wakeup_tools.loop_kwargs(kind, container_id),
+            ),
         ):
             if isinstance(ev, AssistantTextDelta):
-                # Headless runs don't stream deltas; they persist whole turns.
+                # Headless runs persist whole turns (a caller may hear them: _heard).
                 continue
 
             if isinstance(ev, ToolAuthRequired):
