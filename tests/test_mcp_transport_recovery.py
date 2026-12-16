@@ -27,9 +27,8 @@ from mcp.types import INTERNAL_ERROR, INVALID_REQUEST
 from precursor.backend.services.mcp.client import (
     MCPClientManager,
     MCPToolDef,
-    describe_transport_failure,
-    is_transport_failure,
 )
+from precursor.backend.services.mcp.failures import describe_transport_failure, is_transport_failure
 from precursor.backend.services.mcp.transport import MCPHTTPStatusError
 from precursor.backend.services.turn_engine import (
     ToolCallOutcome,

@@ -90,6 +90,17 @@ are **warmed in the background**, one at a time; servers that need an
 interactive sign-in are skipped. Tune with `PRECURSOR_MCP_WARMUP_*`
 ([configuration](/reference/configuration#mcp-tool-servers)).
 
+### When a server can't be reached
+
+An enabled server that fails to connect (it is down, its command is missing, or
+it hangs) is **not waited for again on every turn**. After a failed connect,
+turns report it unavailable at once with its last error and still offer its
+stored tools, so calling one of them tries to connect right then. The first
+turn 30 seconds after the failure retries it in the background (then after
+doubling intervals, up to 10 minutes); once it connects, the next turn uses it.
+Editing the server, re-enabling it, reloading its tools in **Settings → MCP
+servers** or signing in to GitHub again tries it straight away.
+
 ### When a remote server drops mid-turn
 
 A remote 404 (`Session terminated`), any 5xx, or a dropped socket recycles the

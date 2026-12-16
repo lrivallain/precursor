@@ -38,6 +38,8 @@ from precursor.backend.models import AppSetting
 from precursor.backend.services.mcp.client import (
     BUILTIN_CATALOG,
     MCPClientManager,
+)
+from precursor.backend.services.mcp.failures import (
     _find_in_exception,
     _http_status_in,
     describe_transport_failure,

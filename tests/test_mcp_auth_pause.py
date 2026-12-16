@@ -17,12 +17,8 @@ import logging
 import sys
 import time
 
-from precursor.backend.services.mcp.client import (
-    MCPClientManager,
-    MCPServerEntry,
-    _describe_exception,
-    _find_in_exception,
-)
+from precursor.backend.services.mcp.client import MCPClientManager, MCPServerEntry
+from precursor.backend.services.mcp.failures import _describe_exception, _find_in_exception
 from precursor.backend.services.mcp.workiq_preview import (
     WorkIQAuthRequiredError,
     _short_error,

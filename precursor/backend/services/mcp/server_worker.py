@@ -60,9 +60,24 @@ class ServerWorker:
     def alive(self) -> bool:
         return not self._task.done()
 
+    @property
+    def connected(self) -> bool:
+        """Whether the session is up: started, initialized, and still running."""
+        ready = self._ready
+        return self.alive and ready.done() and not ready.cancelled() and ready.exception() is None
+
     async def wait_ready(self) -> list[MCPToolDef]:
         """Block until the session has initialized; returns its tools or raises."""
         return await self._ready
+
+    def unawaited(self) -> ServerWorker:
+        """Mark a connect nobody waits on (a background retry).
+
+        Its failure is already recorded on the entry; retrieving it here keeps
+        asyncio from logging "Future exception was never retrieved".
+        """
+        self._ready.add_done_callback(lambda ready: ready.cancelled() or ready.exception())
+        return self
 
     async def call(self, raw_name: str, args: dict[str, Any]) -> Any:
         if self._task.done():
