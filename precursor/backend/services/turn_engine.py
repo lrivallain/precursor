@@ -125,7 +125,6 @@ from precursor.backend.services.turn_events import (
 from precursor.backend.services.turn_events import take_steering
 from precursor.backend.services.turn_steering import SteerItem, SteerQueue
 from precursor.backend.services.usage_stats import record_usage
-from precursor.backend.services.workspaces import HEADLESS_PRECURSOR_TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -1202,7 +1201,7 @@ async def run_tool_loop(
             async for event in dispatch.run(call):
                 yield event
         if dispatch.parked:
-            yield ApprovalsRequested(dispatch.parked)
+            yield ApprovalsRequested(dispatch.parked, active.tool_allowlist.get("precursor"))
             return
 
     yield RoundCapReached(max_tool_rounds)
@@ -1530,6 +1529,7 @@ class _StreamRelay:
                 self.last_assistant_id,
                 ev.items,
                 source_message_id=self.source_message_id,
+                precursor_tools=ev.precursor_tools,
             )
             payload = [approval_service.serialize(r) for r in rows]
         await publish_approval_changed(**container_message_kwargs(self.kind, self.container_id))
@@ -1566,7 +1566,7 @@ async def run_message_stream(
     enabled_servers: list[str],
     auth_wait_timeout: float = AUTH_PAUSE_TIMEOUT_SECONDS,
     gate: approval_service.ApprovalGate | None = None,
-    restrict_precursor: bool = False,
+    precursor_tools: frozenset[str] | None = None,
     source_message_id: int | None = None,
     tool_policy: ToolLoadingPolicy | None = None,
 ) -> AsyncIterator[dict[str, str]]:
@@ -1599,8 +1599,8 @@ async def run_message_stream(
     async with manager.acquired(
         enabled_servers, github_token=github_token, advertise_cached=True
     ) as active:
-        if restrict_precursor:
-            active.restrict_server_tools("precursor", HEADLESS_PRECURSOR_TOOLS)
+        if precursor_tools is not None:
+            active.restrict_server_tools("precursor", precursor_tools)
         # Warm MCP sessions for the enabled servers (reused across turns). Each
         # contributes tools we aggregate for the LLM.
         for event in _unavailable_server_events(active):

@@ -36,6 +36,7 @@ from precursor.backend.services.events import (
     publish_approval_changed,
     publish_approval_parked,
 )
+from precursor.backend.services.headless_tools import resumed_precursor_tools
 from precursor.backend.services.turn_engine import build_system_context
 
 logger = logging.getLogger(__name__)
@@ -178,8 +179,10 @@ async def _start_resume(topic_id: int) -> AsyncIterator[dict[str, str]] | None:
             # Other calls still wait on a person: their answer resumes it.
             logger.info("Not resuming topic %s after expiry: %s", topic_id, exc)
             return None
+        # Headless as the parked turn was, with the tools it had.
+        tools = await resumed_precursor_tools(session, topic, decided)
         settings = replace(
-            await resolve_turn_settings(session, topic_id=topic_id), restrict_precursor=True
+            await resolve_turn_settings(session, topic_id=topic_id), precursor_tools=tools
         )
         system_prompt = await build_system_context(session, topic)
     return resume_turn(

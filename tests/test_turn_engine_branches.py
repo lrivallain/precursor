@@ -87,7 +87,9 @@ def executed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _active() -> Any:
-    return SimpleNamespace(tools=[NOTES], tool_to_server={"notes__write": ("notes", "write")})
+    return SimpleNamespace(
+        tools=[NOTES], tool_to_server={"notes__write": ("notes", "write")}, tool_allowlist={}
+    )
 
 
 async def _loop(provider: _Provider, **options: Any) -> list[Any]:
@@ -409,11 +411,15 @@ async def test_stream_parks_on_approvals_with_the_last_assistant_turn(
     call = _call("c1")
     stream["events"] = [
         AssistantToolCallsTurn("", [call], [], None),
-        ApprovalsRequested([]),
+        ApprovalsRequested([], frozenset({"read_canvas"})),
     ]
     frames = await _frames()
     assert frames[-1] == ("approval_required", {"approvals": [{"row": "row"}]})
-    assert stream["pending"] == (7, {"source_message_id": None})
+    # The parked calls note what the turn kept of Precursor's server (#677).
+    assert stream["pending"] == (
+        7,
+        {"source_message_id": None, "precursor_tools": frozenset({"read_canvas"})},
+    )
     assert stream["loop_kwargs"]["source_message"] is None
 
 

@@ -109,7 +109,9 @@ async def test_the_tool_loop_runs_and_records_the_pinned_parent(
     monkeypatch.setattr(turn_engine, "execute_tool_call", execute)
     spawn = MCPToolDef(server="precursor", name="spawn_session", description="", input_schema={})
     active = SimpleNamespace(
-        tools=[spawn], tool_to_server={"precursor__spawn_session": ("precursor", "spawn_session")}
+        tools=[spawn],
+        tool_to_server={"precursor__spawn_session": ("precursor", "spawn_session")},
+        tool_allowlist={},
     )
     provider = _Provider(
         [
@@ -140,7 +142,9 @@ async def test_a_parked_spawn_stores_the_pinned_parent(monkeypatch: pytest.Monke
     row_id, public_id = await _conversation("chat")
     spawn = MCPToolDef(server="precursor", name="spawn_session", description="", input_schema={})
     active = SimpleNamespace(
-        tools=[spawn], tool_to_server={"precursor__spawn_session": ("precursor", "spawn_session")}
+        tools=[spawn],
+        tool_to_server={"precursor__spawn_session": ("precursor", "spawn_session")},
+        tool_allowlist={},
     )
     provider = _Provider([_call("precursor__spawn_session", {"parent_conversation_id": OTHER})])
     events = await _loop(

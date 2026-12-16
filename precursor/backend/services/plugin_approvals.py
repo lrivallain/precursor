@@ -232,7 +232,7 @@ async def _start_resume(
             async with SessionLocal() as session:
                 row = await load_target(session, conversation)
                 decided = await check_resumable(session, kind, container_id)
-                prepared = await _prepared(session, kind, row, servers, selection)
+                prepared = await _prepared(session, kind, row, decided, servers, selection)
             # Started with nothing awaited before the return: a caller cancelled
             # in between would leave it running unwatched.
             events = _resumed(kind, container_id, decided, prepared)
@@ -255,6 +255,7 @@ async def _prepared(
     session: AsyncSession,
     kind: TurnKind,
     row: Topic | Chat,
+    decided: list[Any],
     servers: Collection[str] | None,
     selection: ConversationLLMSelection | None,
 ) -> _Prepared:
@@ -262,6 +263,7 @@ async def _prepared(
     # deferred: conversation_turn and turn_engine import most services
     from precursor.backend.services import skills as skills_service
     from precursor.backend.services.conversation_turn import resolve_turn_settings
+    from precursor.backend.services.headless_tools import resumed_precursor_tools
     from precursor.backend.services.turn_engine import (
         apply_chat_system_prompt,
         build_chat_system_context,
@@ -274,11 +276,11 @@ async def _prepared(
         chat_id=row.id if kind == "chat" else None,
         selection=selection,
     )
-    # As a headless turn: only the workspace and canvas tools of Precursor's own server
-    # (HEADLESS_PRECURSOR_TOOLS), and only the servers the plugin keeps.
+    # As a headless turn: the tools of Precursor's own server the parked turn had
+    # (never all of it), and only the servers the plugin keeps.
     settings = replace(
         settings,
-        restrict_precursor=True,
+        precursor_tools=await resumed_precursor_tools(session, row, decided),
         enabled_servers=[
             name for name in settings.enabled_servers if servers is None or name in servers
         ],

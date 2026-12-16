@@ -87,7 +87,6 @@ from precursor.backend.services.turn_engine import (
     run_message_stream,
 )
 from precursor.backend.services.turn_lifecycle import lifecycle_stream
-from precursor.backend.services.workspaces import HEADLESS_PRECURSOR_TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -117,8 +116,8 @@ class TurnSettings:
     enabled_servers: list[str]
     # Approval policy for chats and topics; ``None`` runs every call (workspace chat).
     gate: approval_service.ApprovalGate | None = None
-    # An unattended run keeps only ``HEADLESS_PRECURSOR_TOOLS`` of Precursor's own server.
-    restrict_precursor: bool = False
+    # A headless turn keeps only these tools of Precursor's own server; ``None`` keeps all.
+    precursor_tools: frozenset[str] | None = None
     # On-demand MCP tool loading; ``None`` sends every tool definition up front.
     tool_policy: ToolLoadingPolicy | None = None
 
@@ -418,7 +417,7 @@ def _turn_events(
         enabled_servers=settings.enabled_servers,
         auth_wait_timeout=auth_wait_timeout,
         gate=settings.gate,
-        restrict_precursor=settings.restrict_precursor,
+        precursor_tools=settings.precursor_tools,
         source_message_id=source_message_id,
         tool_policy=settings.tool_policy,
     )
@@ -457,8 +456,8 @@ async def _settle_approvals(
     async with manager.acquired(
         settings.enabled_servers, github_token=settings.github_token, advertise_cached=True
     ) as active:
-        if settings.restrict_precursor:
-            active.restrict_server_tools("precursor", HEADLESS_PRECURSOR_TOOLS)
+        if settings.precursor_tools is not None:
+            active.restrict_server_tools("precursor", settings.precursor_tools)
         for row in decided:
             call = ToolCallRequest(id=row.tool_call_id, name=row.tool_name, arguments=row.arguments)
             if row.kind == APPROVAL_KIND_INTENT:
