@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
-import { Plus } from "lucide-react";
+import { Bot, FolderGit2, ListChecks, MessageSquare, MessagesSquare, Plus, Radio, Workflow } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Z_INDEX } from "../lib/constants";
 import { beginDrag } from "../lib/dragGuard";
 import { type LabelSwipe, startSwipe, swipeOf, swipeScrollTop } from "../lib/labelSwipe";
 import { quickActionChanges, resolveQuickActions } from "../lib/plugins";
-import { type DockAction, dockActions } from "../lib/quickActions";
+import { type CreateSection, type DockAction, dockActions } from "../lib/quickActions";
 import { AppLogo } from "./AppLogo";
 import { PluginBoundary } from "./PluginBoundary";
 
@@ -112,9 +113,22 @@ function usePluginQuickActions(sectionIds: string[]) {
   return resolveQuickActions(sectionIds);
 }
 
+const CORE_ICONS: Record<CreateSection, LucideIcon> = {
+  workspaces: FolderGit2,
+  workflows: Workflow,
+  steps: ListChecks,
+  live: Radio,
+  agents: Bot,
+  topics: MessagesSquare,
+  chats: MessageSquare,
+};
+
 /** A tile's glyph. A plugin's icon sits in a `PluginBoundary`, so a throw empties its tile only. */
 function TileGlyph({ action }: { action: DockAction }) {
-  if (action.kind === "core") return <action.icon strokeWidth={1.9} />;
+  if (action.kind === "core") {
+    const Icon = CORE_ICONS[action.section];
+    return <Icon strokeWidth={1.9} />;
+  }
   return (
     <PluginBoundary what={`plugin quick action "${action.plugin.id}"`}>
       <action.icon size={20} className="quick-actions-glyph" />

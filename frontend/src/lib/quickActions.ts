@@ -4,8 +4,6 @@
  * merged into one list.
  */
 
-import { Bot, FolderGit2, ListChecks, MessageSquare, MessagesSquare, Radio, Workflow } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import type { CoreSidebarMode } from "../components/Sidebar";
 import type { OverlayHost, QuickActionPlugin } from "./plugins";
 
@@ -17,9 +15,9 @@ export type TileColors = readonly [string, string];
 /** A plugin's tile without `colors`: the app accent, which already follows the theme. */
 export const DEFAULT_TILE_COLORS: TileColors = ["var(--accent)", "var(--accent)"];
 
-/** One tile of the dock. `section` marks the tile of the section on screen. */
+/** One tile of the dock. `section` marks the tile of the section on screen; core's icons are the component's. */
 export type DockAction =
-  | { kind: "core"; key: string; section: CreateSection; label: string; icon: LucideIcon; colors: TileColors }
+  | { kind: "core"; key: string; section: CreateSection; label: string; colors: TileColors }
   | {
       kind: "plugin";
       key: string;
@@ -32,19 +30,19 @@ export type DockAction =
 
 type CoreAction = Extract<DockAction, { kind: "core" }>;
 
-function core(section: CreateSection, label: string, icon: LucideIcon, colors: TileColors): CoreAction {
-  return { kind: "core", key: section, section, label, icon, colors };
+function core(section: CreateSection, label: string, colors: TileColors): CoreAction {
+  return { kind: "core", key: section, section, label, colors };
 }
 
 // Listed from the far end of the dock to the launcher. Glyph colours are the section's 400 (dark) / 600 (light) shades.
 export const CORE_ACTIONS: readonly CoreAction[] = [
-  core("workspaces", "New workspace", FolderGit2, ["#fbbf24", "#d97706"]),
-  core("workflows", "New workflow", Workflow, ["#818cf8", "#4f46e5"]),
-  core("steps", "New plan", ListChecks, ["#2dd4bf", "#0d9488"]),
-  core("live", "New live session", Radio, ["#fb7185", "#e11d48"]),
-  core("agents", "New agent", Bot, ["#a78bfa", "#7c3aed"]),
-  core("topics", "New topic", MessagesSquare, ["#38bdf8", "#0284c7"]),
-  core("chats", "New chat", MessageSquare, ["#34d399", "#059669"]),
+  core("workspaces", "New workspace", ["#fbbf24", "#d97706"]),
+  core("workflows", "New workflow", ["#818cf8", "#4f46e5"]),
+  core("steps", "New plan", ["#2dd4bf", "#0d9488"]),
+  core("live", "New live session", ["#fb7185", "#e11d48"]),
+  core("agents", "New agent", ["#a78bfa", "#7c3aed"]),
+  core("topics", "New topic", ["#38bdf8", "#0284c7"]),
+  core("chats", "New chat", ["#34d399", "#059669"]),
 ];
 
 /**
@@ -83,7 +81,7 @@ export function runQuickAction(plugin: QuickActionPlugin, host: OverlayHost): vo
   };
   try {
     const result = plugin.run(host);
-    if (result instanceof Promise) result.catch(fail);
+    void Promise.resolve(result).catch(fail);
   } catch (error) {
     fail(error);
   }
