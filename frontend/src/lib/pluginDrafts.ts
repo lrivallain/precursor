@@ -135,7 +135,10 @@ export class PluginDrafts extends VersionedStore {
   // after a newer one; each sends the draft as it is when its turn comes.
   private send(id: string): Promise<string | null> {
     const queued = this.queues.get(id);
-    const result = queued ? queued.then(() => this.sendNow(id)) : this.sendNow(id);
+    // A save belongs to the draft held when it was asked for: one queued
+    // before a discard must not write (and mark saved) a draft loaded since.
+    const epoch = this.epochs.get(id);
+    const result = queued ? queued.then(() => this.sendNow(id, epoch)) : this.sendNow(id, epoch);
     this.queues.set(id, result);
     this.update(id, { saving: true });
     void result.then(() => {
@@ -147,12 +150,11 @@ export class PluginDrafts extends VersionedStore {
     return result;
   }
 
-  private async sendNow(id: string): Promise<string | null> {
+  private async sendNow(id: string, epoch: number | undefined): Promise<string | null> {
     const draft = this.drafts.get(id);
-    if (!draft || !isDraftDirty(draft)) return null;
+    if (!draft || !isDraftDirty(draft) || this.epochs.get(id) !== epoch) return null;
     // What was sent becomes the saved state, even if the user edits meanwhile.
     const sent = draft.value;
-    const epoch = this.epochs.get(id);
     try {
       await this.put(id, sent);
       // Discarded meanwhile: a draft loaded since is not the one that was sent.

@@ -64,19 +64,17 @@ function useSharedDraft<T extends Record<string, unknown>>(
   const drafts = scope?.drafts ?? null;
   useSyncExternalStore(drafts?.subscribe ?? noSubscribe, drafts?.getSnapshot ?? noVersion);
   const label = scope?.label ?? pluginId;
-  const pageId = scope?.pageId ?? pluginId;
+  // Recorded during render (idempotent, no notify), so a page that throws on
+  // its first render still has the drafts it read dropped (#672).
+  drafts?.use(scope?.pageId ?? pluginId, pluginId);
 
   useEffect(
-    () => {
-      if (!drafts) return undefined;
-      drafts.use(pageId, pluginId);
-      // A draft kept from an earlier visit to this tab wins over a reload,
-      // unless its load failed and it is still untouched.
-      return needsLoad(drafts.get(pluginId)) ? loadDraft(drafts, pluginId, label, defaults) : undefined;
-    },
+    // A draft kept from an earlier visit to this tab wins over a reload,
+    // unless its load failed and it is still untouched.
+    () => (drafts && needsLoad(drafts.get(pluginId)) ? loadDraft(drafts, pluginId, label, defaults) : undefined),
     // `defaults` is a literal at the call site; see `useOwnDraft`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drafts, pluginId, pageId],
+    [drafts, pluginId],
   );
 
   const setValue = useCallback(

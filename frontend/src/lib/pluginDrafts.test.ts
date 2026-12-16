@@ -307,4 +307,24 @@ describe("PluginDrafts.discardPage (a settings page that failed, #672)", () => {
     expect(drafts.get("a")?.saved).toBe(JSON.stringify({ x: 1 }));
     expect(drafts.anyDirty()).toBe(true);
   });
+
+  it("skips a save queued before the discard, so a reloaded draft isn't written unasked", async () => {
+    const finishes: Array<() => void> = [];
+    const put = vi.fn(() => new Promise<void>((resolve) => finishes.push(resolve)));
+    const drafts = store(put);
+    drafts.use("a", "a");
+    drafts.adopt("a", "A", { x: 1 });
+    drafts.edit("a", { x: 2 });
+    const first = drafts.saveAll();
+    drafts.edit("a", { x: 3 });
+    const queued = drafts.saveOne("a"); // waits behind the first PUT
+    drafts.discardPage("a");
+    drafts.adopt("a", "A", { x: 1 }); // reopened before either save ran out
+    drafts.edit("a", { x: 4 });
+    finishes[0]();
+    await Promise.all([first, queued]);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(drafts.get("a")?.value).toEqual({ x: 4 });
+    expect(drafts.anyDirty()).toBe(true);
+  });
 });
