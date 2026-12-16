@@ -252,11 +252,13 @@ async def _stop(task: asyncio.Task[Any]) -> None:
 def _outcome(task: asyncio.Task[Any], heard: _Heard) -> AssistantAnswer:
     if task.cancelled():
         raise PluginConversationError("The turn was stopped.")
+    # Checked even after a reply: a message steered into the turn can carry it
+    # on past its first answer, and that continuation can fail.
+    crash = task.exception()
+    if heard.error or crash is not None:
+        raise PluginConversationError(heard.error or str(crash) or "The turn failed.")
     if heard.reply is None and not heard.awaiting_approval:
-        crash = task.exception()
-        raise PluginConversationError(
-            heard.error or (str(crash) if crash else "") or "The turn ended without an answer."
-        )
+        raise PluginConversationError("The turn ended without an answer.")
     return AssistantAnswer(heard.reply or "", heard.awaiting_approval)
 
 
@@ -282,17 +284,23 @@ async def resume_assistant(
     """
     if isinstance(servers, str):
         raise PluginConversationError("servers is a collection of server names, not one name.")
-    events, task = await _start_resume(owner, chat_id, servers)
     heard = _Heard(on_text)
+    task: asyncio.Task[Any] | None = None
     try:
+        # Preparing counts too (the settings may fetch the model catalogue).
+        # Cut short before the turn starts, it leaves nothing to stop.
         with anyio.move_on_after(timeout) as scope:
+            events, task = await _start_resume(owner, chat_id, servers)
             async for evt in events:
                 await heard.take(evt)
             await asyncio.wait({task})
     except BaseException:
-        await _stop(task)
+        if task is not None:
+            await _stop(task)
         raise
     if scope.cancelled_caught:
-        await _stop(task)
+        if task is not None:
+            await _stop(task)
         raise PluginConversationError("No answer in time: the turn was stopped.")
+    assert task is not None
     return _outcome(task, heard)

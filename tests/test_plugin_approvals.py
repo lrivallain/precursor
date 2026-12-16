@@ -36,10 +36,13 @@ async def _parked(
     monkeypatch: pytest.MonkeyPatch,
     provider: fakes._ScriptedProvider,
     *,
-    policy: str | None = None,
+    policy: str = "balanced",
     **mcp: Any,
 ) -> tuple[str, int]:
-    """A new chat of a new plugin whose first turn (``provider``'s) parked."""
+    """A new chat of a new plugin whose first turn (``provider``'s) parked.
+
+    The policy is the chat's own, never the global default another test may
+    have left (``manual`` doesn't offer ``request_approval``)."""
     fakes._install_provider(monkeypatch, provider)
     fakes._install_mcp(monkeypatch, **mcp)
     owner = unique_id("plugin")
@@ -297,3 +300,28 @@ async def test_a_sign_in_needed_during_a_resume_raises_the_banner(
     data = json.dumps({"server": "acme", "message": "Sign in", "tool": "publish"})
     await heard.take({"event": "mcp_auth_required", "data": data})
     assert raised == [("acme", "Sign in")]
+
+
+async def test_a_turn_stopped_before_its_first_step_still_ends_its_relay() -> None:
+    chat_id = 10**9  # no row needed: the turn never runs
+
+    async def never() -> Any:
+        yield {"event": "delta", "data": "{}"}
+
+    relay = turn_lifecycle.lifecycle_stream("chat", chat_id, never())
+    assert await turn_lifecycle.cancel_running_turns("chat", chat_id)
+    async with asyncio.timeout(5):
+        assert [e["event"] async for e in relay] == ["turn"]
+    assert not turn_lifecycle.is_busy("chat", chat_id)
+
+
+async def test_an_error_after_a_reply_is_still_a_failure() -> None:
+    finished = asyncio.get_running_loop().create_future()
+    finished.set_result(None)
+    task = asyncio.ensure_future(finished)
+    await task
+    heard = plugin_approvals._Heard(None)
+    await heard.take({"event": "done", "data": json.dumps({"content": "First answer"})})
+    await heard.take({"event": "error", "data": json.dumps({"message": "Provider down"})})
+    with pytest.raises(plugin_api.PluginConversationError, match="Provider down"):
+        plugin_approvals._outcome(task, heard)  # type: ignore[arg-type]
