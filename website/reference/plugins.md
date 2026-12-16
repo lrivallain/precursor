@@ -269,6 +269,71 @@ a throw or a rejected promise is logged and the dock stays. The call returns a
 function that removes the tile. Newer than `HOST_API_VERSION` 2: call it
 through the namespace, as above.
 
+### Keyboard shortcuts
+
+A plugin can add an app-wide keyboard shortcut. It is listed in the shortcut
+help (**?**) in a group named after the plugin:
+
+```tsx
+import * as host from "@precursor/host";
+
+const offStart = host.registerShortcut?.({
+  id: "my-plugin.voice", // <plugin id>.<name>
+  keys: ["Mod", "Shift", "J"], // key caps for the help; Mod is ⌘ or Ctrl
+  description: "Start a voice session here, or mute the mic",
+  matches: host.modKey("j", true), // ⌘/Ctrl + Shift + J
+  run: (h) => startOrMute(h.activeSection),
+});
+
+// A bare key takes that key from the whole app (Space scrolls a page, for
+// one), so register it only while it means something, here during a session.
+function onSessionStart() {
+  const offTalk = host.registerShortcut?.({
+    id: "my-plugin.talk",
+    keys: ["Space"],
+    description: "Interrupt the assistant",
+    matches: host.bareKey(" "),
+    scope: "not-typing",
+    run: () => interrupt(),
+  });
+  onSessionEnd(() => offTalk?.());
+}
+```
+
+- **`id`** is `<plugin id>.<name>`. When the plugin has a section, the part
+  before the first dot is its id (so a section id with a dot won't match): the
+  help group takes the section's label, and the shortcut works only while the
+  section is enabled. Without a section, the group is titled with that part as
+  it is.
+- **`matches(e)`** tests a `KeyboardEvent`. `modKey(key, shift?)` (⌘ or Ctrl,
+  either, on every platform) and `bareKey(key)` (no ⌘, Ctrl or Alt) build the
+  matchers core's own shortcuts use. On a Mac, `modKey` takes ⌃ too, which a
+  text field uses for its own keys (⌃A, ⌃E), and ⌥ types characters: pick a
+  chord with Shift.
+- **`scope`**: `"anywhere"` (the default) is for a chord with ⌘/Ctrl or Alt,
+  which fires while typing too. `"not-typing"` is for a bare key, skipped while
+  the focus is in a text field. A bare key given `"anywhere"` is treated as
+  `"not-typing"`, so a shortcut never swallows a letter the user types. A bare
+  Space or Enter is also left to a focused button, link or row.
+- **`run(host, e)`** gets the same host as an overlay (`activeSection`,
+  `openSection(id)`, `openTopic?.(id)`, `openChat?.(id)`, `openAgent?.(id)`)
+  and the key press (to wait for its `keyup`, for a push to talk). It runs in
+  the focused tab only, never while a dialog is open, and not again on a held
+  key's repeats. A throw or a rejected promise is logged.
+- **Core always wins.** A key core owns is never a plugin's: one of core's
+  shortcuts with a key of its own (**⌘K**, **?**, **⌘B**…), **Escape**, and,
+  installed as an app, its tab keys (**⌘T**, **⌘W**, **⌘1…9**, **⌃Tab**). The
+  plugin's shortcut is skipped, with a console warning the first time. The
+  **t** sequences and a key a component already handled never reach a plugin
+  at all. When two plugins' shortcuts match the same key, the one registered
+  first keeps it; the other is skipped and warned about once. Collisions are
+  found on the key press itself, since `matches` is code, so the help still
+  lists a shortcut that collides: check the console.
+
+The call returns a function that removes the shortcut (and its line in the
+help). Newer than `HOST_API_VERSION` 2: call it through the namespace, as
+above, and read `host.modKey` and `host.bareKey` the same way.
+
 ### Message kinds
 
 A plugin's lines stored with `append_message(..., kind="my-plugin.voice")`,

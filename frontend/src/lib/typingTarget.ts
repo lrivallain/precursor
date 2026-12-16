@@ -20,3 +20,22 @@ export function isTypingTarget(e: Pick<KeyboardEvent, "target" | "composedPath">
   }
   return false;
 }
+
+// What a focused control does with Space or Enter on its own: press, toggle, pick.
+const CONTROL_ROLES = new Set([
+  "button", "checkbox", "radio", "switch", "option", "tab", "link", "treeitem",
+  "menuitem", "menuitemcheckbox", "menuitemradio",
+]);
+
+/**
+ * Whether the key press lands on a control that Space and Enter activate (a
+ * button, a link, a checkbox, a row with a button role), so a bare Space or
+ * Enter shortcut leaves the key to it. Read from the innermost target, so a
+ * button inside a shadow root counts too.
+ */
+export function isControlTarget(e: Pick<KeyboardEvent, "target" | "composedPath">): boolean {
+  const el = typeof e.composedPath === "function" ? e.composedPath()[0] : e.target;
+  if (typeof HTMLElement === "undefined" || !(el instanceof HTMLElement)) return false;
+  if (el.tagName === "BUTTON" || el.tagName === "SUMMARY" || (el.tagName === "A" && el.hasAttribute("href"))) return true;
+  return CONTROL_ROLES.has(el.getAttribute("role") ?? "");
+}
