@@ -4,81 +4,49 @@ A plugin that talks to the user outside the regular chat view (a voice
 assistant, say) still wants its exchanges to be ordinary conversations: listed
 in the sidebar, searchable by IQ, exported with the rest. These helpers give it
 that without reaching into the models: one chat per plugin key, kept by id in
-an ``AppSetting``, messages appended as they happen, the user's recent work and
-IQ search for context, and sub-session spawning to hand a subject over to a
-topic, chat or agent of its own.
+an ``AppSetting``, the assistant's turns in any topic or chat (its lines are
+``plugin_lines``'), the user's recent work and IQ search for context, and
+sub-session spawning to hand a subject over to a topic, chat or agent of its
+own.
 """
 
 from __future__ import annotations
 
-import re
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 import anyio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from precursor.backend.models import Chat, Message, MessageRole, Topic
-from precursor.backend.models.message import PLUGIN_KIND_SEPARATOR
+from precursor.backend.db import SessionLocal
+from precursor.backend.models import Chat, Topic
+from precursor.backend.schemas.conversation_llm import ConversationLLMSelection
 from precursor.backend.services.app_settings import _get_db_value
-from precursor.backend.services.events import (
-    broadcast_events,
-    publish_chat_changed,
-    publish_message_changed_chat,
-)
-from precursor.backend.services.links import app_base_url
+from precursor.backend.services.events import broadcast_events, publish_chat_changed
 from precursor.backend.services.loop_lock import LoopLock
-from precursor.backend.services.message_links import discussion_path
+from precursor.backend.services.plugin_lines import check_message_kind, recent_lines
+from precursor.backend.services.plugin_targets import (
+    ChatLine,
+    Conversation,
+    ConversationKind,
+    ConversationRef,
+    PluginConversationError,
+    TurnKind,
+    conversation_ref,
+    load_target,
+    target_of,
+    turn_model,
+)
 from precursor.backend.services.setting_rows import store_setting
 from precursor.backend.services.slugs import allocate_unique_slug
 from precursor.backend.services.turn_lifecycle import TurnBusy, TurnStopped
 
-ConversationKind = Literal["topic", "chat", "agent"]
-SpokenRole = Literal["user", "assistant"]
-
-
-class PluginConversationError(Exception):
-    """A refusal to show the user as is (limits, Agents mode off, bad input)."""
-
-
-@dataclass(frozen=True)
-class ConversationRef:
-    kind: ConversationKind
-    id: int
-    public_id: str
-    title: str
-    url: str
-
-
-@dataclass(frozen=True)
-class ChatLine:
-    role: SpokenRole
-    content: str
-    #: The line's message kind (a plugin's ``"jarvis.delegated"``, say), else None.
-    kind: str | None = None
-
-
-def conversation_ref(kind: ConversationKind, row: Topic | Chat) -> ConversationRef:
-    return ConversationRef(
-        kind=kind,
-        id=row.id,
-        public_id=row.public_id,
-        title=row.title,
-        url=app_base_url() + discussion_path(kind, row.public_id),
-    )
-
-
 # Two first calls at once (two voice sockets opening together) would both
 # create a chat and race on the setting row.
 _ENSURE_LOCK = LoopLock()
-
-#: Held by a plugin's line from its "chat exists" check to its commit, and by
-#: ``plugin_chats.discard_chat`` from its "never used" check to the delete, so
-#: a line can't land in a chat being discarded.
-PLUGIN_CHAT_WRITES = LoopLock()
 
 
 def ensured_chat_key(owner: str) -> str:
@@ -118,72 +86,6 @@ async def ensure_chat(
             await session.commit()
             await publish_chat_changed(chat.id)
     return conversation_ref("chat", chat)
-
-
-# ``Message.kind`` is a String(32). The dot keeps a plugin's kinds apart from
-# core's (``compaction``, ``wakeup``, ...), which never contain one.
-MESSAGE_KIND_MAX = 32
-_MESSAGE_KIND = re.compile(r"[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+")
-
-
-def check_message_kind(kind: str) -> str:
-    """``kind`` if a plugin may store it, else :class:`PluginConversationError`."""
-    if len(kind) > MESSAGE_KIND_MAX or not _MESSAGE_KIND.fullmatch(kind):
-        raise PluginConversationError(
-            f"message kind {kind!r} must be namespaced like 'myplugin{PLUGIN_KIND_SEPARATOR}voice'"
-            f" (lowercase letters, digits, '-' and '_', at most {MESSAGE_KIND_MAX} characters)"
-        )
-    return kind
-
-
-async def append_chat_message(
-    session: AsyncSession,
-    chat_id: int,
-    role: SpokenRole,
-    content: str,
-    *,
-    kind: str | None = None,
-) -> None:
-    """Store one finished line of an exchange the plugin ran itself.
-
-    ``kind`` marks who said it (``"jarvis.voice"``), so the chat view can name
-    the speaker with the label and icon the plugin's frontend registered for
-    it. The model still reads the line by its role.
-    """
-    if kind is not None:
-        check_message_kind(kind)
-    text = content.strip()
-    if not text:
-        return
-    async with PLUGIN_CHAT_WRITES:
-        if await session.get(Chat, chat_id) is None:
-            raise PluginConversationError("chat not found")
-        session.add(Message(chat_id=chat_id, role=MessageRole(role), content=text, kind=kind))
-        await session.commit()
-    await publish_message_changed_chat(chat_id)
-
-
-async def recent_chat_messages(
-    session: AsyncSession, chat_id: int, limit: int = 20
-) -> list[ChatLine]:
-    """The chat's last user and assistant lines, oldest first, with their kind."""
-    found = await session.execute(
-        select(Message.role, Message.content, Message.kind)
-        .where(
-            Message.chat_id == chat_id,
-            Message.role.in_((MessageRole.USER, MessageRole.ASSISTANT)),
-        )
-        .order_by(Message.created_at.desc(), Message.id.desc())
-        .limit(max(1, limit))
-    )
-    lines = [
-        ChatLine(
-            role="user" if role == MessageRole.USER else "assistant", content=content, kind=kind
-        )
-        for role, content, kind in found.all()
-        if content
-    ]
-    return lines[::-1]
 
 
 async def recent_conversations(
@@ -288,22 +190,10 @@ async def read_conversation(
     conv = await load(session, public_id)
     if conv is None:
         raise PluginConversationError(f"No topic, chat or agent with id {public_id!r}.")
-    if conv.kind == "chat":
-        return await recent_chat_messages(session, conv.id, limit)
-    if conv.kind == "topic":
-        found = await session.execute(
-            select(Message.role, Message.content)
-            .where(
-                Message.topic_id == conv.id,
-                Message.role.in_((MessageRole.USER, MessageRole.ASSISTANT)),
-            )
-            .order_by(Message.created_at.desc(), Message.id.desc())
-            .limit(max(1, limit))
-        )
-        pairs = [(r.value, c) for r, c in found.all()][::-1]
-    else:
-        entries = await latest_agent_entries(session, conv.id, max(1, limit))
-        pairs = [(e["role"], e["content"]) for e in entries[-max(1, limit) :]]
+    if conv.kind != "agent":
+        return await recent_lines(session, conv.kind, conv.id, limit)
+    entries = await latest_agent_entries(session, conv.id, max(1, limit))
+    pairs = [(e["role"], e["content"]) for e in entries[-max(1, limit) :]]
     return [
         ChatLine(role="user" if role == "user" else "assistant", content=content)
         for role, content in pairs
@@ -316,7 +206,7 @@ _BUSY_ATTEMPTS = 3
 
 
 async def _free_by(
-    kind: Literal["topic", "chat"], container_id: int, deadline: float, *, approvals_wait: bool
+    kind: TurnKind, container_id: int, deadline: float, *, approvals_wait: bool
 ) -> bool:
     """Wait for the conversation to be free until ``deadline`` (``anyio.current_time``).
 
@@ -374,7 +264,7 @@ class AssistantAnswer:
 
 
 async def ask_assistant(
-    chat_id: int,
+    conversation: Conversation,
     prompt: str,
     *,
     timeout: float = 120,
@@ -383,20 +273,25 @@ async def ask_assistant(
     on_text: Callable[[str], Awaitable[None]] | None = None,
     servers: Collection[str] | None = None,
     model_prompt: str | None = None,
+    model: ConversationLLMSelection | Mapping[str, Any] | None = None,
 ) -> AssistantAnswer:
-    """Run one turn of Precursor's assistant in a plugin's chat, with the user's tools.
+    """Run one turn of Precursor's assistant in a topic or chat, with the user's tools.
 
-    The turn is a regular headless one (``turn.run_chat_turn``): the prompt and
-    the reply are stored in the chat, the user's MCP servers are on, and a tool
-    that needs approval parks the turn there (``awaiting_approval``) for the
-    user to answer in the app. A turn already running there is waited for, up
-    to ``wait`` seconds (a parked approval is not: the new turn moves on from
-    it). The turn itself gets ``timeout`` seconds; past that it is stopped, its
-    prompt stays in the chat without a reply, and this raises.
+    ``conversation`` is any topic or chat (a ``ConversationRef``), or a chat by
+    its id. The turn is a regular headless one (``turn.run_topic_turn`` or
+    ``run_chat_turn``): the prompt and the reply are stored there, with its
+    history, its instructions and the user's MCP servers, and a tool that
+    needs approval parks the turn there (``awaiting_approval``) for the user to
+    answer (in the app, or through ``decide_approval``). Someone is there to
+    answer: a call parked in a topic has no unattended deadline. A turn already
+    running there is waited for, up to ``wait`` seconds (a parked approval is
+    not: the new turn moves on from it). The turn itself gets ``timeout``
+    seconds; past that it is stopped, its prompt stays without a reply, and
+    this raises.
 
     ``kind`` marks the stored prompt as the plugin's (``"jarvis.delegated"``),
-    as ``append_chat_message``'s does, so the chat view doesn't show a request
-    the plugin wrote as one the user typed. The model still reads it as a user
+    as ``append_message``'s does, so the view doesn't show a request the
+    plugin wrote as one the user typed. The model still reads it as a user
     turn.
 
     ``on_text`` (an async callable) hears the reply's text as the model
@@ -405,11 +300,16 @@ async def ask_assistant(
     and the trailing ``suggest`` block the returned reply drops. The listener runs
     inside the turn: it must return quickly (queue the text, hand work to a
     task), or it stalls the turn and eats into ``timeout``. One that raises is
-    logged and told nothing more. ``servers`` keeps only these of the user's enabled tool servers
-    for the turn (names as ``tool_servers`` gives them; it never enables
-    one), so a turn doesn't wait for servers it won't need. ``model_prompt``
-    is what the model reads for this turn instead of ``prompt`` (extra
-    instructions, say); ``prompt`` is what the chat keeps.
+    logged and told nothing more. ``servers`` keeps only these of the user's
+    enabled tool servers for the turn (names as ``tool_servers`` gives them; it
+    never enables one), so a turn doesn't wait for servers it won't need.
+    ``model_prompt`` is what the model reads for this turn instead of
+    ``prompt`` (extra instructions, say); ``prompt`` is what is kept.
+
+    ``model`` runs this turn only on another model, in the shape a
+    conversation stores its own (``ConversationLLMSelection``, or a mapping of
+    its fields: ``provider`` and ``model``, or a preset ``category``, and
+    ``reasoning_effort``); the conversation keeps its model.
     """
     # deferred: turn imports most services
     from precursor.backend.services import turn
@@ -418,23 +318,30 @@ async def ask_assistant(
         check_message_kind(kind)
     if isinstance(servers, str):
         raise PluginConversationError("servers is a collection of server names, not one name.")
+    target, container_id = target_of(conversation)
+    async with SessionLocal() as session:
+        await load_target(session, conversation)
+        selection = await turn_model(session, model)
+    options = turn.TurnOptions(
+        on_text, frozenset(servers) if servers is not None else None, selection, attended=True
+    )
+    run = turn.run_topic_turn if target == "topic" else turn.run_chat_turn
     deadline = anyio.current_time() + wait
     try:
         for attempt in range(_BUSY_ATTEMPTS):
-            if not await _free_by("chat", chat_id, deadline, approvals_wait=False):
-                raise PluginConversationError("That chat is still answering something.")
+            if not await _free_by(target, container_id, deadline, approvals_wait=False):
+                raise PluginConversationError(f"That {target} is still answering something.")
             try:
                 # Not fail_after: a TimeoutError of the turn's own (a tool's) is its
                 # failure. Broadcast: a plugin route's caller window has no optimistic
                 # copy of this turn, so it must hear its message and approval events.
                 with anyio.move_on_after(timeout) as scope, broadcast_events():
-                    result = await turn.run_chat_turn(
-                        chat_id,
+                    result = await run(
+                        container_id,
                         prompt,
                         message_kind=kind,
                         llm_prompt=model_prompt,
-                        on_text=on_text,
-                        servers=servers,
+                        options=options,
                     )
                 if scope.cancelled_caught:
                     raise PluginConversationError("No answer in time: the turn was stopped.")
@@ -443,7 +350,7 @@ async def ask_assistant(
                 if attempt == _BUSY_ATTEMPTS - 1:
                     raise
     except TurnBusy as exc:
-        raise PluginConversationError("That chat is already answering something.") from exc
+        raise PluginConversationError(f"That {target} is already answering something.") from exc
     except TurnStopped as exc:
         raise PluginConversationError("The turn was stopped.") from exc
     return AssistantAnswer(result.reply or "", result.awaiting_approval)

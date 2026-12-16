@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import Chat, Message, MessageRole, Topic
+from precursor.backend.schemas.conversation_llm import ConversationLLMSelection
 from precursor.backend.services import approvals as approval_service
 from precursor.backend.services import skills as skills_service
 from precursor.backend.services import turn_lifecycle, wakeup_tools
@@ -79,10 +80,16 @@ TextListener = Callable[[str], Awaitable[None]]
 class TurnOptions:
     """What a caller adds to a headless turn: ``on_text`` hears the assistant's
     text as it streams (every round's, tool rounds included); ``servers`` keeps
-    only those of the enabled tool servers (it never adds one)."""
+    only those of the enabled tool servers (it never adds one); ``selection`` is
+    the model of this turn only (the conversation keeps its own). ``attended``:
+    someone is there to answer, so in a topic too a parked call waits for them
+    (no unattended deadline) and a new turn moves on from one left parked, as a
+    chat's turns always do."""
 
     on_text: TextListener | None = None
     servers: frozenset[str] | None = None
+    selection: ConversationLLMSelection | None = None
+    attended: bool = False
 
 
 _NO_OPTIONS = TurnOptions()
@@ -104,6 +111,8 @@ async def run_topic_turn(
     *,
     clear_context: bool = False,
     llm_prompt: str | None = None,
+    message_kind: str | None = None,
+    options: TurnOptions = _NO_OPTIONS,
 ) -> TurnResult:
     """Persist ``prompt`` as a user turn and generate the assistant reply.
 
@@ -129,6 +138,8 @@ async def run_topic_turn(
         prompt,
         clear_context=clear_context,
         llm_prompt=llm_prompt,
+        message_kind=message_kind,
+        options=options,
     )
 
 
@@ -138,11 +149,9 @@ async def run_chat_turn(
     *,
     llm_prompt: str | None = None,
     message_kind: str | None = None,
-    on_text: TextListener | None = None,
-    servers: Collection[str] | None = None,
+    options: TurnOptions = _NO_OPTIONS,
 ) -> TurnResult:
-    """The same headless turn for a chat (a step's or a plan's discussion);
-    ``on_text`` and ``servers`` as in ``TurnOptions``."""
+    """The same headless turn for a chat (a step's or a plan's discussion)."""
     return await turn_lifecycle.run_tracked(
         "chat",
         chat_id,
@@ -152,7 +161,7 @@ async def run_chat_turn(
         prompt,
         llm_prompt=llm_prompt,
         message_kind=message_kind,
-        options=TurnOptions(on_text, frozenset(servers) if servers is not None else None),
+        options=options,
     )
 
 
@@ -241,6 +250,7 @@ async def _user_turn(
     prompt: str,
     message_kind: str | None,
     user_message_id: int | None,
+    attended: bool,
 ) -> Message | None:
     """The user message this turn answers: the stored one, or ``prompt`` saved now."""
     if user_message_id is not None:
@@ -260,10 +270,11 @@ async def _user_turn(
             return None
         return stored
 
-    # A chat left parked on an approval is moved on from: settle its open
-    # approvals so their "not run" rows land before the new prompt.
-    if kind == "chat" and await approval_service.abandon_open(session, kind, container_id):
-        await publish_approval_changed(chat_id=container_id)
+    # A chat (or an attended topic) left parked on an approval is moved on from:
+    # settle its open approvals so their "not run" rows land before the new prompt.
+    moves_on = kind == "chat" or attended
+    if moves_on and await approval_service.abandon_open(session, kind, container_id):
+        await publish_approval_changed(**container_message_kwargs(kind, container_id))
 
     # Persist the prompt as the user turn so the transcript and the unread
     # badge behave like a normal conversation.
@@ -303,7 +314,7 @@ async def _run(
             await clear_container_messages(session, kind, container_id)
 
         user_msg = await _user_turn(
-            session, kind, container_id, prompt, message_kind, user_message_id
+            session, kind, container_id, prompt, message_kind, user_message_id, options.attended
         )
         if user_msg is None:
             return result
@@ -321,13 +332,17 @@ async def _run(
                     session, container.description or ""
                 ),
             )
-            settings = await resolve_turn_settings(session, chat_id=container_id)
+            settings = await resolve_turn_settings(
+                session, chat_id=container_id, selection=options.selection
+            )
         else:
             system_prompt = await build_system_context(session, container)
             history = await snapshot_history(
                 session, kind, container_id, prompt_override=llm_prompt
             )
-            settings = await resolve_turn_settings(session, topic_id=container_id)
+            settings = await resolve_turn_settings(
+                session, topic_id=container_id, selection=options.selection
+            )
         allowed = await _headless_precursor_tools(session, container, sub_session=sub_session)
 
     async with manager.acquired(
@@ -399,11 +414,11 @@ async def _run(
                     )
                     parked_ids = [r.id for r in rows]
                 result.awaiting_approval = True
-                if kind == "topic":
+                if kind == "topic" and not options.attended:
                     # Starts the auto-deny clock and notifies the windows.
                     await announce_parked(container_id, parked_ids)
                 else:
-                    await publish_approval_changed(chat_id=container_id)
+                    await publish_approval_changed(**container_message_kwargs(kind, container_id))
                 return result
 
             elif isinstance(ev, ToolResultTurn):
@@ -426,7 +441,13 @@ async def _run(
     return result
 
 
-__all__ = ["TurnResult", "run_chat_turn", "run_topic_turn", "run_topic_turn_with_timeout"]
+__all__ = [
+    "TurnOptions",
+    "TurnResult",
+    "run_chat_turn",
+    "run_topic_turn",
+    "run_topic_turn_with_timeout",
+]
 
 
 async def run_topic_turn_with_timeout(

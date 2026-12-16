@@ -475,3 +475,32 @@ def test_mock_provider_can_be_disabled(client: TestClient) -> None:
 
     with pytest.raises(ProviderConfigurationError):
         asyncio.run(unconfigured())
+
+
+@pytest.mark.parametrize("route", ["topics", "chats"])
+async def test_a_plugin_s_one_turn_model_leaves_the_saved_one(
+    client: TestClient, providers: dict[str, RecordingProvider], route: str
+) -> None:
+    from precursor import plugin_api
+
+    created = client.post(
+        f"/api/{route}", json={"title": "Multi-provider voice", "llm_selection": selection()}
+    ).json()
+    kind = "topic" if route == "topics" else "chat"
+    async with SessionLocal() as session:
+        ref = await plugin_api.find_conversation(session, created["public_id"])
+    assert ref is not None and ref.kind == kind
+
+    fast = selection("github_copilot", model="alternative", reasoning_effort="low")
+    answer = await plugin_api.ask_assistant(ref, "Quick one", model=fast)
+    assert answer.reply == "github_copilot:alternative:low"
+    assert providers["github_copilot"].calls == [("alternative", "low")]
+    assert not providers["azure_foundry"].calls
+    assert client.get(f"/api/{route}/{created['id']}").json()["llm_selection"] == selection()
+
+    await plugin_api.ask_assistant(ref, "Back to the usual")
+    assert providers["azure_foundry"].calls == [("shared-model", "high")]
+    with pytest.raises(plugin_api.PluginConversationError, match="Not a model selection"):
+        await plugin_api.ask_assistant(ref, "x", model={"model": "alternative"})
+    with pytest.raises(plugin_api.PluginConversationError, match="Not a model selection"):
+        await plugin_api.resume_assistant("plugin", ref, model={"provider": "nope"})

@@ -44,6 +44,7 @@ from precursor.backend.models import (
 from precursor.backend.models.message import opens_turn
 from precursor.backend.models.tool_approval import APPROVAL_APPROVED, APPROVAL_KIND_INTENT
 from precursor.backend.schemas import ChatRequest
+from precursor.backend.schemas.conversation_llm import ConversationLLMSelection
 from precursor.backend.services import approvals as approval_service
 from precursor.backend.services import side_chats
 from precursor.backend.services.app_settings import (
@@ -129,21 +130,21 @@ async def resolve_turn_settings(
     exclude_servers: Collection[str] = (),
     topic_id: int | None = None,
     chat_id: int | None = None,
+    selection: ConversationLLMSelection | None = None,
 ) -> TurnSettings:
     """Resolve every setting a turn needs from the app settings.
 
     ``model_override`` is the composer's per-turn model pick; the saved model is
     only looked up when it is absent. ``exclude_servers`` removes MCP servers
     from the enabled set for this turn only. A conversation (``topic_id`` or
-    ``chat_id``) also gets its approval gate.
+    ``chat_id``) also gets its approval gate. ``selection`` is a model for this
+    turn only, used instead of the conversation's own, which is left as it is.
     """
-    settings = await _resolve_base_settings(
-        session,
-        model_override=model_override,
-        exclude_servers=exclude_servers,
-        topic_id=topic_id,
-        chat_id=chat_id,
-    )
+    from precursor.backend.services.conversation_llm import saved_selection
+
+    if selection is None:
+        selection = await saved_selection(session, topic_id=topic_id, chat_id=chat_id)
+    settings = await _resolve_base_settings(session, model_override, exclude_servers, selection)
     if topic_id is not None:
         gate = await approval_service.build_gate(session, "topic", topic_id)
     elif chat_id is not None:
@@ -155,16 +156,13 @@ async def resolve_turn_settings(
 
 async def _resolve_base_settings(
     session: AsyncSession,
-    *,
     model_override: str | None,
     exclude_servers: Collection[str],
-    topic_id: int | None,
-    chat_id: int | None,
+    selection: ConversationLLMSelection | None,
 ) -> TurnSettings:
     enabled = [s for s in await load_enabled_mcp_servers(session) if s not in exclude_servers]
-    from precursor.backend.services.conversation_llm import resolve_selection, saved_selection
+    from precursor.backend.services.conversation_llm import resolve_selection
 
-    selection = await saved_selection(session, topic_id=topic_id, chat_id=chat_id)
     if selection is not None:
         resolved = await resolve_selection(session, selection, model_override=model_override)
         return TurnSettings(

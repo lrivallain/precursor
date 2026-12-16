@@ -151,7 +151,9 @@ async def test_a_kind_must_be_namespaced_and_fit(kind: str) -> None:
     assert count == 0
 
 
-def test_a_plugin_kind_reaches_the_chat_messages_payload() -> None:
+@pytest.mark.parametrize("route", ["chats", "topics"])
+def test_a_plugin_kind_reaches_the_messages_payload(route: str) -> None:
+    """Topics and chats draw a plugin's rows from the same payload (author, edge, badge)."""
     from fastapi.testclient import TestClient
 
     from precursor.backend.main import create_app
@@ -160,14 +162,22 @@ def test_a_plugin_kind_reaches_the_chat_messages_payload() -> None:
 
         async def _go() -> int:
             async with SessionLocal() as session:
-                ref = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")
-                await plugin_api.append_chat_message(
-                    session, ref.id, "assistant", "Salut !", kind="my-plugin.spoken_2"
+                if route == "chats":
+                    ref = await plugin_api.ensure_chat(session, unique_id("owner"), title="Voice")
+                else:
+                    topic = Topic(title=unique_id("topic"), slug=unique_id("s"))
+                    session.add(topic)
+                    await session.commit()
+                    found = await plugin_api.find_conversation(session, topic.public_id)
+                    assert found is not None
+                    ref = found
+                await plugin_api.append_message(
+                    session, ref, "assistant", "Salut !", kind="my-plugin.spoken_2"
                 )
                 return ref.id
 
-        chat_id = asyncio.run(_go())
-        rows = client.get(f"/api/chats/{chat_id}/messages").json()
+        container_id = asyncio.run(_go())
+        rows = client.get(f"/api/{route}/{container_id}/messages").json()
     assert [(m["role"], m["kind"]) for m in rows] == [("assistant", "my-plugin.spoken_2")]
 
 
