@@ -342,6 +342,35 @@ namespace, as above, and call it only if present. A named import of a missing
 export fails when the module loads, which drops the whole plugin on an older
 host. An overlay that throws is hidden (and logged); the rest of the app stays.
 
+### Quick actions
+
+A plugin can add a tile to the floating quick actions, the dock of "New …"
+tiles at the bottom right:
+
+```tsx
+import * as host from "@precursor/host";
+
+const unregister = host.registerQuickAction?.({
+  id: "my-plugin",
+  label: "New voice session",
+  icon: Orb, // any component taking { size?, className? }
+  colors: ["#fbbf24", "#d97706"], // optional: the glyph's [dark, light] shades
+  run: (h) => {
+    h.openSection("my-plugin");
+    startSession(); // the plugin's own store
+  },
+});
+```
+
+`id` is the plugin's section id: the tile shows only while that section is
+enabled. Plugins' tiles sit at the far end of the dock, in their sections'
+order, with the same magnification, label and keyboard access as core's.
+Without `colors` the glyph takes the app accent. `run` gets the same host as an
+overlay (`activeSection`, `openSection(id)`) on a click or keyboard activation;
+a throw or a rejected promise is logged and the dock stays. The call returns a
+function that removes the tile. Newer than `HOST_API_VERSION` 2: call it
+through the namespace, as above.
+
 ### Message kinds
 
 Lines a plugin stores with `append_chat_message(..., kind=...)` would otherwise

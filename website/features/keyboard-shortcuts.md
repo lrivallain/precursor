@@ -107,7 +107,9 @@ The floating **Precursor** button (bottom right) opens creation shortcuts from
 any section: **New chat**, **New topic**, **New agent**, **New live session**,
 **New plan**, **New workflow** and **New workspace** (disabled features are
 hidden). Each opens its usual creation form; nothing is created and no
-recording is interrupted without confirmation.
+recording is interrupted without confirmation. A plugin with a section of its
+own can add a tile too (a voice assistant's **New voice session**, say); it
+sits at the far end of the dock while the plugin's section is enabled.
 
 Hover or click it to open the dock; the current section is marked with a dot.
 On a touch screen, tap it: every tile shows its label, since there is no hover.

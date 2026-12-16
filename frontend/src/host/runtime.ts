@@ -87,6 +87,7 @@ export {
   registerSettingsPage,
   registerRenderer,
   registerOverlay,
+  registerQuickAction,
   getSection,
   getSettingsPage,
   resolveSettingsPages,
@@ -99,6 +100,7 @@ export type {
   ExtensionProps,
   OverlayHost,
   OverlayPlugin,
+  QuickActionPlugin,
   SectionHost,
   SectionIconProps,
   SectionPlugin,
@@ -166,7 +168,7 @@ export type {
  * Additions since 2 (no bump; reach them through `import * as host` and check
  * before use, a named import of a missing export fails to load): `registerOverlay`,
  * `SectionHost.openChat`, `openAgent`, `setPageTitle`, `registerMessageKind`,
- * `ChatView`, `registerComposerPlugin`, `Select`; `MessageKindSender`'s `avatar`,
+ * `ChatView`, `registerComposerPlugin`, `Select`, `registerQuickAction`; `MessageKindSender`'s `avatar`,
  * `tone`, `badge` and `replyBadge` (an older host ignores them).
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and

@@ -1,8 +1,8 @@
 import { useMemo } from "react";
-import { resolveOverlays, type OverlayHost, type SectionPlugin } from "../../lib/plugins";
+import { overlayHost } from "../../lib/overlayHost";
+import { resolveOverlays, type SectionPlugin } from "../../lib/plugins";
 import { parseAppRoute } from "../../lib/routes";
 import { useRoute } from "../../lib/useRoute";
-import { workspaceRegistry } from "../../lib/workspaceRegistry";
 import { PluginBoundary } from "../PluginBoundary";
 
 /**
@@ -14,13 +14,7 @@ export function PluginOverlays({ sections }: { sections: SectionPlugin[] }) {
   const route = useRoute();
   const activeSection = parseAppRoute(route).mode;
   const list = useMemo(() => resolveOverlays(sections.map((s) => s.id)), [sections]);
-  const host = useMemo<OverlayHost>(
-    () => ({
-      activeSection,
-      openSection: (id) => workspaceRegistry.dispatch((ws) => void ws.changeMode(id)),
-    }),
-    [activeSection],
-  );
+  const host = useMemo(() => overlayHost(activeSection), [activeSection]);
   if (list.length === 0) return null;
   return (
     <>
