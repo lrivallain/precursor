@@ -395,7 +395,9 @@ async def get_plugin_asset(plugin_id: str, path: str, request: Request) -> Respo
         headers={"Cache-Control": "no-cache"},
         stat_result=resolved.stat(),
     )
-    if _CONDITIONAL.is_not_modified(response.headers, request.headers):
+    # ``*`` matches any existing file; Starlette only says so from 1.10 on.
+    wildcard = request.headers.get("if-none-match", "").strip() == "*"
+    if wildcard or _CONDITIONAL.is_not_modified(response.headers, request.headers):
         return NotModifiedResponse(response.headers)
     return response
 
