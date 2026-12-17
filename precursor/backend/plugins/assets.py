@@ -61,11 +61,18 @@ def plugin_web_dir(plugin_id: str) -> Path | None:
 
 
 def plugin_entry_url(plugin_id: str) -> str | None:
-    """Public URL of a plugin's frontend entry module, if it ships one."""
+    """Public URL of a plugin's frontend entry module, if it ships one.
+
+    The entry's modification time rides along as ``?v=``: a new build of the
+    plugin gets a new URL, so a browser never runs a copy it cached earlier.
+    """
     web = plugin_web_dir(plugin_id)
-    if web is None or not (web / ENTRY_FILE).is_file():
+    if web is None:
         return None
-    return f"/api/plugins/{plugin_id}/assets/{ENTRY_FILE}"
+    entry = web / ENTRY_FILE
+    if not entry.is_file():
+        return None
+    return f"/api/plugins/{plugin_id}/assets/{ENTRY_FILE}?v={entry.stat().st_mtime_ns}"
 
 
 def resolve_asset(plugin_id: str, relative: str) -> Path | None:

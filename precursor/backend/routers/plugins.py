@@ -11,9 +11,10 @@ import asyncio
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.staticfiles import NotModifiedResponse, StaticFiles
 
 from precursor.backend.config import get_settings
 from precursor.backend.db import get_session
@@ -367,8 +368,13 @@ async def toggle_plugin(
     return {"id": plugin_id, "enabled": payload.enabled}
 
 
+# Only for its ``is_not_modified``: the ``If-None-Match`` / ``If-Modified-Since``
+# check StaticFiles makes, which a bare FileResponse skips.
+_CONDITIONAL = StaticFiles(check_dir=False)
+
+
 @router.get("/{plugin_id}/assets/{path:path}", include_in_schema=False)
-async def get_plugin_asset(plugin_id: str, path: str) -> FileResponse:
+async def get_plugin_asset(plugin_id: str, path: str, request: Request) -> Response:
     """Serve a file from an installed plugin's built frontend bundle.
 
     Read-only and containment-checked (see ``plugins/assets.py``). Disabled
@@ -380,7 +386,18 @@ async def get_plugin_asset(plugin_id: str, path: str) -> FileResponse:
     resolved = resolve_asset(plugin_id, path)
     if resolved is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Asset not found")
-    return FileResponse(resolved, media_type=media_type(resolved))
+    # A plugin update keeps its files' paths, so without ``no-cache`` a browser
+    # may keep running the old bundle. With it, the browser asks each time and
+    # gets a 304 while the file is unchanged.
+    response = FileResponse(
+        resolved,
+        media_type=media_type(resolved),
+        headers={"Cache-Control": "no-cache"},
+        stat_result=resolved.stat(),
+    )
+    if _CONDITIONAL.is_not_modified(response.headers, request.headers):
+        return NotModifiedResponse(response.headers)
+    return response
 
 
 @router.get("/installed/{plugin_id}/settings")

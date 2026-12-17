@@ -144,7 +144,10 @@ generates provider-safe aliases for the model and routes calls back.
 ## Frontend
 
 The UI is a **separate ES module shipped in the wheel**, imported at runtime
-from `/api/plugins/<id>/assets/index.js`.
+from `/api/plugins/<id>/assets/index.js`. The URL carries the file's
+modification time (`?v=…`) and the bundle is served with `Cache-Control: no-cache`
+and an `ETag`, so a normal reload picks up a new build and an unchanged file
+costs a `304`.
 
 ### Sections
 
