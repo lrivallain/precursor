@@ -282,6 +282,11 @@ A plugin's UI is a **separate bundle**, shipped inside the wheel and imported by
 the SPA at runtime from `/api/plugins/<id>/assets/index.js`. Nothing has to be
 built into core.
 
+The entry URL in each descriptor carries the file's modification time
+(`index.js?v=…`), and every bundle file is served with `Cache-Control: no-cache`
+and an `ETag`: a browser revalidates each load, gets a `304` while the file is
+unchanged, and picks up a new build of the plugin on a normal reload.
+
 ### Sections
 
 ```tsx
