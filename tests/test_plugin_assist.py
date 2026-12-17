@@ -243,8 +243,11 @@ async def test_ask_assistant_refusals_are_plugin_errors(
         return False
 
     monkeypatch.setattr(conversation_idle, "busy", free)
+    # A chat of its own: one this test didn't make may not exist when it runs alone.
+    async with SessionLocal() as session:
+        chat = await plugin_api.ensure_chat(session, unique_id("plugin"), title="Refused")
     with pytest.raises(plugin_api.PluginConversationError):
-        await plugin_api.ask_assistant(1, "x")
+        await plugin_api.ask_assistant(chat.id, "x")
     assert len(tries) == (3 if error == "busy" else 1)
 
 

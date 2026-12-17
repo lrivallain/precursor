@@ -108,6 +108,10 @@ class ApprovalsRequested:
     """The round's remaining calls wait on the user, so the turn parks here."""
 
     items: list[approval_service.PendingCall]
+    # What the turn kept of Precursor's own server (``None``: all of it), noted on
+    # the parked calls so a headless resume keeps the same (#677). No default: a
+    # producer that forgot it would grant the whole server's share.
+    precursor_tools: frozenset[str] | None
 
 
 @dataclass(slots=True)

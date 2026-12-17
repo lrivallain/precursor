@@ -22,7 +22,7 @@ calls, writes the tool results and lets the model continue.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -390,11 +390,18 @@ async def record_pending(
     calls: Iterable[PendingCall],
     *,
     source_message_id: int | None = None,
+    precursor_tools: Collection[str] | None = None,
 ) -> list[ToolApproval]:
+    """Park ``calls``; ``precursor_tools`` is what the parking turn kept of Precursor's
+    own server (``None``: all of it), so a headless resume keeps the same (#677)."""
+    from precursor.backend.services.headless_tools import SESSION_TOOLS  # deferred: a cycle
+
+    session_tools = precursor_tools is None or set(precursor_tools) >= SESSION_TOOLS
     rows = [
         ToolApproval(
             assistant_message_id=assistant_message_id,
             source_message_id=source_message_id,
+            session_tools=session_tools,
             tool_call_id=c.call_id,
             tool_name=c.tool_name,
             server=c.server,

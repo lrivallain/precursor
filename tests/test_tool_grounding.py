@@ -96,6 +96,16 @@ async def test_a_conversation_deleted_mid_turn_never_lends_its_id_to_a_new_one()
     assert json.loads(call.arguments)["parent_conversation_id"] == public_id
 
 
+def _spawn_bundle() -> Any:
+    """A turn's tools: only ``spawn_session`` of Precursor's server, unrestricted."""
+    spawn = MCPToolDef(server="precursor", name="spawn_session", description="", input_schema={})
+    return SimpleNamespace(
+        tools=[spawn],
+        tool_to_server={"precursor__spawn_session": ("precursor", "spawn_session")},
+        tool_allowlist={},
+    )
+
+
 async def test_the_tool_loop_runs_and_records_the_pinned_parent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -107,10 +117,7 @@ async def test_the_tool_loop_runs_and_records_the_pinned_parent(
         yield ToolResultTurn(call, "spawned", False, None)
 
     monkeypatch.setattr(turn_engine, "execute_tool_call", execute)
-    spawn = MCPToolDef(server="precursor", name="spawn_session", description="", input_schema={})
-    active = SimpleNamespace(
-        tools=[spawn], tool_to_server={"precursor__spawn_session": ("precursor", "spawn_session")}
-    )
+    active = _spawn_bundle()
     provider = _Provider(
         [
             _call(
@@ -138,10 +145,7 @@ async def test_a_parked_spawn_stores_the_pinned_parent(monkeypatch: pytest.Monke
     from precursor.backend.services.turn_engine import ApprovalsRequested
 
     row_id, public_id = await _conversation("chat")
-    spawn = MCPToolDef(server="precursor", name="spawn_session", description="", input_schema={})
-    active = SimpleNamespace(
-        tools=[spawn], tool_to_server={"precursor__spawn_session": ("precursor", "spawn_session")}
-    )
+    active = _spawn_bundle()
     provider = _Provider([_call("precursor__spawn_session", {"parent_conversation_id": OTHER})])
     events = await _loop(
         provider,

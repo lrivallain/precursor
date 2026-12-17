@@ -80,3 +80,6 @@ class ToolApproval(Base, TimestampMixin):
     )
     # True once the tool result row for this call has been written.
     executed: Mapped[bool] = mapped_column(nullable=False, default=False, server_default="0")
+    # The parked turn had the sub-session tools of Precursor's own server: a headless
+    # resume of it keeps them (#677).
+    session_tools: Mapped[bool] = mapped_column(nullable=False, default=False, server_default="0")

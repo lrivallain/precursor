@@ -42,9 +42,8 @@ from precursor.backend.services.events import (
     publish_stream_started,
     publish_stream_started_chat,
 )
+from precursor.backend.services.headless_tools import precursor_tools
 from precursor.backend.services.mcp.client import get_mcp_client_manager
-from precursor.backend.services.mcp.server import TOOL_SECTIONS
-from precursor.backend.services.sub_sessions import status as sub_session_status
 from precursor.backend.services.turn_engine import (
     ApprovalsRequested,
     AssistantFinalTurn,
@@ -65,10 +64,6 @@ from precursor.backend.services.turn_engine import (
     run_tool_loop,
 )
 from precursor.backend.services.unattended_approvals import announce_parked
-from precursor.backend.services.workspaces import HEADLESS_PRECURSOR_TOOLS
-
-SKILL_READ_TOOLS = frozenset({"list_skills", "get_skill"})
-SESSION_TOOLS = frozenset(name for name, section in TOOL_SECTIONS.items() if section == "sessions")
 
 logger = logging.getLogger(__name__)
 
@@ -223,30 +218,6 @@ async def _heard[E](on_text: TextListener | None, events: AsyncIterator[E]) -> A
         yield ev
 
 
-async def _headless_precursor_tools(
-    session: AsyncSession, container: Topic | Chat, *, sub_session: bool = False
-) -> frozenset[str]:
-    """The tools of Precursor's own MCP server a programmatically-driven turn keeps.
-
-    Never the whole server: a scheduler or ``post_message`` turn that could call
-    ``post_message`` would recurse. The workspace file tools and the canvas
-    tools stay (``HEADLESS_PRECURSOR_TOOLS``): they only touch files, so every
-    headless turn may draw or update its conversation's canvases (#669). A turn
-    the sub-session runner started
-    keeps the sub-session tools when its conversation is a child under the
-    depth limit, or a parent handed back its children's results: delegation is
-    bounded by its own limits (``services/sub_sessions``). Scheduled, wakeup
-    and ``post_message`` turns never get them.
-    """
-    allowed = HEADLESS_PRECURSOR_TOOLS
-    if isinstance(container, Chat) and (container.step_id or container.step_plan_id):
-        # A step draft must be able to load the skill its step names.
-        allowed |= SKILL_READ_TOOLS
-    if sub_session and await sub_session_status.may_drive(session, container.public_id):
-        allowed |= SESSION_TOOLS
-    return allowed
-
-
 async def _user_turn(
     session: AsyncSession,
     kind: ContainerKind,
@@ -347,7 +318,7 @@ async def _run(
             settings = await resolve_turn_settings(
                 session, topic_id=container_id, selection=options.selection
             )
-        allowed = await _headless_precursor_tools(session, container, sub_session=sub_session)
+        allowed = await precursor_tools(session, container, sub_session=sub_session)
 
     async with manager.acquired(
         _kept(settings.enabled_servers, options.servers),
@@ -414,7 +385,12 @@ async def _run(
                 # wait for the user, who resumes the turn from the conversation.
                 async with SessionLocal() as ws:
                     rows = await approval_service.record_pending(
-                        ws, kind, container_id, last_assistant_id, ev.items
+                        ws,
+                        kind,
+                        container_id,
+                        last_assistant_id,
+                        ev.items,
+                        precursor_tools=ev.precursor_tools,
                     )
                     parked_ids = [r.id for r in rows]
                 result.awaiting_approval = True
