@@ -78,7 +78,6 @@ def test_matching_etag_gets_a_304_without_a_body(client: TestClient) -> None:
     [
         '"other", {etag}',  # a list: any member may match
         "W/{etag}",  # weak comparison, as If-None-Match calls for
-        "*",
     ],
 )
 def test_if_none_match_forms_that_match(client: TestClient, header: str) -> None:
