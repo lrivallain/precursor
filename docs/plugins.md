@@ -777,6 +777,50 @@ and unregistering the plugin removes its buttons. On a narrow toolbar (a
 phone, a side pane) they keep their icon and take less padding. `actions` is
 newer than `registerComposerPlugin`; an older host ignores it.
 
+### Message actions
+
+A plugin can add an icon button to the action bar under a message (the row
+with the link, copy and edit buttons), in every topic and chat, in a pane, a
+tab or a `ChatView`: read a reply aloud, say.
+
+```tsx
+import { Volume2 } from "lucide-react";
+import * as host from "@precursor/host";
+import type { MessageAction } from "@precursor/host";
+
+const readAloud: MessageAction = {
+  id: "jarvis.read-aloud",
+  label: "Read aloud",
+  icon: Volume2,
+  run: (message) => player.toggle(message.publicId, message.content),
+  visible: (message) => message.role === "assistant" && message.content.trim() !== "",
+  active: (message) => player.playing === message.publicId,
+};
+const unregister = host.registerMessageAction?.(readAloud);
+// Registering it again re-checks `visible` and `active` on every message.
+const unsubscribe = player.subscribe(() => host.registerMessageAction?.(readAloud));
+// To remove it (hot reload): unsubscribe(); unregister?.();
+```
+
+| Field | Purpose |
+| --- | --- |
+| `id` | Unique across plugins (prefix it with the plugin's name); registering the same id again replaces the entry in its place. |
+| `label` | The button's tooltip and accessible name. |
+| `icon` | A component taking `size` (a `lucide-react` icon fits). |
+| `run(message, host)` | Called on click or keyboard activation with the message and an overlay's host (`openTopic?.(id)` and the rest); may be async. That button ignores clicks until a returned promise settles, so for something that lasts (playing audio), start it and return: a second click then reaches `run` to stop it. A throw or a rejection is logged and goes no further. |
+| `visible(message)` | Optional; which messages show the button. Without it, assistant replies only. Checked when the message renders and whenever a message action registers: to re-check on your own state, register the action again. A throw hides it. |
+| `active(message)` | Optional; `true` while the plugin is at work on that message (reading it aloud): the button is drawn pressed (accent colour, `aria-pressed`). Checked like `visible`; a throw reads as `false`. |
+
+`message` is `id`, `publicId`, `role` (`user`, `assistant`), `kind`
+(a plugin's message kind, or `null`), `content` (the raw markdown as stored,
+the user's version of an edited reply) and `conversation` (`kind` `topic`
+or `chat`, `id`, `publicId`). Key your own state on `publicId`: the same
+message in two panes comes as two objects. The buttons sit after the copy
+buttons, in registration order, on messages the app has stored (not on a reply
+still streaming, a notice or a tool call). A button whose icon throws is hidden and a malformed entry is
+skipped (both logged). The call returns a function that removes the button.
+Newer than `HOST_API_VERSION` 2: call it through the namespace, as above.
+
 ### Building a plugin frontend
 
 Mark the externals, emit one ES module named `index.js`, and write it into

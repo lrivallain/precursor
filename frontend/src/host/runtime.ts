@@ -159,6 +159,9 @@ export { ChatView } from "../components/ChatView";
 export type { ChatViewProps } from "../components/ChatView";
 export { registerComposerPlugin } from "../lib/composerPlugins";
 export type { ComposerAction, ComposerPlugin, ComposerStripProps, ConversationRef } from "../lib/composerPlugins";
+// Buttons on a message's action bar, next to the copy buttons (#682).
+export { registerMessageAction } from "../lib/messageActions";
+export type { ActionMessage, MessageAction } from "../lib/messageActions";
 
 export type {
   IssueComment,
@@ -185,7 +188,8 @@ export type {
  * `updateSection` and `updateSettingsPage`, to rename a section or a settings
  * page at runtime (#666; call `host.updateSection?.(…)`);
  * `registerShortcut`, `modKey` and `bareKey` (#664); `PluginSettingsState.sharedSave`
- * (#667; missing on an older host, which reads as "draw your own Save").
+ * (#667; missing on an older host, which reads as "draw your own Save");
+ * `registerMessageAction` (#682; call `host.registerMessageAction?.(…)`).
  *
  * 2 — removed `SectionEnabledContext` and `sectionUnavailableReason`, and
  *     `SectionPlugin.unavailable` with them: a registered section now always
