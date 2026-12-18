@@ -786,8 +786,9 @@ tab or a `ChatView`: read a reply aloud, say.
 ```tsx
 import { Volume2 } from "lucide-react";
 import * as host from "@precursor/host";
+import type { MessageAction } from "@precursor/host";
 
-const readAloud = {
+const readAloud: MessageAction = {
   id: "jarvis.read-aloud",
   label: "Read aloud",
   icon: Volume2,
@@ -797,7 +798,8 @@ const readAloud = {
 };
 const unregister = host.registerMessageAction?.(readAloud);
 // Registering it again re-checks `visible` and `active` on every message.
-player.subscribe(() => host.registerMessageAction?.(readAloud));
+const unsubscribe = player.subscribe(() => host.registerMessageAction?.(readAloud));
+// To remove it (hot reload): unsubscribe(); unregister?.();
 ```
 
 | Field | Purpose |
@@ -813,9 +815,9 @@ player.subscribe(() => host.registerMessageAction?.(readAloud));
 (a plugin's message kind, or `null`), `content` (the raw markdown as stored,
 the user's version of an edited reply) and `conversation` (`kind` `topic`
 or `chat`, `id`, `publicId`). Key your own state on `publicId`: the same
-message in two panes comes as two objects. The buttons sit after the copy buttons, in registration order,
-on messages the app has stored (not on a reply still streaming, a notice or a
-tool call). A button whose icon throws is hidden and a malformed entry is
+message in two panes comes as two objects. The buttons sit after the copy
+buttons, in registration order, on messages the app has stored (not on a reply
+still streaming, a notice or a tool call). A button whose icon throws is hidden and a malformed entry is
 skipped (both logged). The call returns a function that removes the button.
 Newer than `HOST_API_VERSION` 2: call it through the namespace, as above.
 
