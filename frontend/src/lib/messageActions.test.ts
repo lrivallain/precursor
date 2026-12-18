@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  isActive,
   messageActionStore,
   messageActionsFor,
   registerMessageAction,
@@ -105,5 +106,23 @@ describe("runMessageAction", () => {
     await expect(runMessageAction(throws, reply, host)).resolves.toBeUndefined();
     await expect(runMessageAction(rejects, reply, host)).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("isActive", () => {
+  it("is false without active(), and when active() throws (logged once)", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(isActive(action("a"), reply)).toBe(false);
+    const playing = action("p", { active: (m) => m.publicId === "m-10" });
+    expect(isActive(playing, reply)).toBe(true);
+    expect(isActive(playing, prompt)).toBe(false);
+    const broken = action("b", {
+      active: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(isActive(broken, reply)).toBe(false);
+    isActive(broken, reply);
+    expect(error).toHaveBeenCalledOnce();
   });
 });

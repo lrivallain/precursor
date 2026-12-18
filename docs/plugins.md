@@ -787,28 +787,33 @@ tab or a `ChatView`: read a reply aloud, say.
 import { Volume2 } from "lucide-react";
 import * as host from "@precursor/host";
 
-const unregister = host.registerMessageAction?.({
+const readAloud = {
   id: "jarvis.read-aloud",
   label: "Read aloud",
   icon: Volume2,
   run: (message) => player.toggle(message.publicId, message.content),
   visible: (message) => message.role === "assistant" && message.content.trim() !== "",
-});
+  active: (message) => player.playing === message.publicId,
+};
+const unregister = host.registerMessageAction?.(readAloud);
+// Registering it again re-checks `visible` and `active` on every message.
+player.subscribe(() => host.registerMessageAction?.(readAloud));
 ```
 
 | Field | Purpose |
 | --- | --- |
 | `id` | Unique across plugins (prefix it with the plugin's name); registering the same id again replaces the entry in its place. |
 | `label` | The button's tooltip and accessible name. |
-| `icon` | A component taking `size`, `className` and `message` (a `lucide-react` icon fits); `message` lets it show that the plugin is at work on that message, from the plugin's own store. |
+| `icon` | A component taking `size` (a `lucide-react` icon fits). |
 | `run(message, host)` | Called on click or keyboard activation with the message and an overlay's host (`openTopic?.(id)` and the rest); may be async. That button ignores clicks until a returned promise settles, so for something that lasts (playing audio), start it and return: a second click then reaches `run` to stop it. A throw or a rejection is logged and goes no further. |
-| `visible(message)` | Optional; which messages show the button. Without it, assistant replies only. Checked when the message renders and whenever a message action registers: to re-check on your own state, register the same object again. A throw hides it. |
+| `visible(message)` | Optional; which messages show the button. Without it, assistant replies only. Checked when the message renders and whenever a message action registers: to re-check on your own state, register the action again. A throw hides it. |
+| `active(message)` | Optional; `true` while the plugin is at work on that message (reading it aloud): the button is drawn pressed (accent colour, `aria-pressed`). Checked like `visible`; a throw reads as `false`. |
 
 `message` is `id`, `publicId`, `role` (`user`, `assistant`), `kind`
 (a plugin's message kind, or `null`), `content` (the raw markdown as stored,
 the user's version of an edited reply) and `conversation` (`kind` `topic`
-or `chat`, `id`, `publicId`). It keeps its identity while the message and
-its text do. The buttons sit after the copy buttons, in registration order,
+or `chat`, `id`, `publicId`). Key your own state on `publicId`: the same
+message in two panes comes as two objects. The buttons sit after the copy buttons, in registration order,
 on messages the app has stored (not on a reply still streaming, a notice or a
 tool call). A button whose icon throws is hidden and a malformed entry is
 skipped (both logged). The call returns a function that removes the button.

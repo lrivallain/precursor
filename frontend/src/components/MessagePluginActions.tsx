@@ -5,6 +5,7 @@ import { identityKey } from "../lib/identityKey";
 import {
   messageActionStore,
   messageActionsFor,
+  isActive,
   runMessageAction,
   type ActionMessage,
   type MessageAction,
@@ -20,7 +21,6 @@ export function MessagePluginActions({ message, conversation }: { message: Messa
   useStoreVersion(messageActionStore);
   const { id, public_id: publicId = "", role, kind = null, content } = message;
   const { kind: convKind, id: convId, publicId: convPublicId } = conversation;
-  // Stable while the message and its text stay, so a plugin can key on it.
   const target = useMemo<ActionMessage>(
     () => ({ id, publicId, role, kind, content, conversation: { kind: convKind, id: convId, publicId: convPublicId } }),
     [id, publicId, role, kind, content, convKind, convId, convPublicId],
@@ -48,13 +48,15 @@ function Buttons({ actions, message }: { actions: MessageAction[]; message: Acti
 
 function ActionButton({ action, message, host }: { action: MessageAction; message: ActionMessage; host: OverlayHost }) {
   const { label, icon: Icon } = action;
+  const active = isActive(action, message);
   return (
     <PluginActionButton
       label={label}
-      className="p-1 rounded-full text-muted hover:text-accent"
+      className={`p-1 rounded-full hover:text-accent ${active ? "text-accent" : "text-muted"}`}
+      pressed={action.active ? active : undefined}
       run={() => runMessageAction(action, message, host)}
     >
-      <Icon size={12} message={message} />
+      <Icon size={12} />
     </PluginActionButton>
   );
 }

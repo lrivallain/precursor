@@ -9,10 +9,13 @@ export function PluginActionButton({
   label,
   className,
   run,
+  pressed,
   children,
 }: {
   label: string;
   className: string;
+  /** A toggle's state (`aria-pressed`); omitted for a plain button. */
+  pressed?: boolean;
   run: () => Promise<void>;
   children: ReactNode;
 }) {
@@ -28,6 +31,7 @@ export function PluginActionButton({
         void run().finally(() => setBusy(false));
       }}
       aria-disabled={busy || undefined}
+      aria-pressed={pressed}
       className={`${className} aria-disabled:opacity-40`}
       aria-label={label}
       data-tooltip={label}

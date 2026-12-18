@@ -26,19 +26,12 @@ export interface ActionMessage {
   conversation: ConversationRef;
 }
 
-export interface MessageActionIconProps {
-  size?: number;
-  className?: string;
-  /** The message the button is on, so an icon can show that it is at work on this one. */
-  message: ActionMessage;
-}
-
 export interface MessageAction {
   /** Unique across plugins: prefix it with the plugin's name. Registering it again replaces the earlier entry. */
   id: string;
   /** Tooltip (`data-tooltip`) and accessible name. */
   label: string;
-  icon: ComponentType<MessageActionIconProps>;
+  icon: ComponentType<{ size?: number; className?: string }>;
   /**
    * Runs on click or keyboard activation. The button ignores clicks until the
    * returned promise settles: for something that lasts (playing audio), start
@@ -47,6 +40,11 @@ export interface MessageAction {
   run: (message: ActionMessage, host: OverlayHost) => void | Promise<void>;
   /** Which messages show it; assistant replies only when omitted. */
   visible?: (message: ActionMessage) => boolean;
+  /**
+   * Whether it is at work on this message (reading it aloud): the button is
+   * drawn pressed. Checked like `visible`.
+   */
+  active?: (message: ActionMessage) => boolean;
 }
 
 class MessageActionStore extends VersionedStore {
@@ -126,10 +124,19 @@ function wellFormed(action: unknown): boolean {
 
 function isVisible(action: MessageAction, message: ActionMessage): boolean {
   if (!action.visible) return isReply(message);
+  return ask(action, "whether it shows", () => action.visible?.(message));
+}
+
+/** Whether `action` says it is at work on `message`; a throw reads as no. */
+export function isActive(action: MessageAction, message: ActionMessage): boolean {
+  return action.active ? ask(action, "whether it is active", () => action.active?.(message)) : false;
+}
+
+function ask(action: MessageAction, what: string, question: () => boolean | undefined): boolean {
   try {
-    return Boolean(action.visible(message));
+    return Boolean(question());
   } catch (err) {
-    reportOnce(action, `Precursor: message action "${action.id}" failed to say whether it shows`, err);
+    reportOnce(action, `Precursor: message action "${action.id}" failed to say ${what}`, err);
     return false;
   }
 }

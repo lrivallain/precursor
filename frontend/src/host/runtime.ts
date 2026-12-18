@@ -161,7 +161,7 @@ export { registerComposerPlugin } from "../lib/composerPlugins";
 export type { ComposerAction, ComposerPlugin, ComposerStripProps, ConversationRef } from "../lib/composerPlugins";
 // Buttons on a message's action bar, next to the copy buttons (#682).
 export { registerMessageAction } from "../lib/messageActions";
-export type { ActionMessage, MessageAction, MessageActionIconProps } from "../lib/messageActions";
+export type { ActionMessage, MessageAction } from "../lib/messageActions";
 
 export type {
   IssueComment,
