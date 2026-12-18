@@ -93,7 +93,7 @@ interface Props {
   editor?: ReactNode;
   /** Set when the user edited this reply: the model's original, restorable. */
   edited?: { at?: string | null; original: string; onRestore?: () => void };
-  /** Plugins' buttons, after the copy buttons (`MessagePluginActions`). */
+  /** Plugins' buttons, after the copy buttons (`MessagePluginActions`); shown even without text. */
   pluginActions?: ReactNode;
 }
 
@@ -351,9 +351,10 @@ export function MessageBubble({ role, content, senderLabel, senderIcon, author: 
                     <Code2 size={12} />
                   )}
                 </button>
-                {pluginActions}
               </>
             )}
+            {/* Not tied to the text: an artifact-only reply or a file-only prompt still offers them. */}
+            {!pending && !editor && pluginActions}
             {showActions && onStartSideChat && (
               <button
                 type="button"
