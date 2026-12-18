@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentType } from "react";
 import { ApprovalCards } from "./ApprovalCards";
 import { CompactionMarker } from "./CompactContext";
 import { MessageBubble } from "./MessageBubble";
+import { MessagePluginActions } from "./MessagePluginActions";
 import { QueuedMessages } from "./QueuedMessages";
 import { SideChatLinks } from "./SideChatsSection";
 import { ReasoningDisclosure } from "./ReasoningDisclosure";
@@ -17,7 +18,8 @@ import { ArtifactCard, splitArtifactReply } from "./steps/ArtifactCard";
 import { StepPlanTrace } from "./steps/StepPlanTrace";
 import type { PromptRewindActions } from "../lib/useConversation";
 import type { ReplyEditController } from "../lib/useReplyEdit";
-import { messagePermalink } from "../lib/routes";
+import { discussionPermalink, messagePermalink } from "../lib/routes";
+import type { ConversationRef } from "../lib/composerPlugins";
 import {
   ASSISTANT_SENDER,
   messageKindSender,
@@ -34,7 +36,8 @@ import { WakeupBanner } from "./WakeupIndicator";
 
 interface TranscriptMessageProps {
   message: Message;
-  discussionPermalink?: string;
+  /** The topic or chat this transcript belongs to (permalinks, plugins' message actions). */
+  conversation: ConversationRef;
   streaming: boolean;
   /** Offer Retry on this prompt (its turn ended in an error). */
   retryable: boolean;
@@ -113,7 +116,7 @@ export function RewindCutLine() {
 
 function renderRow({
   message: m,
-  discussionPermalink,
+  conversation,
   streaming,
   retryable,
   onRetry,
@@ -184,7 +187,7 @@ function renderRow({
   ) : undefined;
   return (
     <MessageBubble
-      permalink={discussionPermalink && m.public_id ? messagePermalink(discussionPermalink, m.public_id) : undefined}
+      permalink={m.public_id ? messagePermalink(discussionPermalink(conversation.kind, conversation.publicId), m.public_id) : undefined}
       role={m.role}
       content={split ? split.text : m.content}
       senderLabel={sender?.label}
@@ -220,6 +223,7 @@ function renderRow({
           />
         ) : undefined
       }
+      pluginActions={<MessagePluginActions message={m} conversation={conversation} />}
       edited={
         reply && m.original_content != null
           ? {

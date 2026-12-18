@@ -41,7 +41,6 @@ import type {
   WorkspaceTurnContext,
 } from "../lib/types";
 import { RoleSelector } from "./RoleSelector";
-import { discussionPermalink } from "../lib/routes";
 import { useReplyBadges } from "../lib/useReplyBadges";
 
 interface ChatPanelProps {
@@ -673,7 +672,7 @@ export function ChatPanel({ topic, onTopicUpdated, onArchived, onNavigateTopic, 
               <TranscriptMessage
                 key={m.id}
                 message={m}
-                discussionPermalink={discussionPermalink("topic", topic.public_id)}
+                conversation={{ kind: "topic", id: topic.id, publicId: topic.public_id }}
                 streaming={streaming}
                 retryable={m.id === conv.retryableId}
                 onRetry={conv.retryTurn}

@@ -23,7 +23,6 @@ import { ReminderBanner } from "./ReminderBanner";
 import type { Chat, WorkspaceTurnContext } from "../lib/types";
 import { RoleSelector } from "./RoleSelector";
 import { SideChatSeedCard } from "./SideChatSeedCard";
-import { discussionPermalink } from "../lib/routes";
 import { eventBus } from "../lib/events";
 import { convKey } from "../lib/streamStore";
 import { hasPluginRows } from "../lib/messageKinds";
@@ -248,7 +247,7 @@ export function ChatSessionPanel({
               <TranscriptMessage
                 key={m.id}
                 message={m}
-                discussionPermalink={discussionPermalink("chat", chat.public_id)}
+                conversation={{ kind: "chat", id: chat.id, publicId: chat.public_id }}
                 streaming={streaming}
                 retryable={m.id === conv.retryableId}
                 onRetry={conv.retryTurn}

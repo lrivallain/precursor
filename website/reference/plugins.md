@@ -487,6 +487,29 @@ precursor.registerComposerPlugin?.({
 });
 ```
 
+### Message actions
+
+`registerMessageAction` adds an icon button to the action bar under a message,
+after the copy buttons, in every topic and chat. `run` gets the message
+(`id`, `publicId`, `role`, `kind`, `content` as raw markdown, and its
+`conversation`) and an overlay's host. Without `visible`, the button shows on
+assistant replies only; with it, the plugin picks the messages, user prompts
+included. The button ignores clicks until `run` settles, so start something
+long (audio) and return, and a second click can stop it. A throwing `visible`,
+`run` or icon is logged and hidden. Newer than `HOST_API_VERSION` 2:
+
+```tsx
+import * as host from "@precursor/host";
+
+host.registerMessageAction?.({
+  id: "jarvis.read-aloud",
+  label: "Read aloud",
+  icon: Volume2, // gets { size, className, message }
+  run: (message) => player.toggle(message.publicId, message.content),
+  visible: (m) => m.role === "assistant" && m.content.trim() !== "",
+});
+```
+
 ### Building a plugin frontend
 
 Emit one ES module, `index.js`, into `<import package>/web/`:

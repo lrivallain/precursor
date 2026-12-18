@@ -93,6 +93,8 @@ interface Props {
   editor?: ReactNode;
   /** Set when the user edited this reply: the model's original, restorable. */
   edited?: { at?: string | null; original: string; onRestore?: () => void };
+  /** Plugins' buttons, after the copy buttons (`MessagePluginActions`). */
+  pluginActions?: ReactNode;
 }
 
 const roleLabel: Record<MessageRole, string> = {
@@ -117,7 +119,7 @@ function matchSkillInvocation(
   return { skill, argument: (m[2] ?? "").trim() };
 }
 
-export function MessageBubble({ role, content, senderLabel, senderIcon, author: rowAuthor, reasoning, pending, attachments, onDelete, permalink, onStop, collapsible, agentSessionId, createdAt, model, provider, elapsedMs, isError, onRetry, highlighted, onRewindHere, onEditResend, revealActions, onStartSideChat, footer, quotableId, onEditReply, editor, edited }: Props) {
+export function MessageBubble({ role, content, senderLabel, senderIcon, author: rowAuthor, reasoning, pending, attachments, onDelete, permalink, onStop, collapsible, agentSessionId, createdAt, model, provider, elapsedMs, isError, onRetry, highlighted, onRewindHere, onEditResend, revealActions, onStartSideChat, footer, quotableId, onEditReply, editor, edited, pluginActions }: Props) {
   const isUser = role === "user";
   const skills = useSkills();
   const skillInvocation =
@@ -349,6 +351,7 @@ export function MessageBubble({ role, content, senderLabel, senderIcon, author: 
                     <Code2 size={12} />
                   )}
                 </button>
+                {pluginActions}
               </>
             )}
             {showActions && onStartSideChat && (

@@ -777,6 +777,43 @@ and unregistering the plugin removes its buttons. On a narrow toolbar (a
 phone, a side pane) they keep their icon and take less padding. `actions` is
 newer than `registerComposerPlugin`; an older host ignores it.
 
+### Message actions
+
+A plugin can add an icon button to the action bar under a message (the row
+with the link, copy and edit buttons), in every topic and chat, in a pane, a
+tab or a `ChatView`: read a reply aloud, say.
+
+```tsx
+import { Volume2 } from "lucide-react";
+import * as host from "@precursor/host";
+
+const unregister = host.registerMessageAction?.({
+  id: "jarvis.read-aloud",
+  label: "Read aloud",
+  icon: Volume2,
+  run: (message) => player.toggle(message.publicId, message.content),
+  visible: (message) => message.role === "assistant" && message.content.trim() !== "",
+});
+```
+
+| Field | Purpose |
+| --- | --- |
+| `id` | Unique across plugins (prefix it with the plugin's name); registering the same id again replaces the entry in its place. |
+| `label` | The button's tooltip and accessible name. |
+| `icon` | A component taking `size`, `className` and `message` (a `lucide-react` icon fits); `message` lets it show that the plugin is at work on that message, from the plugin's own store. |
+| `run(message, host)` | Called on click or keyboard activation with the message and an overlay's host (`openTopic?.(id)` and the rest); may be async. That button ignores clicks until a returned promise settles, so for something that lasts (playing audio), start it and return: a second click then reaches `run` to stop it. A throw or a rejection is logged and goes no further. |
+| `visible(message)` | Optional; which messages show the button. Without it, assistant replies only. Checked when the message renders and whenever a message action registers: to re-check on your own state, register the same object again. A throw hides it. |
+
+`message` is `id`, `publicId`, `role` (`user`, `assistant`), `kind`
+(a plugin's message kind, or `null`), `content` (the raw markdown as stored,
+the user's version of an edited reply) and `conversation` (`kind` `topic`
+or `chat`, `id`, `publicId`). It keeps its identity while the message and
+its text do. The buttons sit after the copy buttons, in registration order,
+on messages the app has stored (not on a reply still streaming, a notice or a
+tool call). A button whose icon throws is hidden and a malformed entry is
+skipped (both logged). The call returns a function that removes the button.
+Newer than `HOST_API_VERSION` 2: call it through the namespace, as above.
+
 ### Building a plugin frontend
 
 Mark the externals, emit one ES module named `index.js`, and write it into
