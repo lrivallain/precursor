@@ -21,6 +21,7 @@ from precursor.backend.schemas.remote import (
     RemoteAccessUpdate,
     RemoteContextRead,
     RemoteHealthRead,
+    RemoteLinkRead,
     RemoteSessionRead,
     RemoteSessionRename,
     TunnelStatusRead,
@@ -50,7 +51,7 @@ def _session_read(entry: store.RemoteSession) -> RemoteSessionRead:
         id=entry.id,
         label=entry.label,
         created_at=datetime.fromisoformat(entry.created_at),
-        last_used_at=datetime.fromisoformat(entry.last_used_at),
+        last_used_at=store.last_seen(entry),
     )
 
 
@@ -89,6 +90,20 @@ async def mint_pairing(session: AsyncSession = Depends(get_session)) -> PairingC
     return PairingCodeRead(
         path=path, expires_at=expires_at, url=url, qr_svg=qr_svg(url) if url else None
     )
+
+
+@router.get("/link", response_model=RemoteLinkRead)
+async def get_link() -> RemoteLinkRead:
+    """The tunnel's address, for a paired device that lost it.
+
+    The device is still signed in (its cookie is for this address, which the
+    tunnel keeps across restarts), so the bare address is enough: no code.
+    """
+    url = get_tunnel().url
+    if url is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "The tunnel is not running.")
+    link = f"{url}/"
+    return RemoteLinkRead(url=link, qr_svg=qr_svg(link))
 
 
 def _tunnel_status() -> TunnelStatusRead:

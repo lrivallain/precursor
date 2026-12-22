@@ -70,7 +70,14 @@ everything still runs on your computer.
 The first device's QR code shows on its own. After that, the dialog lists the
 paired devices and shows a code only when you choose **Add a device**.
 A new device is named after its system and browser ("iPhone · Safari");
-double-click a name to rename it.
+double-click a name to rename it. Each device shows when it was last seen
+("Active now", "Seen 3h ago"; hover for the exact time and the pairing date).
+
+A device that lost its address (a closed tab, a cleared bookmark) doesn't need
+a new code: while the tunnel runs, its QR button shows the tunnel's address as
+a QR code and a link to copy. The device is still paired, so opening it brings
+Precursor back. If it asks to pair again, its browser forgot the pairing: sign
+it out and add it as a new device.
 
 The tunnel is private: only the account that created it gets past the relay.
 On top of that, each device must be paired with a one-time code (single use,

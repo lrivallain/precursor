@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -296,7 +296,7 @@ def test_local_only_routes_refuse_foreign_host_or_origin(headers: dict[str, str]
         assert client.get("/api/remote/access").json()["enabled"] is False
 
 
-def _age_sessions(hours: int) -> None:
+def _age_sessions(hours: float) -> None:
     """Make every stored session look last used ``hours`` ago."""
 
     async def run() -> None:
@@ -677,3 +677,49 @@ def test_a_paired_device_can_be_renamed_from_the_computer_only() -> None:
 )
 def test_a_new_device_gets_a_readable_name(user_agent: str, label: str) -> None:
     assert store.device_label(user_agent) == label
+
+
+def _stored_last_used() -> str:
+    async def run() -> str:
+        from precursor.backend.db import SessionLocal
+
+        async with SessionLocal() as db:
+            return (await store.load(db)).sessions[0].last_used_at
+
+    return asyncio.run(run())
+
+
+def test_a_device_is_seen_to_the_request_between_stored_touches() -> None:
+    with _client() as client:
+        _pair(client)
+        _age_sessions(0.5)  # half an hour: too recent to be written back
+        stored = _stored_last_used()
+        assert client.get("/api/topics", headers=TUNNEL).status_code == 200
+        assert _stored_last_used() == stored  # no database write per request
+        read = client.get("/api/remote/access").json()["sessions"][0]["last_used_at"]
+        seen = datetime.fromisoformat(read)
+        assert seen > datetime.fromisoformat(stored)
+        assert seen > store.utcnow() - timedelta(minutes=1)
+
+
+class _Tunnel:
+    def __init__(self, url: str | None) -> None:
+        self.url = url
+
+
+def test_a_paired_device_can_get_the_tunnel_address_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    from precursor.backend.routers import remote
+
+    with _client() as client:
+        _pair(client)
+        monkeypatch.setattr(remote, "get_tunnel", lambda: _Tunnel(None))
+        assert client.get("/api/remote/link").status_code == 409
+        monkeypatch.setattr(
+            remote, "get_tunnel", lambda: _Tunnel("https://abc-8000.euw.devtunnels.ms")
+        )
+        link = client.get("/api/remote/link").json()
+        # The bare address: the device's cookie gets it in, no pairing code needed.
+        assert link["url"] == "https://abc-8000.euw.devtunnels.ms/"
+        assert link["qr_svg"].startswith("<svg")
+        # Local-only, like the rest of device management.
+        assert client.get("/api/remote/link", headers=TUNNEL).status_code == 404

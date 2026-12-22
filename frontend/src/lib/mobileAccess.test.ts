@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { installCommands, needsNewCode, newlyPaired, wantsPairingCode, pollDelay, tunnelScene, tunnelSummary } from "./mobileAccess";
+import { installCommands, lastSeenLabel, needsNewCode, newlyPaired, wantsPairingCode, pollDelay, tunnelScene, tunnelSummary } from "./mobileAccess";
 import type { PairingCode } from "./remoteAccessApi";
 
 const NOW = Date.parse("2026-11-26T10:00:00Z");
@@ -136,5 +136,24 @@ describe("newlyPaired", () => {
   });
   it("says nothing on the first look", () => {
     expect(newlyPaired(null, ["a"])).toBe(false);
+  });
+});
+
+describe("lastSeenLabel", () => {
+  const ago = (ms: number) => new Date(NOW - ms).toISOString();
+
+  it("reads a device in use right now as active", () => {
+    expect(lastSeenLabel(ago(0), NOW)).toBe("Active now");
+    expect(lastSeenLabel(ago(90_000), NOW)).toBe("Active now");
+  });
+
+  it("says how long ago it was seen otherwise", () => {
+    expect(lastSeenLabel(ago(5 * 60_000), NOW)).toBe("Seen 5m ago");
+    expect(lastSeenLabel(ago(3 * 3_600_000), NOW)).toBe("Seen 3h ago");
+    expect(lastSeenLabel(ago(4 * 86_400_000), NOW)).toBe("Seen 4d ago");
+  });
+
+  it("shows nothing for an unreadable date", () => {
+    expect(lastSeenLabel("not a date", NOW)).toBe("");
   });
 });

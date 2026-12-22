@@ -120,6 +120,9 @@ async def _check(scope: Scope, *, touch: bool = True) -> tuple[bool, str | None]
     entry = store.find(state, token)
     if entry is None:
         return False, None
+    # Also on a stream's re-check: a phone that only holds the event stream
+    # open is still there. No database write, so it is safe without `touch`.
+    store.mark_seen(entry)
     if not touch or not store.needs_touch(entry):
         return True, None
     # Re-read under the write lock: the device may have been revoked since.

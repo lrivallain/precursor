@@ -1,5 +1,6 @@
-import { Pencil } from "lucide-react";
+import { Pencil, QrCode } from "lucide-react";
 import { useState } from "react";
+import { lastSeenLabel } from "../lib/mobileAccess";
 import type { RemoteSession } from "../lib/remoteAccessApi";
 
 interface Props {
@@ -7,10 +8,15 @@ interface Props {
   busy: boolean;
   onRevoke: (id: string) => void;
   onRename: (id: string, label: string) => void;
+  /** Show a device's link again (it lost it); unset while the tunnel is down, which hides the button. */
+  onShowLink?: (device: RemoteSession) => void;
 }
 
-/** The paired mobile devices: rename (pencil, or double-click the name), or sign out. */
-export function MobileAccessDevices({ devices, busy, onRevoke, onRename }: Props) {
+/**
+ * The paired mobile devices: when each was last seen, its link again (QR
+ * button), rename (pencil, or double-click the name), or sign out.
+ */
+export function MobileAccessDevices({ devices, busy, onRevoke, onRename, onShowLink }: Props) {
   if (devices.length === 0) return null;
   return (
     <div className="mb-3">
@@ -19,7 +25,23 @@ export function MobileAccessDevices({ devices, busy, onRevoke, onRename }: Props
         {devices.map((d) => (
           <li key={d.id} className="flex items-center gap-2 py-1">
             <DeviceName device={d} busy={busy} onRename={(label) => onRename(d.id, label)} />
-            <span className="text-xs text-muted">{new Date(d.last_used_at).toLocaleDateString()}</span>
+            <span
+              className="shrink-0 text-xs text-muted"
+              data-tooltip={`Last seen ${new Date(d.last_used_at).toLocaleString()}\nPaired ${new Date(d.created_at).toLocaleDateString()}`}
+            >
+              {lastSeenLabel(d.last_used_at)}
+            </span>
+            {onShowLink && (
+              <button
+                type="button"
+                className="shrink-0 rounded p-1 text-muted hover:bg-surface hover:text-text"
+                aria-label={`Show the link for ${d.label}`}
+                data-tooltip="Show its link (QR code)"
+                onClick={() => onShowLink(d)}
+              >
+                <QrCode size={13} />
+              </button>
+            )}
             <button type="button" className="text-xs underline" disabled={busy} onClick={() => onRevoke(d.id)}>
               Sign out
             </button>

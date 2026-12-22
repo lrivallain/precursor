@@ -7,6 +7,7 @@ import type * as Api from "./generated/apiTypes";
 export type RemoteSession = Api.RemoteSessionRead;
 export type PairingCode = Api.PairingCodeRead;
 export type TunnelStatus = Api.TunnelStatusRead;
+export type RemoteLink = Api.RemoteLinkRead;
 
 export const remoteApi = {
   access: () => call("GET /api/remote/access"),
@@ -14,6 +15,8 @@ export const remoteApi = {
   setTunnel: (running: boolean, revokeSessions = false) =>
     call("PUT /api/remote/tunnel", { body: { running, revoke_sessions: revokeSessions } }),
   pairing: () => call("POST /api/remote/pairing"),
+  // The tunnel's bare address, for a paired device that lost it.
+  link: () => call("GET /api/remote/link"),
   rename: (id: string, label: string) =>
     call("PATCH /api/remote/sessions/{session_id}", { path: { session_id: id }, body: { label } }),
   revoke: (id: string) =>

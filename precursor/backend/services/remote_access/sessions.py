@@ -156,6 +156,24 @@ def find(state: RemoteAccessState, token: str | None) -> RemoteSession | None:
     return None
 
 
+# When each device was last seen, to the request, while this process runs.
+# The stored `last_used_at` is only written back hourly (TOUCH_EVERY); this
+# tells a device in use right now from one gone for an hour, without a
+# database write per request.
+_seen: dict[str, datetime] = {}
+
+
+def mark_seen(entry: RemoteSession) -> None:
+    _seen[entry.id] = utcnow()
+
+
+def last_seen(entry: RemoteSession) -> datetime:
+    """The latest request from the device that this process knows of."""
+    stored = datetime.fromisoformat(entry.last_used_at)
+    seen = _seen.get(entry.id)
+    return max(stored, seen) if seen is not None else stored
+
+
 def needs_touch(entry: RemoteSession) -> bool:
     return utcnow() - datetime.fromisoformat(entry.last_used_at) > TOUCH_EVERY
 
@@ -164,6 +182,9 @@ def revoke(state: RemoteAccessState, session_id: str | None = None) -> bool:
     """Drop one session (or all of them with ``None``); whether anything went."""
     before = len(state.sessions)
     state.sessions = [] if session_id is None else [s for s in state.sessions if s.id != session_id]
+    kept = {s.id for s in state.sessions}
+    for gone in [key for key in _seen if key not in kept]:
+        del _seen[gone]
     return len(state.sessions) != before
 
 
