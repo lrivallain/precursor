@@ -53,7 +53,7 @@ Precursor can open itself to your phone or tablet through a **private Microsoft 
 tunnel**, without changing its bind address: it stays on `127.0.0.1`, and
 everything still runs on your computer.
 
-<Screenshot src="/screenshots/mobile-access.png" alt="The Remote access dialog: a drawing of a device reaching this computer through a private relay, the tunnel on, a QR code to add a device, the code's expiry, a paired iPhone with a Sign out link, and a Stop the tunnel button" caption="Remote access, from the persona menu. The drawing follows your setup: the missing piece (dev tunnels CLI, sign-in), the tunnel off, waiting for a first device, or requests and answers flowing once a device is paired." />
+<Screenshot src="/screenshots/mobile-access.png" alt="The Remote access dialog: a drawing of a device reaching this computer through a private relay, the tunnel on, a QR code to add a device, the code's expiry, a paired iPhone active now and an iPad seen 3 hours ago, each with its QR button and a Sign out link, and a Stop the tunnel button" caption="Remote access, from the persona menu. The drawing follows your setup: the missing piece (dev tunnels CLI, sign-in), the tunnel off, waiting for a first device, or requests and answers flowing once a device is paired." />
 
 1. Install the dev tunnels CLI once (`brew install --cask devtunnel` on macOS,
    `winget install Microsoft.devtunnel` on Windows,

@@ -31,10 +31,11 @@ export function MobileAccessDeviceLink({ device, onClose }: { device: RemoteSess
     <Modal
       onClose={onClose}
       closeOnEscape
+      manageFocus
       padded
       zIndex={Z_INDEX.MODAL_NESTED}
       labelledBy="device-link-title"
-      panelClassName="w-full max-w-sm rounded-2xl border border-border bg-surface p-5 shadow-xl"
+      panelClassName="w-full max-w-sm max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-xl"
     >
       <div className="flex items-center gap-2 mb-3">
         <QrCode size={18} className="text-muted" />

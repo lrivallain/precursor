@@ -54,38 +54,42 @@ function MobileAccessModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal
-      onClose={onClose}
-      // Escape closes the device's link on top first, not both at once.
-      closeOnEscape={linkFor === null}
-      padded
-      labelledBy="mobile-access-title"
-      panelClassName="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-xl"
-    >
-      <div className="flex items-center gap-2 mb-3">
-        <MonitorSmartphone size={18} className="text-muted" />
-        <h2 id="mobile-access-title" className="text-base font-semibold flex-1">
-          Remote access
-        </h2>
-        <button type="button" onClick={onClose} aria-label="Close" data-tooltip="Close">
-          <X size={16} />
-        </button>
-      </div>
-      <TunnelAnimation scene={tunnelScene(state, access.devices.length)} />
-      <p className="text-sm text-muted mb-3">{tunnelSummary(access.tunnel, access.devices.length)}</p>
-      <Setup state={state} />
-      {state === "active" && <PairingArea access={access} />}
-      <MobileAccessDevices
-        devices={access.devices}
-        busy={access.busy}
-        onRevoke={access.revoke}
-        onRename={access.rename}
-        onShowLink={state === "active" ? (d) => setLinkForId(d.id) : undefined}
-      />
+    <>
+      <Modal
+        onClose={onClose}
+        // Escape closes the device's link on top first, not both at once, and
+        // nothing under it (Sign out...) can be reached while it is open.
+        closeOnEscape={linkFor === null}
+        inert={linkFor !== null}
+        padded
+        labelledBy="mobile-access-title"
+        panelClassName="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-xl"
+      >
+        <div className="flex items-center gap-2 mb-3">
+          <MonitorSmartphone size={18} className="text-muted" />
+          <h2 id="mobile-access-title" className="text-base font-semibold flex-1">
+            Remote access
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close" data-tooltip="Close">
+            <X size={16} />
+          </button>
+        </div>
+        <TunnelAnimation scene={tunnelScene(state, access.devices.length)} />
+        <p className="text-sm text-muted mb-3">{tunnelSummary(access.tunnel, access.devices.length)}</p>
+        <Setup state={state} />
+        {state === "active" && <PairingArea access={access} />}
+        <MobileAccessDevices
+          devices={access.devices}
+          busy={access.busy}
+          onRevoke={access.revoke}
+          onRename={access.rename}
+          onShowLink={state === "active" ? (d) => setLinkForId(d.id) : undefined}
+        />
+        {access.error && <p className="text-sm text-red-500 mt-2">{access.error}</p>}
+        <TunnelButton access={access} onStop={() => void stop()} />
+      </Modal>
       {linkFor && <MobileAccessDeviceLink device={linkFor} onClose={closeLink} />}
-      {access.error && <p className="text-sm text-red-500 mt-2">{access.error}</p>}
-      <TunnelButton access={access} onStop={() => void stop()} />
-    </Modal>
+    </>
   );
 }
 
