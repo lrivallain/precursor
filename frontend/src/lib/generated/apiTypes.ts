@@ -2130,10 +2130,17 @@ export interface RemoteHealthRead {
   ok: boolean;
 }
 
+/** The tunnel's address for a paired device that lost it (no pairing code in it). */
+export interface RemoteLinkRead {
+  url: string;
+  qr_svg: string;
+}
+
 export interface RemoteSessionRead {
   id: string;
   label: string;
   created_at: string;
+  /** The device's last request: exact while this process runs, else to within an hour (what was stored). */
   last_used_at: string;
 }
 
@@ -5014,6 +5021,9 @@ export interface Operations {
   };
   "GET /api/remote/health": {
     response: RemoteHealthRead;
+  };
+  "GET /api/remote/link": {
+    response: RemoteLinkRead;
   };
   "POST /api/remote/pairing": {
     response: PairingCodeRead;

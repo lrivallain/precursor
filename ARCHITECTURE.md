@@ -142,6 +142,7 @@ Conventions that keep this reusable:
 | A global shortcut as text: record it from a key press, write it the OS's way | `recordShortcut`, `shortcutLabel` | `lib/globalShortcut.ts` |
 | Insert text at the caret of a controlled text area (Alt+Enter's newline) | `insertAtCaret`, `spliceText` | `lib/caretInsert.ts` |
 | Close a modal on Escape | `useEscapeKey(onClose)` | `lib/useEscapeKey.ts` |
+| A dialog that moves focus in, keeps Tab inside and gives focus back on close; a dialog under another one, out of reach | `Modal` `manageFocus` (over `useDialogFocus`), `Modal` `inert` | `components/Modal.tsx`, `lib/useDialogFocus.ts` |
 | A confirmation dialog | `useConfirm()` | `components/ConfirmDialog.tsx` |
 | A dropdown | `Select` | `components/Select.tsx` |
 | A "⋯" menu of secondary actions (a toolbar that folds on a phone, a screen's less common actions) | `OverflowMenu` (`items`, `buttonClassName` to match the toolbar) | `components/OverflowMenu.tsx` |

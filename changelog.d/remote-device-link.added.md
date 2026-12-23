@@ -1,0 +1,1 @@
+- **Get a paired device back to Precursor.** In Remote access, a paired device's QR button shows the tunnel's address again (QR code and link), for a device that lost it; no new pairing needed. Each device also shows when it was last seen ("Active now", "Seen 3h ago").

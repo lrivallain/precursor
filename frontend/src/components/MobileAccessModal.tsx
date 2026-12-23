@@ -1,4 +1,5 @@
 import { Check, Copy, MonitorSmartphone, Play, Plus, Square, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import {
   closeMobileAccess,
   installCommands,
@@ -12,6 +13,8 @@ import { useFlash } from "../lib/useFlash";
 import { useMobileAccess, type MobileAccess } from "../lib/useMobileAccess";
 import type { PairingCode } from "../lib/remoteAccessApi";
 import { useConfirm } from "./ConfirmDialog";
+import { CopyableLink } from "./CopyableLink";
+import { MobileAccessDeviceLink } from "./MobileAccessDeviceLink";
 import { MobileAccessDevices } from "./MobileAccessDevices";
 import { Modal } from "./Modal";
 import { TunnelAnimation } from "./TunnelAnimation";
@@ -26,6 +29,16 @@ function MobileAccessModal({ onClose }: { onClose: () => void }) {
   const access = useMobileAccess();
   const confirm = useConfirm();
   const state = access.tunnel?.state;
+  // The paired device whose link is shown on top of this dialog, kept current
+  // by the polling (gone once the device is signed out or the tunnel stops).
+  const [linkForId, setLinkForId] = useState<string | null>(null);
+  const linkFor = state === "active" ? (access.devices.find((d) => d.id === linkForId) ?? null) : null;
+  const closeLink = useCallback(() => setLinkForId(null), []);
+  // Once hidden that way, it stays closed: a tunnel coming back must not
+  // bring the popup back unasked.
+  useEffect(() => {
+    if (linkForId !== null && linkFor === null) closeLink();
+  }, [closeLink, linkFor, linkForId]);
 
   async function stop() {
     const signOut =
@@ -41,35 +54,42 @@ function MobileAccessModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal
-      onClose={onClose}
-      closeOnEscape
-      padded
-      labelledBy="mobile-access-title"
-      panelClassName="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-xl"
-    >
-      <div className="flex items-center gap-2 mb-3">
-        <MonitorSmartphone size={18} className="text-muted" />
-        <h2 id="mobile-access-title" className="text-base font-semibold flex-1">
-          Remote access
-        </h2>
-        <button type="button" onClick={onClose} aria-label="Close" data-tooltip="Close">
-          <X size={16} />
-        </button>
-      </div>
-      <TunnelAnimation scene={tunnelScene(state, access.devices.length)} />
-      <p className="text-sm text-muted mb-3">{tunnelSummary(access.tunnel, access.devices.length)}</p>
-      <Setup state={state} />
-      {state === "active" && <PairingArea access={access} />}
-      <MobileAccessDevices
-        devices={access.devices}
-        busy={access.busy}
-        onRevoke={access.revoke}
-        onRename={access.rename}
-      />
-      {access.error && <p className="text-sm text-red-500 mt-2">{access.error}</p>}
-      <TunnelButton access={access} onStop={() => void stop()} />
-    </Modal>
+    <>
+      <Modal
+        onClose={onClose}
+        // Escape closes the device's link on top first, not both at once, and
+        // nothing under it (Sign out...) can be reached while it is open.
+        closeOnEscape={linkFor === null}
+        inert={linkFor !== null}
+        padded
+        labelledBy="mobile-access-title"
+        panelClassName="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-xl"
+      >
+        <div className="flex items-center gap-2 mb-3">
+          <MonitorSmartphone size={18} className="text-muted" />
+          <h2 id="mobile-access-title" className="text-base font-semibold flex-1">
+            Remote access
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close" data-tooltip="Close">
+            <X size={16} />
+          </button>
+        </div>
+        <TunnelAnimation scene={tunnelScene(state, access.devices.length)} />
+        <p className="text-sm text-muted mb-3">{tunnelSummary(access.tunnel, access.devices.length)}</p>
+        <Setup state={state} />
+        {state === "active" && <PairingArea access={access} />}
+        <MobileAccessDevices
+          devices={access.devices}
+          busy={access.busy}
+          onRevoke={access.revoke}
+          onRename={access.rename}
+          onShowLink={state === "active" ? (d) => setLinkForId(d.id) : undefined}
+        />
+        {access.error && <p className="text-sm text-red-500 mt-2">{access.error}</p>}
+        <TunnelButton access={access} onStop={() => void stop()} />
+      </Modal>
+      {linkFor && <MobileAccessDeviceLink device={linkFor} onClose={closeLink} />}
+    </>
   );
 }
 
@@ -132,35 +152,6 @@ function PairingArea({ access }: { access: MobileAccess }) {
   return <Pairing code={access.code} onNewCode={access.newCode} onCancel={first ? undefined : access.cancelAdd} />;
 }
 
-/** The pairing link as text with a copy button: for a device that can't scan (a PC, a tablet without a camera). */
-function PairingLink({ url }: { url: string }) {
-  const [copied, flash] = useFlash<boolean>(1500);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(url);
-      flash(true);
-    } catch {
-      // Clipboard unavailable (insecure context, permission): the link stays selectable.
-    }
-  }
-  return (
-    <div className="flex w-full items-center gap-2 rounded border border-border bg-bg px-2 py-1.5">
-      <code className="min-w-0 flex-1 select-all truncate font-mono text-xs" data-testid="pairing-link">
-        {url}
-      </code>
-      <button
-        type="button"
-        className="shrink-0 rounded p-1 text-muted hover:bg-surface hover:text-text"
-        aria-label="Copy the pairing link"
-        data-tooltip={copied ? "Copied!" : "Copy the link"}
-        onClick={() => void copy()}
-      >
-        {copied ? <Check size={14} className="text-green-500" /> : <Copy size={14} />}
-      </button>
-    </div>
-  );
-}
-
 function Pairing({ code, onNewCode, onCancel }: {
   code: PairingCode | null;
   onNewCode: () => void;
@@ -175,7 +166,7 @@ function Pairing({ code, onNewCode, onCancel }: {
         alt="QR code to pair a device"
         className="w-48 h-48 rounded bg-white p-1"
       />
-      <PairingLink url={code.url} />
+      <CopyableLink url={code.url} copyLabel="Copy the pairing link" testId="pairing-link" />
       <p className="text-xs text-muted text-center">
         Scan the code, or copy the link and open it on the device (a computer, a tablet without a
         camera). Works once, until {expires}. The device asks you to sign in with the Microsoft

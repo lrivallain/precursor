@@ -12,7 +12,12 @@ class RemoteSessionRead(BaseModel):
     id: str
     label: str
     created_at: datetime
-    last_used_at: datetime
+    last_used_at: datetime = Field(
+        description=(
+            "The device's last request: exact while this process runs, "
+            "else to within an hour (what was stored)."
+        )
+    )
 
 
 class RemoteSessionRename(BaseModel):
@@ -47,6 +52,13 @@ class PairingCodeRead(BaseModel):
     # The full link and its QR code, when the tunnel is up and its address known.
     url: str | None = None
     qr_svg: str | None = None
+
+
+class RemoteLinkRead(BaseModel):
+    """The tunnel's address for a paired device that lost it (no pairing code in it)."""
+
+    url: str
+    qr_svg: str
 
 
 class RemoteContextRead(BaseModel):

@@ -53,7 +53,7 @@ Precursor can open itself to your phone or tablet through a **private Microsoft 
 tunnel**, without changing its bind address: it stays on `127.0.0.1`, and
 everything still runs on your computer.
 
-<Screenshot src="/screenshots/mobile-access.png" alt="The Remote access dialog: a drawing of a device reaching this computer through a private relay, the tunnel on, a QR code to add a device, the code's expiry, a paired iPhone with a Sign out link, and a Stop the tunnel button" caption="Remote access, from the persona menu. The drawing follows your setup: the missing piece (dev tunnels CLI, sign-in), the tunnel off, waiting for a first device, or requests and answers flowing once a device is paired." />
+<Screenshot src="/screenshots/mobile-access.png" alt="The Remote access dialog: a drawing of a device reaching this computer through a private relay, the tunnel on, a QR code to add a device, the code's expiry, a paired iPhone active now and an iPad seen 3 hours ago, each with its QR button and a Sign out link, and a Stop the tunnel button" caption="Remote access, from the persona menu. The drawing follows your setup: the missing piece (dev tunnels CLI, sign-in), the tunnel off, waiting for a first device, or requests and answers flowing once a device is paired." />
 
 1. Install the dev tunnels CLI once (`brew install --cask devtunnel` on macOS,
    `winget install Microsoft.devtunnel` on Windows,
@@ -70,7 +70,14 @@ everything still runs on your computer.
 The first device's QR code shows on its own. After that, the dialog lists the
 paired devices and shows a code only when you choose **Add a device**.
 A new device is named after its system and browser ("iPhone · Safari");
-double-click a name to rename it.
+double-click a name to rename it. Each device shows when it was last seen
+("Active now", "Seen 3h ago"; hover for the exact time and the pairing date).
+
+A device that lost its address (a closed tab, a cleared bookmark) doesn't need
+a new code: while the tunnel runs, its QR button shows the tunnel's address as
+a QR code and a link to copy. The device is still paired, so opening it brings
+Precursor back. If it asks to pair again, its browser forgot the pairing: sign
+it out and add it as a new device.
 
 The tunnel is private: only the account that created it gets past the relay.
 On top of that, each device must be paired with a one-time code (single use,

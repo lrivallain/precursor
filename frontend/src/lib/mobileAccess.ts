@@ -2,6 +2,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { remoteApi } from "./remoteAccessApi";
 import { Emitter } from "./externalStore";
+import { workflowRelativeTime } from "./workflows";
 import type { PairingCode, TunnelStatus } from "./remoteAccessApi";
 
 const dialog = new Emitter();
@@ -179,4 +180,16 @@ export function wantsPairingCode(pairedDevices: number, addRequested: boolean): 
  */
 export function newlyPaired(previous: ReadonlySet<string> | null, ids: readonly string[]): boolean {
   return previous !== null && ids.some((id) => !previous.has(id));
+}
+
+/**
+ * When a paired device was last seen. The server knows it to the request
+ * while it runs (to the hour after a restart), so a device in use right now
+ * reads "Active now".
+ */
+export function lastSeenLabel(lastUsedAt: string, now = Date.now()): string {
+  const then = Date.parse(lastUsedAt);
+  if (Number.isNaN(then)) return "";
+  if (now - then < 2 * 60_000) return "Active now";
+  return `Seen ${workflowRelativeTime(lastUsedAt, now)}`;
 }

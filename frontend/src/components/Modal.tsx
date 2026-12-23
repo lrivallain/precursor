@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { Z_INDEX } from "../lib/constants";
+import { useDialogFocus } from "../lib/useDialogFocus";
 import { useIsActiveTab } from "../lib/tabContext";
 
 export interface ModalProps {
@@ -26,6 +27,13 @@ export interface ModalProps {
   /** Close when Escape is pressed. Default false to match legacy modals. */
   closeOnEscape?: boolean;
   role?: "dialog" | "alertdialog";
+  /**
+   * Move keyboard focus into the panel, keep Tab inside it, and give it back
+   * to what had it on close. Default false: most dialogs focus a field themselves.
+   */
+  manageFocus?: boolean;
+  /** Out of reach of focus and pointer, e.g. while a dialog opened from it is on top. */
+  inert?: boolean;
   labelledBy?: string;
   describedBy?: string;
 }
@@ -47,11 +55,15 @@ export function Modal({
   closeOnBackdrop = true,
   closeOnEscape = false,
   role = "dialog",
+  manageFocus = false,
+  inert = false,
   labelledBy,
   describedBy,
 }: ModalProps) {
   // A hidden tab stays mounted: its keys belong to the tab on screen.
   const tabActive = useIsActiveTab();
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel, manageFocus);
   useEffect(() => {
     if (!tabActive) return;
     if (!closeOnEscape) return;
@@ -70,11 +82,13 @@ export function Modal({
       className={`fixed inset-0 flex items-center justify-center ${backdropClassName} ${zIndex}${
         padded ? " p-4" : ""
       }`}
+      inert={inert}
       onMouseDown={(e) => {
         if (closeOnBackdrop && e.target === e.currentTarget) onClose?.();
       }}
     >
       <div
+        ref={panel}
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
