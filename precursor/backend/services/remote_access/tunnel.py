@@ -70,6 +70,15 @@ def browser_url(line: str, port: int) -> str | None:
     return next((url.rstrip("/") for url in _URL_RE.findall(line) if suffix in url), None)
 
 
+def _parse_time(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
 class TunnelManager(BackgroundPoll):
     task_name = "remote-tunnel-watchdog"
     label = "Remote access tunnel"
@@ -88,6 +97,7 @@ class TunnelManager(BackgroundPoll):
         self._token: tuple[str, datetime] | None = None
         self._lock = asyncio.Lock()
         self._restore: asyncio.Task[None] | None = None
+        self._replaced_at: datetime | None = None
 
     @property
     def poll_seconds(self) -> int:
@@ -112,6 +122,11 @@ class TunnelManager(BackgroundPoll):
     def error(self) -> str | None:
         return self._error
 
+    @property
+    def replaced_at(self) -> datetime | None:
+        """When the saved tunnel was gone and a new one (a new address) replaced it."""
+        return self._replaced_at
+
     def _running_proc(self) -> bool:
         return self._proc is not None and self._proc.returncode is None
 
@@ -120,7 +135,10 @@ class TunnelManager(BackgroundPoll):
     async def start(self) -> None:
         """Start the watchdog, and the tunnel if it was on before a restart."""
         await super().start()
-        if (await _load_saved()).get("wanted") is True:
+        saved = await _load_saved()
+        # Known before the tunnel runs, so devices on the old address are marked.
+        self._replaced_at = _parse_time(saved.get("replaced_at"))
+        if saved.get("wanted") is True:
             self._restore = asyncio.create_task(self.open(), name="remote-tunnel-restore")
 
     async def stop(self) -> None:
@@ -128,7 +146,13 @@ class TunnelManager(BackgroundPoll):
         await self._kill()
 
     async def open(self) -> None:
-        """Start hosting the tunnel (creating it the first time)."""
+        """Start hosting the tunnel (creating it the first time).
+
+        The request is kept before trying, so a start that fails (no network
+        yet, signed out) is retried by the watchdog until it works or the user
+        stops the tunnel.
+        """
+        await _save(wanted=True)
         async with self._lock:
             if self._running_proc():
                 return
@@ -139,8 +163,6 @@ class TunnelManager(BackgroundPoll):
             except cli.DevTunnelError as exc:
                 self._error = str(exc)
                 logger.warning("Remote tunnel: %s", exc)
-                return
-        await _save(wanted=True)
 
     async def close(self) -> None:
         async with self._lock:
@@ -155,10 +177,17 @@ class TunnelManager(BackgroundPoll):
             self._signed_out = True
             raise cli.DevTunnelError("Sign in to dev tunnels first: devtunnel user login")
         saved = await _load_saved()
+        self._replaced_at = _parse_time(saved.get("replaced_at"))
         tunnel_id = saved.get("id")
-        if not isinstance(tunnel_id, str) or not await cli.tunnel_exists(tunnel_id):
+        if not isinstance(tunnel_id, str):
             tunnel_id = await cli.create_tunnel()
             await _save(id=tunnel_id)
+        elif not await cli.tunnel_exists(tunnel_id):
+            # Gone for good (Microsoft deletes a tunnel unused for 30 days).
+            tunnel_id = await cli.create_tunnel()
+            self._replaced_at = utcnow()
+            await _save(id=tunnel_id, replaced_at=self._replaced_at.isoformat())
+            logger.warning("Remote tunnel: the saved tunnel is gone; created %s.", tunnel_id)
         await cli.ensure_port(tunnel_id, self._settings.port)
         self._tunnel_id = tunnel_id
         self._ready = False

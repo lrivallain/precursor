@@ -72,6 +72,13 @@ class TunnelStatusRead(BaseModel):
     state: Literal["missing_cli", "signed_out", "stopped", "starting", "active", "error"]
     url: str | None = None
     error: str | None = None
+    replaced_at: datetime | None = Field(
+        default=None,
+        description=(
+            "When the saved tunnel was gone and a new one replaced it: devices paired "
+            "before keep the old address (a home-screen icon, a bookmark)."
+        ),
+    )
 
 
 class TunnelUpdate(BaseModel):

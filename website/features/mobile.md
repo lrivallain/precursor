@@ -84,7 +84,12 @@ On top of that, each device must be paired with a one-time code (single use,
 30 minutes). Paired devices are listed in the dialog and can be signed out
 one by one, or all at once when you stop the tunnel. The tunnel keeps its
 address across restarts, comes back on when Precursor restarts, and is
-restarted by itself when it drops.
+restarted by itself when it drops. If dev tunnels can't be reached when it
+starts, Precursor shows the error and tries again rather than making a new
+tunnel. Microsoft deletes a tunnel that isn't used for 30 days, though; the
+next one has a new address, and devices paired before are marked **Old
+address**: their home-screen icon opens the old one, so sign them out and
+add them again.
 
 From the phone, some features stay on the computer: Remote access itself, the
 plugin installer, MCP over HTTP and the **Open in VS Code** links (they open a

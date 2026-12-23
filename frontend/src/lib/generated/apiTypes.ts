@@ -3212,6 +3212,8 @@ export interface TunnelStatusRead {
   state: "missing_cli" | "signed_out" | "stopped" | "starting" | "active" | "error";
   url: string | null;
   error: string | null;
+  /** When the saved tunnel was gone and a new one replaced it: devices paired before keep the old address (a home-screen icon, a bookmark). */
+  replaced_at: string | null;
 }
 
 export interface TunnelUpdate {

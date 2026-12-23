@@ -425,7 +425,7 @@ access is on it needs the session cookie from pairing.
 | `GET /api/remote/link` | the tunnel's bare address `url` and its `qr_svg`, for a paired device that lost it (no pairing code: the device is still paired). `409` while the tunnel is down. Local only |
 | `GET /api/remote/pair?code=` | opened by the phone through the tunnel: sets the session cookie and redirects to `/` |
 | `GET /api/remote/context` | `{remote}`: whether this request came through a tunnel or proxy |
-| `GET`/`PUT /api/remote/tunnel` `{running, revoke_sessions?}` | the dev tunnel: `state` (`missing_cli`, `signed_out`, `stopped`, `starting`, `active`, `error`), `url`, `error`. Starting it turns remote access on. Local only |
+| `GET`/`PUT /api/remote/tunnel` `{running, revoke_sessions?}` | the dev tunnel: `state` (`missing_cli`, `signed_out`, `stopped`, `starting`, `active`, `error`), `url`, `error`, and `replaced_at` (when a deleted tunnel was replaced by a new one, with a new address). Starting it turns remote access on. Local only |
 | `GET /api/remote/health` | `{ok}`, what the tunnel's watchdog probes through the public address |
 
 Local-only routes answer `404` to remote requests, paired or not.

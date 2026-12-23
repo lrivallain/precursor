@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { installCommands, lastSeenLabel, needsNewCode, newlyPaired, wantsPairingCode, pollDelay, tunnelScene, tunnelSummary } from "./mobileAccess";
+import { installCommands, lastSeenLabel, needsNewCode, pairedOnOldAddress, newlyPaired, wantsPairingCode, pollDelay, tunnelScene, tunnelSummary } from "./mobileAccess";
 import type { PairingCode } from "./remoteAccessApi";
 
 const NOW = Date.parse("2026-11-26T10:00:00Z");
@@ -33,16 +33,16 @@ describe("pollDelay", () => {
 
 describe("tunnelSummary", () => {
   it("only asks for a scan while no device is paired", () => {
-    const active = { state: "active" as const, url: null, error: null };
+    const active = { state: "active" as const, url: null, error: null, replaced_at: null };
     expect(tunnelSummary(active, 0)).toContain("Scan");
     expect(tunnelSummary(active, 2)).not.toContain("Scan");
   });
   it("shows the tunnel's own error", () => {
-    expect(tunnelSummary({ state: "error", url: null, error: "boom" })).toBe("boom");
+    expect(tunnelSummary({ state: "error", url: null, error: "boom", replaced_at: null })).toBe("boom");
   });
   it("has a line for every state", () => {
     for (const state of ["missing_cli", "signed_out", "stopped", "starting", "active"] as const) {
-      expect(tunnelSummary({ state, url: null, error: null })).not.toBe("");
+      expect(tunnelSummary({ state, url: null, error: null, replaced_at: null })).not.toBe("");
     }
   });
 });
@@ -155,5 +155,18 @@ describe("lastSeenLabel", () => {
 
   it("shows nothing for an unreadable date", () => {
     expect(lastSeenLabel("not a date", NOW)).toBe("");
+  });
+});
+
+describe("pairedOnOldAddress", () => {
+  const replaced = "2026-12-10T08:00:00Z";
+
+  it("flags a device paired before the tunnel was replaced", () => {
+    expect(pairedOnOldAddress("2026-12-01T08:00:00Z", replaced)).toBe(true);
+  });
+
+  it("leaves devices paired since, or a tunnel never replaced, alone", () => {
+    expect(pairedOnOldAddress("2026-12-11T08:00:00Z", replaced)).toBe(false);
+    expect(pairedOnOldAddress("2026-12-01T08:00:00Z", null)).toBe(false);
   });
 });

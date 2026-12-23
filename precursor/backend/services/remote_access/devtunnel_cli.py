@@ -14,6 +14,8 @@ import shutil
 
 _TIMEOUT = 30.0
 _TOKEN_RE = re.compile(r"^Token:\s*(\S+)", re.MULTILINE)
+# Anywhere in the output: stderr is merged in, so a notice can come first.
+_NOT_FOUND_RE = re.compile(r"^\s*Tunnel not found", re.MULTILINE)
 
 
 class DevTunnelError(RuntimeError):
@@ -51,8 +53,20 @@ async def signed_in() -> bool:
 
 
 async def tunnel_exists(tunnel_id: str) -> bool:
-    code, _ = await run("show", tunnel_id)
-    return code == 0
+    """Whether the tunnel exists, by the CLI's own answer.
+
+    Only "Tunnel not found" means it is gone. Any other failure (no network
+    yet at login, a relay hiccup, an expired sign-in) raises instead: taking
+    it for a missing tunnel would create a new one, and a new tunnel has a new
+    address, which breaks every home-screen icon pointing at the old one.
+    """
+    code, out = await run("show", tunnel_id)
+    if code != 0 and _NOT_FOUND_RE.search(out):
+        return False
+    if code == 0:
+        return True
+    detail = out.strip()[-300:] or f"exit code {code}"
+    raise DevTunnelError(f"Could not check the tunnel: {detail}")
 
 
 async def create_tunnel() -> str:

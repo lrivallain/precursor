@@ -193,3 +193,12 @@ export function lastSeenLabel(lastUsedAt: string, now = Date.now()): string {
   if (now - then < 2 * 60_000) return "Active now";
   return `Seen ${workflowRelativeTime(lastUsedAt, now)}`;
 }
+
+/**
+ * Whether a device was paired before the tunnel was replaced by a new one: its
+ * home-screen icon or bookmark still opens the old address, which is gone.
+ */
+export function pairedOnOldAddress(pairedAt: string, replacedAt: string | null | undefined): boolean {
+  if (!replacedAt) return false;
+  return Date.parse(pairedAt) < Date.parse(replacedAt);
+}
