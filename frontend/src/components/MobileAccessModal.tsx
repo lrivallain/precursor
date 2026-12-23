@@ -84,6 +84,7 @@ function MobileAccessModal({ onClose }: { onClose: () => void }) {
           onRevoke={access.revoke}
           onRename={access.rename}
           onShowLink={state === "active" ? (d) => setLinkForId(d.id) : undefined}
+          replacedAt={access.tunnel?.replaced_at}
         />
         {access.error && <p className="text-sm text-red-500 mt-2">{access.error}</p>}
         <TunnelButton access={access} onStop={() => void stop()} />

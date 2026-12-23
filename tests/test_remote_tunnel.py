@@ -10,12 +10,14 @@ import stat
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from precursor.backend.main import create_app
 from precursor.backend.services.background_poll import BackgroundPoll
+from precursor.backend.services.remote_access import devtunnel_cli as cli
 from precursor.backend.services.remote_access import sessions as store
 from precursor.backend.services.remote_access import tunnel as tunnel_mod
 from precursor.backend.services.remote_access.pairing import pairing_codes
@@ -32,7 +34,7 @@ case "$1 $2" in
   "token "*) echo "Token: tok-123" ;;
   *)
     case "$1" in
-      show) [ -f "$state/tunnel-$2" ] || exit 1 ;;
+      show) [ -f "$state/tunnel-$2" ] || { echo "Tunnel not found: $2"; exit 2; } ;;
       create) touch "$state/tunnel-$2"; echo "created $2" ;;
       host)
         echo "$2" >> "$state/hosted"
@@ -200,3 +202,128 @@ def test_health_is_open_to_the_watchdog() -> None:
     with TestClient(create_app(), base_url="http://localhost") as client:
         client.put("/api/remote/access", json={"enabled": True})
         assert client.get("/api/remote/health", headers=tunnel).json() == {"ok": True}
+
+
+# --- keeping the address: a tunnel is only replaced when it is really gone --
+
+
+def _cli_answers(monkeypatch: pytest.MonkeyPatch, code: int, out: str) -> None:
+    async def run(*args: str, timeout: float = 30.0) -> tuple[int, str]:
+        return code, out
+
+    monkeypatch.setattr(cli, "run", run)
+
+
+@pytest.mark.parametrize(
+    ("code", "out", "exists"),
+    [
+        (0, "Tunnel ID : precursor-ab12.euw", True),
+        (2, "Tunnel not found: precursor-ab12", False),
+        # A notice before the answer (stderr is merged in).
+        (2, "A newer version of devtunnel is available.\nTunnel not found: precursor-ab12", False),
+    ],
+)
+async def test_tunnel_exists_trusts_the_clis_answer(
+    monkeypatch: pytest.MonkeyPatch, code: int, out: str, exists: bool
+) -> None:
+    _cli_answers(monkeypatch, code, out)
+    assert await cli.tunnel_exists("precursor-ab12") is exists
+
+
+@pytest.mark.parametrize("out", ["", "Error: The remote server could not be reached."])
+async def test_any_other_failure_is_an_error_not_a_missing_tunnel(
+    monkeypatch: pytest.MonkeyPatch, out: str
+) -> None:
+    _cli_answers(monkeypatch, 1, out)
+    with pytest.raises(cli.DevTunnelError, match="Could not check the tunnel"):
+        await cli.tunnel_exists("precursor-ab12")
+
+
+def _fake_cli_calls(monkeypatch: pytest.MonkeyPatch, exists: bool | Exception) -> list[str]:
+    """Stub the CLI up to ``host``; record the tunnels created."""
+    created: list[str] = []
+
+    async def signed_in() -> bool:
+        return True
+
+    async def tunnel_exists(tunnel_id: str) -> bool:
+        if isinstance(exists, Exception):
+            raise exists
+        return exists
+
+    async def create_tunnel() -> str:
+        created.append(f"precursor-new{len(created)}")
+        return created[-1]
+
+    async def ensure_port(tunnel_id: str, port: int) -> None:
+        return None
+
+    async def spawn_host(tunnel_id: str) -> Any:
+        raise cli.DevTunnelError("host not started in this test")
+
+    monkeypatch.setattr(cli, "cli_path", lambda: "devtunnel")
+    for name, fn in [
+        ("signed_in", signed_in),
+        ("tunnel_exists", tunnel_exists),
+        ("create_tunnel", create_tunnel),
+        ("ensure_port", ensure_port),
+        ("spawn_host", spawn_host),
+    ]:
+        monkeypatch.setattr(cli, name, fn)
+    return created
+
+
+async def test_a_failed_check_keeps_the_saved_tunnel(monkeypatch: pytest.MonkeyPatch) -> None:
+    await set_app_setting(tunnel_mod.SETTING_KEY, {"id": "precursor-old", "wanted": True})
+    created = _fake_cli_calls(
+        monkeypatch, cli.DevTunnelError("Could not check the tunnel: offline")
+    )
+    manager = TunnelManager()
+    await manager.open()
+    assert created == []
+    assert (await tunnel_mod._load_saved())["id"] == "precursor-old"
+    assert manager.state() == "error"
+    assert manager.error is not None and "offline" in manager.error
+    assert manager.replaced_at is None
+
+
+async def test_a_gone_tunnel_is_replaced_and_the_date_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    await set_app_setting(tunnel_mod.SETTING_KEY, {"id": "precursor-old", "wanted": True})
+    created = _fake_cli_calls(monkeypatch, exists=False)
+    manager = TunnelManager()
+    await manager.open()
+    saved = await tunnel_mod._load_saved()
+    assert created == ["precursor-new0"]
+    assert saved["id"] == "precursor-new0"
+    assert manager.replaced_at is not None
+    assert saved["replaced_at"] == manager.replaced_at.isoformat()
+    # Known again after a restart, for the devices paired on the old address.
+    fresh = TunnelManager()
+    _fake_cli_calls(monkeypatch, exists=True)
+    await fresh.open()
+    assert fresh.replaced_at == manager.replaced_at
+
+
+async def test_the_first_tunnel_is_not_a_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
+    # No saved id: nothing to check, the tunnel is simply created.
+    created = _fake_cli_calls(monkeypatch, exists=AssertionError("not checked"))
+    manager = TunnelManager()
+    await manager.open()
+    assert created == ["precursor-new0"]
+    assert manager.replaced_at is None
+
+
+async def test_the_replacement_is_known_before_the_tunnel_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await set_app_setting(
+        tunnel_mod.SETTING_KEY,
+        {"id": "precursor-new0", "wanted": False, "replaced_at": "2026-12-10T08:00:00+00:00"},
+    )
+    manager = TunnelManager()
+    await manager.start()
+    try:
+        assert manager.replaced_at is not None
+        assert manager.replaced_at.isoformat() == "2026-12-10T08:00:00+00:00"
+    finally:
+        await manager.stop()

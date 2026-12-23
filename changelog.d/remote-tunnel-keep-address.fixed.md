@@ -1,0 +1,1 @@
+- **Remote access keeps its address.** A failure to reach dev tunnels when Precursor starts (no network yet, a relay hiccup) no longer creates a new tunnel, with a new address that left home-screen icons on a dead link. Only a tunnel Microsoft really deleted is replaced, and the devices paired on its old address are marked "Old address".

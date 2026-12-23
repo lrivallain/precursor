@@ -108,7 +108,9 @@ async def get_link() -> RemoteLinkRead:
 
 def _tunnel_status() -> TunnelStatusRead:
     tunnel = get_tunnel()
-    return TunnelStatusRead(state=tunnel.state(), url=tunnel.url, error=tunnel.error)
+    return TunnelStatusRead(
+        state=tunnel.state(), url=tunnel.url, error=tunnel.error, replaced_at=tunnel.replaced_at
+    )
 
 
 @router.get("/tunnel", response_model=TunnelStatusRead)
