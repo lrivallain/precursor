@@ -327,3 +327,26 @@ async def test_the_replacement_is_known_before_the_tunnel_starts(
         assert manager.replaced_at.isoformat() == "2026-12-10T08:00:00+00:00"
     finally:
         await manager.stop()
+
+
+async def test_a_start_that_fails_is_retried_by_the_watchdog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Stopped before; the user starts it while dev tunnels can't be reached.
+    await set_app_setting(tunnel_mod.SETTING_KEY, {"id": "precursor-old", "wanted": False})
+    _fake_cli_calls(monkeypatch, cli.DevTunnelError("Could not check the tunnel: offline"))
+    manager = TunnelManager()
+    await manager.open()
+    assert manager.state() == "error"
+    assert (await tunnel_mod._load_saved())["wanted"] is True
+    # Back online: the next watchdog tick tries again and reaches the host.
+    _fake_cli_calls(monkeypatch, exists=True)
+    retried: list[str] = []
+
+    async def spawn_host(tunnel_id: str) -> Any:
+        retried.append(tunnel_id)
+        raise cli.DevTunnelError("host not started in this test")
+
+    monkeypatch.setattr(cli, "spawn_host", spawn_host)
+    await manager.run_once()
+    assert retried == ["precursor-old"]

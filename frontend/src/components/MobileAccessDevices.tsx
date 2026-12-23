@@ -20,6 +20,7 @@ interface Props {
  */
 export function MobileAccessDevices({ devices, busy, onRevoke, onRename, onShowLink, replacedAt }: Props) {
   if (devices.length === 0) return null;
+  const anyOld = devices.some((d) => pairedOnOldAddress(d.created_at, replacedAt));
   return (
     <div className="mb-3">
       <h3 className="text-xs uppercase tracking-wide text-muted mb-1">Paired devices</h3>
@@ -30,7 +31,7 @@ export function MobileAccessDevices({ devices, busy, onRevoke, onRename, onShowL
           return (
             <li key={d.id} className="flex items-center gap-2 py-1">
               <DeviceName device={d} busy={busy} onRename={(label) => onRename(d.id, label)} />
-              {old && <OldAddress replacedAt={replacedAt ?? ""} />}
+              {old && <OldAddress />}
               <span
                 className="shrink-0 text-xs text-muted"
                 data-tooltip={`Last seen ${new Date(d.last_used_at).toLocaleString()}\nPaired ${new Date(d.created_at).toLocaleDateString()}`}
@@ -55,18 +56,21 @@ export function MobileAccessDevices({ devices, busy, onRevoke, onRename, onShowL
           );
         })}
       </ul>
+      {anyOld && replacedAt && (
+        <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+          The tunnel got a new address on {new Date(replacedAt).toLocaleDateString()}. On a device marked
+          Old address, the home-screen icon or bookmark still opens the old one: sign it out, then add it
+          again.
+        </p>
+      )}
     </div>
   );
 }
 
-/** The tunnel got a new address after this device was paired: its icon opens the old one. */
-function OldAddress({ replacedAt }: { replacedAt: string }) {
-  const when = new Date(replacedAt).toLocaleDateString();
+/** The tunnel got a new address after this device was paired; the steps are under the list. */
+function OldAddress() {
   return (
-    <span
-      className="inline-flex shrink-0 items-center gap-1 text-xs text-amber-600 dark:text-amber-400"
-      data-tooltip={`The tunnel got a new address on ${when}. This device's home-screen icon or bookmark\nstill opens the old one: sign it out, then add it again.`}
-    >
+    <span className="inline-flex shrink-0 items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
       <TriangleAlert size={12} aria-hidden />
       Old address
     </span>

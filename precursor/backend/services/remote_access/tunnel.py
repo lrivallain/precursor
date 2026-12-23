@@ -146,7 +146,13 @@ class TunnelManager(BackgroundPoll):
         await self._kill()
 
     async def open(self) -> None:
-        """Start hosting the tunnel (creating it the first time)."""
+        """Start hosting the tunnel (creating it the first time).
+
+        The request is kept before trying, so a start that fails (no network
+        yet, signed out) is retried by the watchdog until it works or the user
+        stops the tunnel.
+        """
+        await _save(wanted=True)
         async with self._lock:
             if self._running_proc():
                 return
@@ -157,8 +163,6 @@ class TunnelManager(BackgroundPoll):
             except cli.DevTunnelError as exc:
                 self._error = str(exc)
                 logger.warning("Remote tunnel: %s", exc)
-                return
-        await _save(wanted=True)
 
     async def close(self) -> None:
         async with self._lock:
