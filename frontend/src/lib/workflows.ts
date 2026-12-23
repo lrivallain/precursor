@@ -279,6 +279,33 @@ export function workflowRelativeTime(iso: string | null, now = Date.now()): stri
   return `${days}d ago`;
 }
 
+// When the next scheduled run fires, for the header: a countdown within the
+// hour ("in 12 min"), else the local day and time ("tomorrow at 09:00",
+// "Mon at 09:00", "Jan 5 at 09:00"). `workflowRelativeTime` only reads the
+// past: it clamped every future time to "just now".
+export function nextRunLabel(iso: string | null, now = Date.now()): string {
+  if (!iso) return "";
+  const then = new Date(iso);
+  const ms = then.getTime() - now;
+  if (Number.isNaN(ms)) return "";
+  if (ms < 60_000) return "due now";
+  const mins = Math.round(ms / 60_000);
+  if (mins < 60) return `in ${mins} min`;
+  const time = then.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const day = new Date(then);
+  day.setHours(0, 0, 0, 0);
+  const days = Math.round((day.getTime() - today.getTime()) / 86_400_000);
+  if (days === 0) return `today at ${time}`;
+  if (days === 1) return `tomorrow at ${time}`;
+  const date =
+    days < 7
+      ? then.toLocaleDateString(undefined, { weekday: "short" })
+      : then.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `${date} at ${time}`;
+}
+
 // Human-readable recurrence summary from the schedule fields, e.g.
 // "Every 6h", "Daily at 09:00", "Weekly · Mon,Wed". A schedule with several
 // rules joins them with " + ". null when disabled.

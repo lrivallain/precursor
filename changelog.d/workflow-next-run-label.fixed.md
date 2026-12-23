@@ -1,0 +1,1 @@
+- **A workflow's next run reads right.** The header said "Next run just now" for any upcoming run; it now shows a countdown within the hour, else the day and time ("tomorrow at 09:00"), with the full date on hover.
