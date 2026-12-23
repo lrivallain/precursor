@@ -78,6 +78,7 @@ import {
   workflowIsActive,
   workflowRelativeTime,
 } from "../lib/workflows";
+import { WorkflowNextRun } from "./WorkflowNextRun";
 import { WorkflowStepModal } from "./WorkflowStepModal";
 import {
   WorkflowStepEditModal,
@@ -1039,11 +1040,7 @@ export function WorkflowView({
             </button>
           )}
 
-          {workflow.next_run_at && (
-            <span className="ml-auto text-[11px] text-muted">
-              Next run {workflowRelativeTime(workflow.next_run_at) || "soon"}
-            </span>
-          )}
+          <WorkflowNextRun at={workflow.next_run_at} />
         </div>
 
         {showGuidance && (blockedAgent || failedStep) && (
