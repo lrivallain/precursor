@@ -5,7 +5,9 @@ import { chatUrl, discussionPermalink } from "../lib/routes";
 import { openChat, openTopic } from "../lib/sideChats";
 import type { WsDiscussionRef } from "../lib/routes";
 import type { Chat, Topic, Workspace, WorkspaceDiscussion } from "../lib/types";
+import { convKey } from "../lib/streamStore";
 import { useResizableWidth } from "../lib/useResizableWidth";
+import { useTurnFileActivity } from "../lib/useDiskSync";
 import { ChatPanel } from "./ChatPanel";
 import { ChatSessionPanel } from "./ChatSessionPanel";
 import { ResizeHandle } from "./ResizeHandle";
@@ -83,6 +85,8 @@ interface WorkspaceDiscussionPanelProps {
   discussion: WsDiscussionRef | null;
   onSelect: (discussion: WsDiscussionRef) => void;
   onClose: () => void;
+  /** A turn of the discussion may have changed workspace files. */
+  onFilesChanged: () => void;
 }
 
 /**
@@ -96,6 +100,7 @@ export function WorkspaceDiscussionPanel({
   discussion,
   onSelect,
   onClose,
+  onFilesChanged,
 }: WorkspaceDiscussionPanelProps) {
   const [picking, setPicking] = useState(discussion === null);
   const { width, onMouseDown: onResize } = useResizableWidth({
@@ -138,6 +143,7 @@ export function WorkspaceDiscussionPanel({
           activePath={activePath}
           onSwitch={() => setPicking(true)}
           onClose={onClose}
+          onFilesChanged={onFilesChanged}
         />
       )}
     </aside>
@@ -211,12 +217,14 @@ function OpenDiscussion({
   activePath,
   onSwitch,
   onClose,
+  onFilesChanged,
 }: {
   discussion: WsDiscussionRef;
   workspace: Workspace;
   activePath: string | null;
   onSwitch: () => void;
   onClose: () => void;
+  onFilesChanged: () => void;
 }) {
   const { resolved, refresh } = useResolvedDiscussion(discussion);
   const workspaceContext = { workspace_id: workspace.id, path: activePath };
@@ -237,6 +245,7 @@ function OpenDiscussion({
         // an unattachable file (gone, outside the tree) just stays unattached
       });
   }, [kind, containerId, workspace.id, activePath]);
+  useTurnFileActivity(kind && containerId !== null ? convKey(kind, containerId) : null, onFilesChanged);
 
   if (resolved.status === "loading") {
     return (
