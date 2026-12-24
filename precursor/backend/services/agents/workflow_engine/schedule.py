@@ -52,13 +52,15 @@ async def record_schedule_error(session: AsyncSession, workflow_id: int, reason:
 
     Only a new reason is stored and announced (with ``message`` on the
     ``workflow.changed`` event, which the client turns into a notification),
-    so a hold that lasts for days notifies once.
+    so a hold that lasts for days notifies once. A repeat still sends a plain
+    change: the scheduler moved ``next_run_at`` on, and open views re-fetch it.
     """
     workflow = await session.get(Workflow, workflow_id)
     if workflow is None:
         return False
     reason = reason[:_MAX_REASON]
     if workflow.schedule_error == reason:
+        await publish_workflow_changed(workflow.id)
         return False
     workflow.schedule_error = reason
     await session.commit()

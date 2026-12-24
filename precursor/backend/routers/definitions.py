@@ -48,7 +48,7 @@ from precursor.backend.services.definitions.home import ensure_definitions_works
 from precursor.backend.services.definitions.loader import kind_for
 from precursor.backend.services.definitions.positions import with_positions
 from precursor.backend.services.definitions.service import check_folder
-from precursor.backend.services.events import publish_workflow_changed
+from precursor.backend.services.events import broadcast_events, publish_workflow_changed
 
 router = APIRouter(prefix="/api/definitions", tags=["definitions"])
 
@@ -128,8 +128,10 @@ async def accept_permissions(
         raise HTTPException(status.HTTP_409_CONFLICT, "It has no valid definition file to accept")
     lifted = await lift_schedule_errors(session, row)
     await session.commit()
-    for workflow_id in lifted:
-        await publish_workflow_changed(workflow_id)
+    # Every window, this one too: it may show a step agent's workflow it won't re-fetch.
+    with broadcast_events():
+        for workflow_id in lifted:
+            await publish_workflow_changed(workflow_id)
     source = definition_overlay.source_of(row)
     assert source is not None
     source.review = await definition_trust.pending_changes(session, row)

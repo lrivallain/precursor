@@ -73,9 +73,11 @@ async def test_a_held_scheduled_run_is_kept_announced_once_and_cleared(
     row = await _row(wf["workflow"])
     assert row.schedule_error is not None and "waiting for review" in row.schedule_error
     assert row.error is None  # the last run's failure stays its own
-    # One announcement, carrying the reason and no run status.
+    # One announcement, carrying the reason and no run status; the repeat only
+    # refreshes (its due time moved on) without notifying again.
     assert announced == [
-        {"workflow_id": wf["workflow"], "name": row.name, "message": row.schedule_error}
+        {"workflow_id": wf["workflow"], "name": row.name, "message": row.schedule_error},
+        {"workflow_id": wf["workflow"]},
     ]
     held = [r for r in caplog.records if "didn't start" in r.getMessage()]
     assert [r.levelno for r in held] == [logging.WARNING, logging.WARNING]
@@ -109,18 +111,27 @@ async def test_a_new_reason_is_announced_again(
         assert await record_schedule_error(session, wf["workflow"], "first") is False
         assert await record_schedule_error(session, wf["workflow"], "second") is True
         assert await record_schedule_error(session, -1, "gone") is False
-    assert [c["message"] for c in announced] == ["first", "second"]
+    assert [c.get("message") for c in announced] == ["first", None, "second"]
 
 
 async def test_accepting_a_step_agent_or_unscheduling_lifts_the_hold(
     files_mode: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from precursor.backend.db import SessionLocal
+    from precursor.backend.routers import definitions as definitions_router
+    from precursor.backend.services import events
     from precursor.backend.services.agents.workflow_engine.schedule import record_schedule_error
 
     wf = await fm._exported_workflow()
     other = await fm._exported_workflow()
     _announced(monkeypatch)
+    # Who each refresh after the accept goes to (None: every window).
+    lifted: list[tuple[int | None, str | None]] = []
+
+    async def capture(workflow_id: int | None = None, **_: Any) -> None:
+        lifted.append((workflow_id, events.get_current_client_id()))
+
+    monkeypatch.setattr(definitions_router, "publish_workflow_changed", capture)
     doc = fm._load_file(files_mode, wf["writer_path"])
     doc["approval_policy"] = "autonomous"
     fm._write(files_mode, wf["writer_path"], doc)
@@ -129,8 +140,14 @@ async def test_accepting_a_step_agent_or_unscheduling_lifts_the_hold(
             await record_schedule_error(session, workflow_id, "held")
 
     with TestClient(create_app()) as client:
-        resp = client.post("/api/definitions/accept", json={"kind": "agent", "id": wf["writer"]})
+        resp = client.post(
+            "/api/definitions/accept",
+            json={"kind": "agent", "id": wf["writer"]},
+            headers={"x-client-id": "tab-A"},
+        )
         assert resp.status_code == 200, resp.text
+        # The accepting window hears it too: it may show that workflow.
+        assert lifted == [(wf["workflow"], None)]
         # Only the workflow whose steps run that agent is lifted.
         assert client.get(f"/api/workflows/{wf['workflow']}").json()["schedule_error"] is None
         assert client.get(f"/api/workflows/{other['workflow']}").json()["schedule_error"] == "held"
