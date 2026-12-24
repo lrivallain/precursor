@@ -234,9 +234,9 @@ class Scheduler:
                 await session.commit()
             async with SessionLocal() as session:
                 try:
-                    await workflow_svc.start_workflow(
-                        session, manager, int(workflow_id), trigger="schedule"
-                    )
+                    # A run its definition files refuse is recorded on the
+                    # workflow there; only an unexpected failure lands here.
+                    await workflow_svc.start_scheduled_workflow(session, manager, int(workflow_id))
                 except Exception:
                     logger.exception("Failed to start scheduled workflow %s", workflow_id)
 

@@ -48,6 +48,8 @@ export type BusEvent =
       /** Run state at the moment of the change, so the client can notify on it. */
       workflow_status?: string | null;
       workflow_name?: string | null;
+      /** Why a scheduled run didn't start; sent once per new reason. */
+      workflow_message?: string | null;
     }
   | { type: "step-plan.changed"; step_plan_id?: number | null }
   /** A conversation's sub-sessions changed; `parent_id` is the parent's public id. */
@@ -72,6 +74,7 @@ function dispatch(type: BusEvent["type"], raw: string): void {
     parent_id?: string | null;
     status?: string | null;
     name?: string | null;
+    message?: string | null;
   };
   try {
     payload = JSON.parse(raw);
@@ -90,6 +93,8 @@ function dispatch(type: BusEvent["type"], raw: string): void {
     parent_id: payload.parent_id ?? null,
     workflow_status: payload.status ?? null,
     workflow_name: payload.name ?? null,
+    // Left undefined when absent: one more `??` here would cross the complexity limit.
+    workflow_message: payload.message,
   } as BusEvent;
   for (const h of handlers) {
     try {

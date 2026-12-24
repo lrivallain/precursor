@@ -31,7 +31,8 @@ The coordinator lives in :mod:`.workflow_engine`, one module per concern:
 and gate verdicts), ``context`` (a step's kickoff context), ``steps`` (the
 run-step lifecycle), ``advance`` (start + advance), ``control`` (pause, resume,
 retry, approve, reject, cancel, permissions), ``replay`` (single-step replays)
-and ``sweep`` (the stalled-step sweep). This module re-exports their names so
+``schedule`` (a scheduled start, and why one was refused) and ``sweep`` (the
+stalled-step sweep). This module re-exports their names so
 callers keep importing ``services.agents.workflow``.
 """
 
@@ -117,6 +118,10 @@ from precursor.backend.services.agents.workflow_engine.replay import (
     finalize_replays_for_run,
     replay_step,
     step_attempt_events,
+)
+from precursor.backend.services.agents.workflow_engine.schedule import (
+    lift_schedule_errors,
+    start_scheduled_workflow,
 )
 from precursor.backend.services.agents.workflow_engine.steps import (
     _advance_from,
@@ -218,12 +223,14 @@ __all__ = [
     "collect_prior_artifacts",
     "collect_step_context",
     "finalize_replays_for_run",
+    "lift_schedule_errors",
     "pause_workflow",
     "reject_step",
     "replay_step",
     "resolve_step_permission",
     "resume_workflow",
     "retry_step",
+    "start_scheduled_workflow",
     "start_workflow",
     "step_attempt_events",
     "sweep_stalled_steps",

@@ -105,6 +105,8 @@ available.
 - **A broken file never runs the old copy**: the run is refused with the reason.
 - **Permission changes need you.** A file that widens an agent's permissions (approval policy,
   autonomy, tools, MCP servers, budget, new steps) can't run until you **Review & accept** it.
+  A scheduled workflow held this way shows
+  [Scheduled run held](/features/workflows/running#triggers-and-scheduling) and notifies once.
   The assistant's own file tools can't write definition files.
 - **Git**: set `PRECURSOR_DEFINITIONS_WORKSPACE` to make a [workspace](/features/workspaces)
   the definitions folder, then pull, edit and push from Files, with completion and inline

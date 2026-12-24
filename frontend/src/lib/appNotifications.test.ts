@@ -67,4 +67,33 @@ describe("createAppNotifier", () => {
     notifier.busEvent({ type: "workflow.changed", workflow_id: 5, workflow_status: "awaiting_approval", workflow_name: "W" });
     expect(shown.now).toHaveLength(1);
   });
+
+  it("notifies a held scheduled run when the event carries a reason", () => {
+    const notifier = createAppNotifier();
+    notifier.busEvent({ type: "workflow.changed", workflow_id: 7, workflow_name: "Digest" });
+    expect(shown.now).toHaveLength(0);
+    notifier.busEvent({
+      type: "workflow.changed",
+      workflow_id: 7,
+      workflow_name: "Digest",
+      workflow_message: "'Digest' has permission changes waiting for review (shell). Accept them in the app to run it.",
+    });
+    expect(shown.now).toEqual([
+      expect.objectContaining({
+        title: "Digest: scheduled run didn't start",
+        body: expect.stringContaining("waiting for review"),
+        tag: "precursor-workflow-held-7",
+      }),
+    ]);
+    // No status rides along, so it isn't mistaken for a run outcome.
+    expect(shown.unfocused).toHaveLength(0);
+  });
+
+  it("keeps a long hold reason short", () => {
+    const notifier = createAppNotifier();
+    notifier.busEvent({ type: "workflow.changed", workflow_id: 8, workflow_message: "x".repeat(500) });
+    const body = (shown.now[0] as unknown as { body: string }).body;
+    expect(body).toHaveLength(240);
+    expect(body.endsWith("…")).toBe(true);
+  });
 });

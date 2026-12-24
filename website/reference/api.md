@@ -489,7 +489,7 @@ when none) and never replayed to the model.
 | `wakeup.changed` | a conversation was [paused](/features/scheduler#self-wakeups), woken up or its wakeup cancelled |
 | `agent.changed` | an [agent](/features/agents-mode)'s state or events moved |
 | `meeting.changed` | a [live session](/features/live-sessions) was created, renamed, ended or deleted |
-| `workflow.changed` | a [workflow](/features/workflows) step or status changed, or its definition was edited; carries run status and workflow name |
+| `workflow.changed` | a [workflow](/features/workflows) step or status changed, or its definition was edited; carries run status and workflow name, and `message` when a scheduled run didn't start (why; sent once per new reason) |
 | `step-plan.changed` | a [step plan](/features/step-by-step) or step changed; carries `step_plan_id` |
 | `sub-session.changed` | a [sub-session](/features/mcp#sub-sessions) was spawned, started, came to rest or was cancelled; carries the parent's public id as `parent_id`, and goes to every window |
 | `topic-summary.changed` | a [status brief](/features/topic-summary) changed; carries `topic_id` |

@@ -190,6 +190,10 @@ class Workflow(Base, TimestampMixin, RecurrenceMixin):
     next_run_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
+    # Why the last scheduled run didn't start (its files wait for a review, or
+    # couldn't be read); cleared when a run starts. Apart from ``error``, which
+    # is the last run's failure and what a retry is guided by.
+    schedule_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # --- Webhook trigger -----------------------------------------------------
     # When set, POST /api/workflows/hooks/{token} starts a run. Minted on demand
