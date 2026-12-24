@@ -277,6 +277,10 @@ class AgentManager:
     def cli_outdated(self) -> bool:
         return self.start_error is not None and self._starter.cli_outdated
 
+    @property
+    def cli_missing(self) -> bool:
+        return self.start_error is not None and self._starter.cli_missing
+
     def _runtime_alive(self) -> bool:
         """Whether the CLI server behind the client is still there.
 

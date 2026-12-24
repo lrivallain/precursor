@@ -34,6 +34,7 @@ async def _runtime_status(session: AsyncSession) -> AgentRuntimeStatus:
         runtime_started=get_agent_manager().ready,
         start_error=get_agent_manager().start_error,
         cli_outdated=get_agent_manager().cli_outdated,
+        cli_missing=get_agent_manager().cli_missing,
         sdk_installed=runtime.sdk_installed(),
         cli_path=runtime.runtime_binary_path(),
         can_install_cli=can_install,
