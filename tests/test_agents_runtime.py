@@ -194,6 +194,27 @@ def test_a_cli_listed_after_the_vscode_launcher_still_resolves(monkeypatch, tmp_
     assert _same_file(runtime.runtime_binary_path(), real)
 
 
+def test_an_empty_path_entry_still_means_the_current_directory(monkeypatch, tmp_path) -> None:
+    here = _on_path_cli(tmp_path / "here")
+    (tmp_path / "empty").mkdir()
+    monkeypatch.chdir(tmp_path / "here")
+    monkeypatch.setenv("PATH", os.pathsep + str(tmp_path / "empty"))
+    _fake_sdk(monkeypatch, cached=None)
+
+    assert _same_file(runtime.runtime_binary_path(), here)
+
+
+def test_a_launcher_in_the_current_directory_does_not_hide_the_cli(monkeypatch, tmp_path) -> None:
+    """Windows' bare-name lookup tries the current directory before each entry."""
+    _on_path_cli(tmp_path / "copilot-shim")
+    real = _on_path_cli(tmp_path / "npm")
+    monkeypatch.chdir(tmp_path / "copilot-shim")
+    monkeypatch.setenv("PATH", str(tmp_path / "npm"))
+    _fake_sdk(monkeypatch, cached=None)
+
+    assert _same_file(runtime.runtime_binary_path(), real)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
 def test_a_link_to_the_vscode_launcher_is_not_the_cli(monkeypatch, tmp_path) -> None:
     launcher = _executable(tmp_path / "copilot-shim" / "copilot")

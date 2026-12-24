@@ -92,11 +92,16 @@ def cli_on_path() -> str | None:
     it; that beats declaring the runtime missing outright.
     """
     for entry in os.environ.get("PATH", "").split(os.pathsep):
-        if not entry or Path(entry).name.lower() == _VSCODE_SHIM_DIR:
+        # An empty entry is the current directory, as the shell reads it.
+        folder = entry or os.getcwd()
+        if Path(folder).name.lower() == _VSCODE_SHIM_DIR:
             continue
-        found = shutil.which(_CLI_EXECUTABLE, path=entry)
-        # Checked again on the file found: a link to the launcher, or Windows
-        # trying the current directory first, gets past the entry's name.
+        # With a folder in the name, `which` looks there only (PATHEXT still
+        # applies); a bare name would make Windows try the current directory
+        # first on every entry, so a launcher there would hide the CLI.
+        found = shutil.which(os.path.join(folder, _CLI_EXECUTABLE))
+        # Checked again on the file found: a link to the launcher gets past
+        # the entry's name.
         if found and Path(found).resolve().parent.name.lower() != _VSCODE_SHIM_DIR:
             return found
     return None
