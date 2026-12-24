@@ -16,6 +16,30 @@ export function diskChange(disk: string, saved: string, buffer: string): DiskCha
   return disk === buffer ? "adopt" : "conflict";
 }
 
+/** The open file as a check sees it. */
+export interface FileState {
+  path: string | null;
+  content: string;
+  savedContent: string;
+  /** A load or save is under way. */
+  busy: boolean;
+}
+
+/**
+ * What a disk read started at `started` means once it returns at `now`:
+ * `drop` when another file is open; `retry` when a load or save ran meanwhile,
+ * whose result this read may predate (check again once the file is idle).
+ */
+export function settleCheck(
+  started: Pick<FileState, "path" | "savedContent">,
+  now: FileState,
+  disk: string,
+): DiskChange | "drop" | "retry" {
+  if (now.path !== started.path) return "drop";
+  if (now.busy || now.savedContent !== started.savedContent) return "retry";
+  return diskChange(disk, now.savedContent, now.content);
+}
+
 /** A conversation's live state, as far as its turns can change files. */
 export interface TurnActivity {
   streaming: boolean;

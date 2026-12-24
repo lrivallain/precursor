@@ -31,6 +31,7 @@ import { useWorkspaceRootPath } from "../lib/useWorkspaceRootPath";
 import { useOpenFileSync } from "../lib/useDiskSync";
 import { DiskChangeNotice } from "./DiskChangeNotice";
 import { useCopyLocalPath } from "./useCopyLocalPath";
+import { useWorkspaceTree } from "./useWorkspaceTree";
 import { workspaceAbsolutePath } from "../lib/localPath";
 import { useResizableWidth } from "../lib/useResizableWidth";
 import { useIsNarrow } from "../lib/useMediaQuery";
@@ -135,7 +136,7 @@ export function WorkspaceView({
 }) {
   const confirmAction = useConfirm();
   const area = workspace;
-  const [loadedFiles, setFiles] = useState<WorkspaceFileNode[] | null>(null);
+  const { loadedFiles, status, setStatus, refreshFiles, refreshStatus } = useWorkspaceTree(area.id, area.kind === "local");
   const files = loadedFiles ?? NO_FILES;
   const [activePath, setActivePath] = useState<string | null>(null);
   // The picker shows before a discussion is chosen, so the panel can be open
@@ -157,7 +158,6 @@ export function WorkspaceView({
   const [loadingFile, setLoadingFile] = useState(false);
   const fileLoadId = useRef(0);
   const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<GitStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedPath, setCopiedPath] = useState(false);
   const rootPath = useWorkspaceRootPath(area.id);
@@ -260,24 +260,6 @@ export function WorkspaceView({
   const showFiles = !narrow || !detailOpen;
   const showEditor = !narrow || detailOpen;
 
-  const refreshFiles = useCallback(async () => {
-    const list = await api.workspaces.listFiles(area.id);
-    setFiles(list);
-    return list;
-  }, [area.id]);
-
-  const refreshStatus = useCallback(async () => {
-    if (area.kind === "local") {
-      setStatus(null);
-      return;
-    }
-    try {
-      setStatus(await api.workspaces.gitStatus(area.id));
-    } catch {
-      setStatus(null);
-    }
-  }, [area.id, area.kind]);
-
   useEffect(() => {
     void refreshFiles();
     void refreshStatus();
@@ -306,7 +288,7 @@ export function WorkspaceView({
     } finally {
       setFetching(false);
     }
-  }, [area.id, area.kind]);
+  }, [area.id, area.kind, setStatus]);
 
   useEffect(() => {
     setFetchError(null);

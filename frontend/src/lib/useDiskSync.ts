@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { diskChange, filesMayHaveChanged, turnActivity } from "./diskSync";
+import { filesMayHaveChanged, settleCheck, turnActivity } from "./diskSync";
 import { streamStore } from "./streamStore";
 import { isEditable } from "./workspaceFileTypes";
 
@@ -58,6 +58,7 @@ export function useOpenFileSync(file: OpenFile): {
   const checkId = useRef(0);
   // The file whose disk text moved on, and the saved text it moved on from.
   const [changed, setChanged] = useState<{ path: string; saved: string } | null>(null);
+  const [retry, setRetry] = useState(false);
   const { workspaceId } = file;
 
   const check = useCallback(
@@ -76,10 +77,14 @@ export function useOpenFileSync(file: OpenFile): {
       } catch {
         return; // gone or unreadable: the tree refresh shows what happened
       }
+      if (id !== checkId.current) return; // a newer check reads it again
       const now = latest.current;
-      // A load or save since the read started knows better than this read.
-      if (id !== checkId.current || now.path !== path || now.busy || now.savedContent !== savedContent) return;
-      const change = diskChange(disk, now.savedContent, now.content);
+      const change = settleCheck({ path, savedContent }, now, disk);
+      if (change === "drop") return;
+      if (change === "retry") {
+        setRetry(true);
+        return;
+      }
       if (change === "conflict") {
         setChanged({ path, saved: now.savedContent });
         return;
@@ -89,6 +94,13 @@ export function useOpenFileSync(file: OpenFile): {
     },
     [workspaceId],
   );
+
+  // A check that met a load or save reads the file again once it is idle.
+  useEffect(() => {
+    if (!retry || file.busy) return;
+    setRetry(false);
+    void check(false);
+  }, [retry, file.busy, check]);
 
   // A save or a reload settles it (the saved text moves on); undoing the edits
   // only hides it while nothing is unsaved.

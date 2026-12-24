@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diskChange, filesMayHaveChanged, turnActivity } from "./diskSync";
+import { diskChange, filesMayHaveChanged, settleCheck, turnActivity } from "./diskSync";
 import type { Message } from "./types";
 
 function toolRow(pending: boolean): Message {
@@ -67,5 +67,30 @@ describe("turnActivity cache", () => {
     expect(turnActivity(true, [pending]).settledTools).toBe(0);
     expect(turnActivity(true, [pending]).settledTools).toBe(0);
     expect(turnActivity(true, [toolRow(false)]).settledTools).toBe(1);
+  });
+});
+
+describe("settleCheck", () => {
+  const idle = { path: "a.md", content: "old", savedContent: "old", busy: false };
+
+  it("retries a read that met a save still finishing", () => {
+    // The discussion wrote "new" and its turn ended while save() awaited the status.
+    expect(settleCheck({ path: "a.md", savedContent: "old" }, { ...idle, busy: true }, "new")).toBe("retry");
+  });
+
+  it("retries a read that predates a save that finished meanwhile", () => {
+    const saved = { ...idle, content: "mine", savedContent: "mine" };
+    expect(settleCheck({ path: "a.md", savedContent: "old" }, saved, "new")).toBe("retry");
+  });
+
+  it("drops a read once another file is open", () => {
+    expect(settleCheck({ path: "a.md", savedContent: "old" }, { ...idle, path: "b.md" }, "new")).toBe("drop");
+  });
+
+  it("decides on the disk text once the file is idle", () => {
+    expect(settleCheck({ path: "a.md", savedContent: "old" }, idle, "new")).toBe("reload");
+    expect(settleCheck({ path: "a.md", savedContent: "old" }, { ...idle, content: "mine" }, "new")).toBe(
+      "conflict",
+    );
   });
 });
