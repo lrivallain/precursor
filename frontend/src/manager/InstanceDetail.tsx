@@ -10,6 +10,8 @@ import { StateBadge } from "./StateBadge";
 import { DANGER, ERROR, ICON } from "./ui";
 import type { Manager } from "./useManager";
 
+const DEFAULT_RENAME = "Rename (only the name shown: commands still use “default”)";
+
 /** The selected instance: header, actions, facts, live log, danger zone. */
 export function InstanceDetail({
   row,
@@ -45,11 +47,12 @@ function Header({ row, manager }: { row: InstanceRow; manager: Manager }) {
   const [renaming, setRenaming] = useState(false);
   const busy = manager.isBusy(row.name);
   const renameWhy = renameBlocker(row, busy);
-  const taken = manager.snapshot?.instances.map((r) => r.name) ?? [];
+  const taken = manager.snapshot?.instances.map((r) => r.label) ?? [];
 
   const save = async (name: string): Promise<string> => {
     try {
-      // The header remounts under the new name (its key), which ends the edit.
+      // A named instance's header remounts under the new name (its key), which
+      // ends the edit; `default` keeps its name, so it is ended below.
       await manager.call(
         row.name,
         async (b) => {
@@ -63,7 +66,8 @@ function Header({ row, manager }: { row: InstanceRow; manager: Manager }) {
     } catch (e) {
       return errorMessage(e);
     }
-    manager.notify(`Renamed to “${name}”`);
+    setRenaming(false);
+    manager.notify(row.is_default ? `Shown as “${name}”` : `Renamed to “${name}”`);
     return "";
   };
 
@@ -71,17 +75,29 @@ function Header({ row, manager }: { row: InstanceRow; manager: Manager }) {
     <div className="flex items-center gap-3">
       <InstanceLogo row={row} size={40} />
       {renaming && !renameWhy ? (
-        <RenameField name={row.name} taken={taken} onSave={save} onCancel={() => setRenaming(false)} />
+        <RenameField
+          name={row.label}
+          taken={taken}
+          // `default` takes its own name back.
+          reset={row.is_default ? row.name : undefined}
+          onSave={save}
+          onCancel={() => setRenaming(false)}
+        />
       ) : (
         <>
-          <h1 className="m-0 truncate text-xl font-semibold">{row.name}</h1>
+          <h1 className="m-0 truncate text-xl font-semibold">{row.label}</h1>
+          {row.label !== row.name && (
+            <span className="text-xs text-muted" data-tooltip="Its name in commands (--instance)">
+              {row.name}
+            </span>
+          )}
           <button
             type="button"
             className={ICON}
             disabled={!!renameWhy}
             onClick={() => setRenaming(true)}
             aria-label="Rename"
-            data-tooltip={renameWhy || "Rename"}
+            data-tooltip={renameWhy || (row.is_default ? DEFAULT_RENAME : "Rename")}
           >
             ✎
           </button>

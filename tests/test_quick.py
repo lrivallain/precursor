@@ -280,8 +280,20 @@ def test_the_snapshot_opens_on_the_last_instance_and_mode(monkeypatch: pytest.Mo
 
     assert snapshot["instance"] == "work" and snapshot["mode"] == "agent"
     assert snapshot["instances"] == [
-        {"name": "default", "is_default": True, "color": "", "state": "stopped"},
-        {"name": "work", "is_default": False, "color": "#8b5cf6", "state": "running"},
+        {
+            "name": "default",
+            "label": "default",
+            "is_default": True,
+            "color": "",
+            "state": "stopped",
+        },
+        {
+            "name": "work",
+            "label": "work",
+            "is_default": False,
+            "color": "#8b5cf6",
+            "state": "running",
+        },
     ]
     assert snapshot["shortcut"]
 

@@ -23,6 +23,8 @@ class VersionInfo(BaseModel):
     # Which named instance serves this window (#569), so the UI can tell two
     # apart; `instance_count` > 1 is when that matters.
     instance_name: str = instances.DEFAULT
+    # The name to show: `default`'s label, else `instance_name`.
+    instance_label: str = instances.DEFAULT
     instance_color: str = ""
     instance_count: int = 1
 
@@ -41,22 +43,19 @@ def _parse_local(v: str) -> tuple[str | None, str | None]:
     return commit, build_date
 
 
-def _instance_color(name: str) -> str:
-    # Live from the registry, so `instance set --color` shows without a restart.
-    # It is a file anyone can edit: only a colour the UI can use.
-    instance = instances.find(name) if name != instances.DEFAULT else None
-    return instances.valid_color(instance.color) if instance else ""
-
-
 def version_info() -> VersionInfo:
     commit, build_date = _parse_local(__version__)
     settings = get_settings()
+    # Live from the registry, so `instance set --color` (or a new label) shows
+    # without a restart. It is a file anyone can edit: only a colour the UI can use.
+    instance = instances.find(settings.instance)
     return VersionInfo(
         version=__version__,
         commit=commit,
         build_date=build_date,
         instance_name=settings.instance,
-        instance_color=_instance_color(settings.instance),
+        instance_label=instance.shown_name if instance else settings.instance,
+        instance_color=instances.valid_color(instance.color) if instance else "",
         instance_count=len(instances.all_instances()),
     )
 

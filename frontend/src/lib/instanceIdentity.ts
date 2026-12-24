@@ -5,11 +5,17 @@
 import type * as Api from "./generated/apiTypes";
 
 export interface InstanceIdentity {
+  /** The name to show: `default`'s label when it has one. */
   name: string;
   color: string;
+  /** Whether the logo takes `color`: `default` keeps the Precursor logo unless given a colour. */
+  tinted: boolean;
 }
 
-type IdentityFields = Pick<Api.VersionInfo, "instance_name" | "instance_color" | "instance_count">;
+type IdentityFields = Pick<
+  Api.VersionInfo,
+  "instance_name" | "instance_label" | "instance_color" | "instance_count"
+>;
 
 /** The sky between the logo's two gradient stops: the plain logo's colour. */
 export const LOGO_COLOR = "#0ea5e9";
@@ -39,15 +45,17 @@ export function instanceColor(name: string, color: string | null | undefined): s
 export function instanceIdentity(info: Partial<IdentityFields> | null): InstanceIdentity | null {
   const name = info?.instance_name ?? "";
   if (!name || (info?.instance_count ?? 1) <= 1) return null;
-  return { name, color: instanceColor(name, info?.instance_color) };
+  const color = instanceColor(name, info?.instance_color);
+  const tinted = name !== "default" || isHexColor(info?.instance_color ?? "");
+  return { name: info?.instance_label || name, color, tinted };
 }
 
 /**
  * The colour to tint the logo and the browser chrome with: none for the
- * `default` instance, which keeps the Precursor logo.
+ * `default` instance, which keeps the Precursor logo unless it was given a colour.
  */
 export function logoTint(identity: InstanceIdentity | null): string | null {
-  return identity && identity.name !== "default" ? identity.color : null;
+  return identity?.tinted ? identity.color : null;
 }
 
 /** `title` with the instance's name last, e.g. `Chats · Precursor · work`. */

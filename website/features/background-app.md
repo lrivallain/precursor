@@ -320,7 +320,8 @@ run the same install), and starts exactly those again.
 When more than one instance is registered, each window says which one it is:
 the tab title ends with the instance's name (`Chats · Precursor · work`), the
 logo takes the instance's colour (in the tab's favicon and everywhere it shows
-in the app; the `default` instance keeps the blue one), the browser's or the
+in the app; the `default` instance keeps the blue one unless you give it a
+colour), the browser's or the
 installed app's title bar is tinted with it where the browser supports it, and
 a dot of that colour marks the avatar in the sidebar footer. A window already
 open picks up a newly added instance when it is reloaded.
@@ -331,13 +332,15 @@ Choose the colour when adding the instance (`--color`), or change it later:
 precursor instance set work --color violet
 precursor instance set personal --color "#22c55e"
 precursor instance set personal --clear-color
+precursor instance set default --color teal
 ```
 
 A colour is a hex value or one of `sky`, `cyan`, `teal`, `emerald`, `green`,
 `orange`, `red`, `rose`, `pink`, `violet`, `indigo`, `slate`. Without
-one, the instance gets a colour picked from its name. A change shows on the
-next reload of a window, with no restart. Prefer a colour well apart from the
-logo's own blue, which marks `default`.
+one, the instance gets a colour picked from its name, and `default` keeps the
+Precursor logo. A change shows on the next reload of a window, with no restart.
+Prefer a colour well apart from the logo's own blue, which marks an uncoloured
+`default`.
 
 One menu-bar icon serves them all: it shows as running while any instance
 runs, its tooltip counts them, and **Manage instances…** lists every one in
@@ -364,7 +367,7 @@ version and data folder. From there you can:
   (**Quick prompt** at the bottom of the instance list).
 
 A running instance can't be renamed or removed: stop it first. `default` can't
-be renamed or removed, and keeps the Precursor logo. Renaming moves the data
+be removed. Renaming moves the data
 folder Precursor created for it (`instances/<name>`) and keeps its colour and
 its login item; a folder you pointed the registry at keeps its path. A rename is
 refused while the instance's `.env` names its folder by its full path, since
@@ -373,6 +376,16 @@ a terminal:
 
 ```bash
 precursor instance rename personal home
+```
+
+`default` can be renamed and recoloured too, even while it runs, but it keeps
+`default` as its name in commands (`--instance default`), for its login item and
+its data folder: the new name is only the one shown, in Precursor Manager, the
+quick prompt and the app's tab title. Rename it back to `default` to drop it. A
+named instance can't take the name `default` is shown as.
+
+```bash
+precursor instance rename default home
 ```
 
 The window uses the system's own web view (WebKit on macOS, WebView2 on

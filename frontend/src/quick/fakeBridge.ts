@@ -4,9 +4,9 @@ import type { InstanceContext, QuickBridge, QuickInstance } from "./bridge";
 
 const DELAY_MS = 600;
 const INSTANCES: QuickInstance[] = [
-  { name: "default", is_default: true, color: "", state: "running" },
-  { name: "work", is_default: false, color: "#f59e0b", state: "running" },
-  { name: "lab", is_default: false, color: "#8b5cf6", state: "stopped" },
+  { name: "default", label: "home", is_default: true, color: "", state: "running" },
+  { name: "work", label: "work", is_default: false, color: "#f59e0b", state: "running" },
+  { name: "lab", label: "lab", is_default: false, color: "#8b5cf6", state: "stopped" },
 ];
 const TOPICS = ["Release 2026.12", "Precursor roadmap", "Customer escalations", "Reading list"];
 

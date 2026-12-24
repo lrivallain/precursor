@@ -87,7 +87,8 @@ app (command palette → **Documentation**, About dialog).
 | `drawio` | `/api/drawio` | [draw.io editor](/features/workspaces#editing-diagrams): `GET /status`, `POST /install`; the editor itself is served at `/drawio/*` |
 
 **Health and version**: `GET /api/health` (liveness + version), `GET /api/version`
-(version, plus `instance_name`, `instance_color` and `instance_count`: which
+(version, plus `instance_name`, `instance_label` (the name shown, `default`'s
+label when it has one), `instance_color` and `instance_count`: which
 [instance](/features/background-app#several-instances) serves the request),
 `GET /api/version/check` (newer build on the active channel and install kind;
 cached, `?force=true` re-asks GitHub; read-only, applying is

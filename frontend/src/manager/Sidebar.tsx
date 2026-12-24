@@ -42,7 +42,7 @@ export function Sidebar({
             }`}
           >
             <InstanceLogo row={row} size={18} />
-            <span className="min-w-0 flex-1 truncate">{row.name}</span>
+            <span className="min-w-0 flex-1 truncate">{row.label}</span>
             <StateDot state={shownState(row, isBusy(row.name))} />
           </button>
         ))}

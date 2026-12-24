@@ -33,10 +33,10 @@ function InstancePicker({ q, mac }: { q: QuickPrompt; mac: boolean }) {
       onClick={() => q.toggleMenu("instance")}
       aria-expanded={open}
       aria-haspopup="listbox"
-      aria-label={`Instance: ${q.instance?.name ?? "none"}${q.instance?.state === "stopped" ? " (stopped)" : ""}`}
+      aria-label={`Instance: ${q.instance?.label ?? "none"}${q.instance?.state === "stopped" ? " (stopped)" : ""}`}
       data-tooltip={`Instance (${mac ? "⌘" : "Ctrl+"}1-9)`}
     >
-      <span className="font-medium text-text">{q.instance?.name}</span>
+      <span className="font-medium text-text">{q.instance?.label}</span>
       {q.instance?.state === "stopped" && <span>· stopped</span>}
       {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
     </button>

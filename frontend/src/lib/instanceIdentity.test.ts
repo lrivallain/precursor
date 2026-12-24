@@ -21,7 +21,26 @@ describe("instanceIdentity", () => {
   it("names the instance and keeps a valid colour", () => {
     expect(
       instanceIdentity({ instance_name: "work", instance_color: "#2f81f7", instance_count: 2 }),
-    ).toEqual({ name: "work", color: "#2f81f7" });
+    ).toEqual({ name: "work", color: "#2f81f7", tinted: true });
+  });
+
+  it("shows default's label and tints it only once given a colour", () => {
+    const plain = instanceIdentity({
+      instance_name: "default",
+      instance_label: "home",
+      instance_color: "",
+      instance_count: 2,
+    });
+    expect(plain).toMatchObject({ name: "home", tinted: false });
+    expect(logoTint(plain)).toBeNull();
+    const coloured = instanceIdentity({
+      instance_name: "default",
+      instance_label: "home",
+      instance_color: "#ec4899",
+      instance_count: 2,
+    });
+    expect(logoTint(coloured)).toBe("#ec4899");
+    expect(withInstance("Chats", coloured)).toBe("Chats · home");
   });
 
   it("gives an uncoloured or badly coloured instance a stable colour", () => {
@@ -53,7 +72,7 @@ describe("instanceColor", () => {
 describe("withInstance", () => {
   it("appends the name only when shown", () => {
     expect(withInstance("Chats · Precursor", null)).toBe("Chats · Precursor");
-    expect(withInstance("Chats · Precursor", { name: "work", color: "#fff" })).toBe(
+    expect(withInstance("Chats · Precursor", { name: "work", color: "#fff", tinted: true })).toBe(
       "Chats · Precursor · work",
     );
   });
@@ -85,8 +104,8 @@ describe("shade", () => {
 
 describe("logoTint", () => {
   it("tints a named instance and leaves default its logo", () => {
-    expect(logoTint({ name: "work", color: "#8b5cf6" })).toBe("#8b5cf6");
-    expect(logoTint({ name: "default", color: "#ec4899" })).toBeNull();
+    expect(logoTint({ name: "work", color: "#8b5cf6", tinted: true })).toBe("#8b5cf6");
+    expect(logoTint({ name: "default", color: "#ec4899", tinted: false })).toBeNull();
     expect(logoTint(null)).toBeNull();
   });
 });

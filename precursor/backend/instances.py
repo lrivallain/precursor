@@ -31,6 +31,9 @@ from pydantic import ValidationError
 
 from precursor.backend import file_lock, scoped_settings
 from precursor.backend.config import Settings, get_settings, is_source_checkout, user_data_dir
+from precursor.backend.instance_colors import NAMED_COLORS as NAMED_COLORS
+from precursor.backend.instance_colors import hex_of
+from precursor.backend.instance_colors import valid_color as valid_color
 
 DEFAULT = "default"
 INSTANCE_ENV_VAR = "PRECURSOR_INSTANCE"
@@ -49,7 +52,6 @@ EXPORTED_VARS = (
 _MAX_PORT = 65535
 _REGISTRY_FILENAME = "instances.json"
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
-_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 # Taken by the login item of the one tray (autostart.TRAY): an instance of that
 # name would share its launchd label, systemd unit and Run value.
 _RESERVED = frozenset({"tray"})
@@ -66,6 +68,12 @@ class Instance:
     name: str
     data_dir: str
     color: str = ""
+    # Only `default` has one: the name shown for it (`default` stays its name).
+    label: str = ""
+
+    @property
+    def shown_name(self) -> str:
+        return self.label or self.name
 
     @property
     def env_file(self) -> Path:
@@ -178,49 +186,19 @@ def validate_name(name: str) -> str:
     return name
 
 
-def valid_color(color: str) -> str:
-    """``color`` when it is a ``#rgb`` / ``#rrggbb`` hex colour, else empty."""
-    return color if _COLOR_RE.match(color) else ""
-
-
-# Names accepted for --color: the collections' accents, and a few more (no
-# amber: the logo's dot is amber).
-NAMED_COLORS = {
-    "sky": "#0ea5e9",
-    "cyan": "#06b6d4",
-    "teal": "#14b8a6",
-    "emerald": "#10b981",
-    "green": "#22c55e",
-    "orange": "#f97316",
-    "red": "#ef4444",
-    "rose": "#f43f5e",
-    "pink": "#ec4899",
-    "violet": "#8b5cf6",
-    "indigo": "#6366f1",
-    "slate": "#64748b",
-}
-
-
 def parse_color(value: str) -> str:
     """A hex colour from ``#rgb`` / ``#rrggbb`` or a name in :data:`NAMED_COLORS`."""
-    value = value.strip()
-    named_hex = NAMED_COLORS.get(value.lower())
-    if named_hex:
-        return named_hex
-    if valid_color(value):
-        return value.lower()
+    color = hex_of(value)
+    if color:
+        return color
     names = ", ".join(NAMED_COLORS)
     raise InstanceError(f"Invalid colour {value!r}: use a hex colour such as #2f81f7, or {names}.")
 
 
 def named() -> list[Instance]:
     """The registered named instances (not ``default``), in registry order."""
-    try:
-        raw = json.loads(_registry_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
     out: list[Instance] = []
-    for item in raw.get("instances", []) if isinstance(raw, dict) else []:
+    for item in _read_registry().get("instances") or []:
         with contextlib.suppress(KeyError, TypeError):
             out.append(
                 Instance(
@@ -232,8 +210,16 @@ def named() -> list[Instance]:
     return out
 
 
+def _read_registry() -> dict[str, Any]:
+    try:
+        raw = json.loads(_registry_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
 @contextlib.contextmanager
-def _registry_lock() -> Iterator[None]:
+def registry_lock() -> Iterator[None]:
     """Serialise read-check-write of the registry across processes.
 
     Two `instance add` at once would otherwise read the same list, pick the same
@@ -330,14 +316,34 @@ def data_dir_in_use(data_dir: str) -> bool:
     return False
 
 
-def _save(items: Sequence[Instance]) -> None:
+def _save(items: Sequence[Instance], default: Instance | None = None) -> None:
+    """Write the named instances, and ``default``'s look (else keep the saved one)."""
+    entries = [{k: v for k, v in asdict(i).items() if k != "label"} for i in items]
+    raw: dict[str, Any] = {"instances": entries}
+    look = {"label": default.label, "color": default.color} if default else _default_look()
+    if any(look.values()):
+        raw["default"] = look
     path = _registry_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(
-        json.dumps({"instances": [asdict(i) for i in items]}, indent=2) + "\n", encoding="utf-8"
-    )
+    tmp.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+def save_default(instance: Instance) -> None:
+    """Keep ``default``'s label and colour (under :func:`registry_lock`)."""
+    _save(named(), default=instance)
+
+
+def _default_look() -> dict[str, str]:
+    """``default``'s label and colour in the registry: anyone can edit it."""
+    look = _read_registry().get("default")
+    look = look if isinstance(look, dict) else {}
+    label = str(look.get("label") or "")
+    return {
+        "label": label if _NAME_RE.match(label) else "",
+        "color": valid_color(str(look.get("color") or "")),
+    }
 
 
 def _default_setting(key: str) -> str | None:
@@ -369,10 +375,9 @@ def env_file_of(instance: Instance) -> Path:
 
 def default_instance() -> Instance:
     configured = _default_setting(_DATA_DIR_ENV_VAR)
-    if not configured:
-        return Instance(name=DEFAULT, data_dir=str(root()))
     # Relative paths resolve where the supervisor runs `default` (see _default_env_file).
-    return Instance(name=DEFAULT, data_dir=str((_default_env_file().parent / configured).resolve()))
+    data_dir = (_default_env_file().parent / configured).resolve() if configured else root()
+    return Instance(name=DEFAULT, data_dir=str(data_dir), **_default_look())
 
 
 def all_instances() -> list[Instance]:
@@ -504,20 +509,23 @@ def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instanc
     """Register ``name`` with its own data directory and a port no other instance uses."""
     validate_name(name)
     color = parse_color(color) if color else ""
-    with _registry_lock():
+    with registry_lock():
         return _add(name, port, color)
 
 
 def set_color(name: str, color: str) -> Instance:
-    """Give ``name`` another colour (empty: back to the one derived from its name).
+    """Give ``name`` another colour (empty: back to the one derived from its name,
+    or to the plain logo for ``default``).
 
     Read live by the app (``/api/version``), so an open window shows it on its
     next load, without a restart.
     """
-    if name == DEFAULT:
-        raise InstanceError(f"'{DEFAULT}' keeps the Precursor logo; colour a named instance.")
     color = parse_color(color) if color else ""
-    with _registry_lock():
+    with registry_lock():
+        if name == DEFAULT:
+            updated = replace(default_instance(), color=color)
+            save_default(updated)
+            return updated
         existing = named()
         instance = next((i for i in existing if i.name == name), None)
         if instance is None:
@@ -527,10 +535,15 @@ def set_color(name: str, color: str) -> Instance:
         return updated
 
 
+def _refuse_taken(name: str, existing: Sequence[Instance]) -> None:
+    # The name shown for `default` too: two rows of one name could not be told apart.
+    if any(i.name == name for i in existing) or name == _default_look()["label"]:
+        raise InstanceError(f"Instance {name!r} already exists.")
+
+
 def _add(name: str, port: int | None, color: str) -> tuple[Instance, int]:
     existing = named()
-    if any(i.name == name for i in existing):
-        raise InstanceError(f"Instance {name!r} already exists.")
+    _refuse_taken(name, existing)
     instance = Instance(name=name, data_dir=str(root() / "instances" / name), color=color)
     # A directory kept by an earlier `remove` brings its port back: check it too.
     kept = env_file_port(instance.env_file)
@@ -568,7 +581,7 @@ def remove(name: str, *, delete_data: bool = False) -> tuple[Instance, bool]:
     (see :func:`claim_data_dir`).
     """
     validate_name(name)
-    with _registry_lock():
+    with registry_lock():
         existing = named()
         instance = next((i for i in existing if i.name == name), None)
         if instance is None:
@@ -629,15 +642,14 @@ def rename(old: str, new: str) -> Instance:
     the registry back.
     """
     if old == DEFAULT:
-        raise InstanceError(f"'{DEFAULT}' is the built-in instance and can't be renamed.")
+        raise InstanceError(f"'{DEFAULT}' keeps its name: give it a label to show instead.")
     validate_name(new)
-    with _registry_lock():
+    with registry_lock():
         existing = named()
         instance = next((i for i in existing if i.name == old), None)
         if instance is None:
             raise InstanceError(f"Unknown instance {old!r}.")
-        if any(i.name == new for i in existing):
-            raise InstanceError(f"Instance {new!r} already exists.")
+        _refuse_taken(new, existing)
         source = Path(instance.data_dir)
         renamed = replace(instance, name=new)
         claim = _try_claim(source / _IN_USE_FILENAME)

@@ -37,6 +37,8 @@ _TAIL_MAX_BYTES = 1024 * 1024
 
 class InstanceRow(TypedDict):
     name: str
+    # What to show for it: `default`'s label, else its name.
+    label: str
     is_default: bool
     port: int
     color: str
@@ -223,9 +225,10 @@ def _describe(row: tray_instances.Row) -> InstanceRow:
     recorded = row.status.state if row.running else None
     return {
         "name": instance.name,
+        "label": instance.shown_name,
         "is_default": instance.name == instances.DEFAULT,
         "port": recorded.port if recorded else instances.port_of(instance),
-        "color": "" if instance.name == instances.DEFAULT else instance.color,
+        "color": instance.color,
         "state": state,
         "error": error,
         "running": _is_running(row),

@@ -22,7 +22,7 @@ describe("InstanceIdentityStore", () => {
     store.subscribe(() => {});
     await vi.runAllTimersAsync();
     expect(getVersion).toHaveBeenCalledTimes(1);
-    expect(store.get()).toEqual({ name: "work", color: "#2f81f7" });
+    expect(store.get()).toEqual({ name: "work", color: "#2f81f7", tinted: true });
     expect(seen).toHaveBeenCalledTimes(1);
   });
 
