@@ -1,7 +1,8 @@
 // Which named instance (#569) serves this window, and how the UI marks it: a
 // title suffix, and the logo in its colour (favicon, in-app logos, a dot on
-// the avatar). Shown only when the registry has more than one instance; a lone
-// install looks as it always has.
+// the avatar). Shown when the registry has more than one instance, or when a
+// lone `default` was given a name or a colour; otherwise a lone install looks
+// as it always has.
 import type * as Api from "./generated/apiTypes";
 
 export interface InstanceIdentity {
@@ -42,12 +43,19 @@ export function instanceColor(name: string, color: string | null | undefined): s
   return color && HEX.test(color) ? color : paletteColor(name);
 }
 
+/** Whether `default` was given a name or a colour: a lone one shows them too. */
+function customisedDefault(name: string, label: string, coloured: boolean): boolean {
+  return name === "default" && (label !== name || coloured);
+}
+
 export function instanceIdentity(info: Partial<IdentityFields> | null): InstanceIdentity | null {
   const name = info?.instance_name ?? "";
-  if (!name || (info?.instance_count ?? 1) <= 1) return null;
+  if (!name) return null;
+  const label = info?.instance_label || name;
+  const coloured = isHexColor(info?.instance_color ?? "");
+  if ((info?.instance_count ?? 1) <= 1 && !customisedDefault(name, label, coloured)) return null;
   const color = instanceColor(name, info?.instance_color);
-  const tinted = name !== "default" || isHexColor(info?.instance_color ?? "");
-  return { name: info?.instance_label || name, color, tinted };
+  return { name: label, color, tinted: name !== "default" || coloured };
 }
 
 /**

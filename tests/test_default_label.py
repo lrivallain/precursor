@@ -98,6 +98,15 @@ def test_a_hand_edited_default_entry_is_checked(_isolated: Path) -> None:
     assert instances.default_instance().label == ""
 
 
+@pytest.mark.parametrize("label", ["work", "tray", "default"])
+def test_a_hand_edited_label_set_label_would_refuse_is_dropped(_isolated: Path, label: str) -> None:
+    work = {"name": "work", "data_dir": "x", "color": ""}
+    (_isolated / "instances.json").write_text(
+        json.dumps({"instances": [work], "default": {"label": label}}), encoding="utf-8"
+    )
+    assert instances.default_instance().shown_name == "default"
+
+
 def test_cli_renames_and_colours_default(capsys: pytest.CaptureFixture[str]) -> None:
     assert instance_cli.main(["rename", "default", "home"]) == 0
     out = capsys.readouterr().out

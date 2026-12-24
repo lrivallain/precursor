@@ -336,12 +336,14 @@ def save_default(instance: Instance) -> None:
 
 
 def _default_look() -> dict[str, str]:
-    """``default``'s label and colour in the registry: anyone can edit it."""
+    """``default``'s label and colour in the registry: anyone can edit it, so a
+    label ``set_label`` would refuse (reserved, another instance's name) is dropped."""
     look = _read_registry().get("default")
     look = look if isinstance(look, dict) else {}
     label = str(look.get("label") or "")
+    taken = {DEFAULT, *_RESERVED, *(i.name for i in named())}
     return {
-        "label": label if _NAME_RE.match(label) else "",
+        "label": label if _NAME_RE.match(label) and label not in taken else "",
         "color": valid_color(str(look.get("color") or "")),
     }
 

@@ -18,6 +18,18 @@ describe("instanceIdentity", () => {
     ).toBeNull();
   });
 
+  it("shows a lone default once it was given a name or a colour", () => {
+    const lone = { instance_name: "default", instance_count: 1 };
+    expect(instanceIdentity({ ...lone, instance_label: "default", instance_color: "" })).toBeNull();
+    expect(instanceIdentity({ ...lone, instance_label: "home", instance_color: "" })).toMatchObject({
+      name: "home",
+      tinted: false,
+    });
+    expect(
+      logoTint(instanceIdentity({ ...lone, instance_label: "default", instance_color: "#ec4899" })),
+    ).toBe("#ec4899");
+  });
+
   it("names the instance and keeps a valid colour", () => {
     expect(
       instanceIdentity({ instance_name: "work", instance_color: "#2f81f7", instance_count: 2 }),
