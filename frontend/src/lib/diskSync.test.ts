@@ -60,3 +60,12 @@ describe("filesMayHaveChanged", () => {
     ).toBe(false);
   });
 });
+
+describe("turnActivity cache", () => {
+  it("follows a row replaced when its call returns", () => {
+    const pending = toolRow(true);
+    expect(turnActivity(true, [pending]).settledTools).toBe(0);
+    expect(turnActivity(true, [pending]).settledTools).toBe(0);
+    expect(turnActivity(true, [toolRow(false)]).settledTools).toBe(1);
+  });
+});

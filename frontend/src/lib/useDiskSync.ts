@@ -11,9 +11,12 @@ function activityOf(key: string) {
 /**
  * Calls `onChange` each time a turn of the conversation `key` (a `convKey`)
  * may have changed files: a tool call returned, or the turn ended (also one
- * running in another window).
+ * running in another window). `turnEnded` tells the two apart.
  */
-export function useTurnFileActivity(key: string | null, onChange: () => void): void {
+export function useTurnFileActivity(
+  key: string | null,
+  onChange: (turnEnded: boolean) => void,
+): void {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   useEffect(() => {
@@ -21,7 +24,7 @@ export function useTurnFileActivity(key: string | null, onChange: () => void): v
     let last = activityOf(key);
     return streamStore.subscribe(() => {
       const next = activityOf(key);
-      if (filesMayHaveChanged(last, next)) onChangeRef.current();
+      if (filesMayHaveChanged(last, next)) onChangeRef.current(last.streaming && !next.streaming);
       last = next;
     });
   }, [key]);
@@ -35,8 +38,10 @@ interface OpenFile {
   savedContent: string;
   /** A load or save is under way: its own result wins. */
   busy: boolean;
-  /** Show `text`, now the file's text on disk. */
-  onReload: (text: string) => void;
+  /** Show `text`, now the file's text on disk, in place of the editor's `from`. */
+  onReload: (text: string, from: string) => void;
+  /** A file shown from disk (image, PDF) may have changed: show it again. */
+  onMediaChanged: () => void;
 }
 
 /**
@@ -44,7 +49,10 @@ interface OpenFile {
  * re-reads it: a file without unsaved edits shows the new text, one with
  * unsaved edits keeps them and `changedOnDisk` says the disk moved on.
  */
-export function useOpenFileSync(file: OpenFile): { changedOnDisk: boolean; check: () => Promise<void> } {
+export function useOpenFileSync(file: OpenFile): {
+  changedOnDisk: boolean;
+  check: (turnEnded: boolean) => Promise<void>;
+} {
   const latest = useRef(file);
   latest.current = file;
   const checkId = useRef(0);
@@ -52,26 +60,35 @@ export function useOpenFileSync(file: OpenFile): { changedOnDisk: boolean; check
   const [changed, setChanged] = useState<{ path: string; saved: string } | null>(null);
   const { workspaceId } = file;
 
-  const check = useCallback(async () => {
-    const path = latest.current.path;
-    if (!path || !isEditable(path)) return;
-    const id = ++checkId.current;
-    let disk: string;
-    try {
-      disk = (await api.workspaces.readFile(workspaceId, path)).content;
-    } catch {
-      return; // gone or unreadable: the tree refresh shows what happened
-    }
-    const now = latest.current;
-    if (id !== checkId.current || now.path !== path || now.busy) return;
-    const change = diskChange(disk, now.savedContent, now.content);
-    if (change === "conflict") {
-      setChanged({ path, saved: now.savedContent });
-    } else if (change !== "none") {
-      setChanged(null);
-      now.onReload(disk);
-    }
-  }, [workspaceId]);
+  const check = useCallback(
+    async (turnEnded: boolean) => {
+      const { path, savedContent } = latest.current;
+      if (!path) return;
+      if (!isEditable(path)) {
+        // No text to compare: refresh once the turn is over, not on every call.
+        if (turnEnded) latest.current.onMediaChanged();
+        return;
+      }
+      const id = ++checkId.current;
+      let disk: string;
+      try {
+        disk = (await api.workspaces.readFile(workspaceId, path)).content;
+      } catch {
+        return; // gone or unreadable: the tree refresh shows what happened
+      }
+      const now = latest.current;
+      // A load or save since the read started knows better than this read.
+      if (id !== checkId.current || now.path !== path || now.busy || now.savedContent !== savedContent) return;
+      const change = diskChange(disk, now.savedContent, now.content);
+      if (change === "conflict") {
+        setChanged({ path, saved: now.savedContent });
+        return;
+      }
+      setChanged((c) => (c?.path === path ? null : c));
+      if (change !== "none") now.onReload(disk, now.content);
+    },
+    [workspaceId],
+  );
 
   // A save or a reload settles it (the saved text moves on); undoing the edits
   // only hides it while nothing is unsaved.

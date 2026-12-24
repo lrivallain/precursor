@@ -23,11 +23,24 @@ export interface TurnActivity {
   settledTools: number;
 }
 
+// The stream store replaces a row when it changes and keeps the others, so a
+// row's answer holds for its lifetime: no re-parsing (a write's arguments carry
+// the whole file) on every streamed token.
+const settledRows = new WeakMap<Message, boolean>();
+
+function isSettledTool(m: Message): boolean {
+  if (m.role !== "tool") return false;
+  let settled = settledRows.get(m);
+  if (settled === undefined) {
+    settled = parseToolMeta(m.tool_calls)?.pending === false;
+    settledRows.set(m, settled);
+  }
+  return settled;
+}
+
 export function turnActivity(streaming: boolean, messages: readonly Message[]): TurnActivity {
   let settledTools = 0;
-  for (const m of messages) {
-    if (m.role === "tool" && parseToolMeta(m.tool_calls)?.pending === false) settledTools++;
-  }
+  for (const m of messages) if (isSettledTool(m)) settledTools++;
   return { streaming, settledTools };
 }
 

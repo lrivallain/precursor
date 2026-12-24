@@ -198,12 +198,14 @@ export function WorkspaceView({
     content,
     savedContent,
     busy: loadingFile || saving,
-    onReload: (text) => {
-      setContent(text);
+    onReload: (text, from) => {
+      // A keystroke that landed after the check keeps the buffer (now unsaved).
+      setContent((c) => (c === from ? text : c));
       setSavedContent(text);
       setSavedVersion((v) => v + 1);
       setMediaVersion((v) => v + 1);
     },
+    onMediaChanged: () => setMediaVersion((v) => v + 1),
   });
   const isGit = area.kind !== "local";
   const leftTab: LeftTab = isGit ? leftTabPref : "files";
@@ -1280,7 +1282,7 @@ export function WorkspaceView({
             discussion={discussion}
             onSelect={(next) => onDiscussionChange(next, activePath)}
             onClose={closeDiscussion}
-            onFilesChanged={() => void Promise.allSettled([diskSync.check(), refreshFiles(), refreshStatus()])}
+            onFilesChanged={(turnEnded) => void Promise.allSettled([diskSync.check(turnEnded), refreshFiles(), refreshStatus()])}
           />
         )}
       </div>

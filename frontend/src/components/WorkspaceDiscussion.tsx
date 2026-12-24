@@ -86,7 +86,7 @@ interface WorkspaceDiscussionPanelProps {
   onSelect: (discussion: WsDiscussionRef) => void;
   onClose: () => void;
   /** A turn of the discussion may have changed workspace files. */
-  onFilesChanged: () => void;
+  onFilesChanged: (turnEnded: boolean) => void;
 }
 
 /**
@@ -224,7 +224,7 @@ function OpenDiscussion({
   activePath: string | null;
   onSwitch: () => void;
   onClose: () => void;
-  onFilesChanged: () => void;
+  onFilesChanged: (turnEnded: boolean) => void;
 }) {
   const { resolved, refresh } = useResolvedDiscussion(discussion);
   const workspaceContext = { workspace_id: workspace.id, path: activePath };
