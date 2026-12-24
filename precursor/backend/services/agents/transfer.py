@@ -816,7 +816,7 @@ async def import_document(
         # Imported paused, like an agent's cadence.
         workflow.schedule_enabled = False
         _apply_transfer_rules(workflow, incoming_wf.schedule)
-        workflow.next_run_at = None
+        workflow.next_run_at = workflow.schedule_error = None
     await session.flush()
 
     for pos, step in enumerate(incoming_wf.steps):

@@ -268,6 +268,9 @@ class WorkflowRead(BaseModel):
     days_of_week: int = 127
     rules: RuleListRead
     next_run_at: UtcDateTime | None = None
+    # Why the last scheduled run didn't start (e.g. a definition file waits for
+    # review); null once a run starts.
+    schedule_error: str | None = None
     # Presence-only: never echo the raw token in list payloads beyond what the
     # owner needs to copy it once. Kept simple here (single-user local app).
     webhook_token: str | None = None

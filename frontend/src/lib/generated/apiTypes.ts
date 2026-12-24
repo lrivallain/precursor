@@ -3426,6 +3426,7 @@ export interface WorkflowRead {
   days_of_week: number;
   rules: RecurrenceRule[];
   next_run_at: string | null;
+  schedule_error: string | null;
   webhook_token: string | null;
   archived_at: string | null;
   created_at: string;

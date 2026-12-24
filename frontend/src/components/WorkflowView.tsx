@@ -1040,7 +1040,7 @@ export function WorkflowView({
             </button>
           )}
 
-          <WorkflowNextRun at={workflow.next_run_at} />
+          <WorkflowNextRun at={workflow.next_run_at} held={workflow.schedule_error} />
         </div>
 
         {showGuidance && (blockedAgent || failedStep) && (

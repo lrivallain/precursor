@@ -44,6 +44,19 @@ export function notifyTopicReply(topicId: number): void {
   });
 }
 
+// A scheduled workflow run its definition files refused (a review is pending).
+// The server sends the reason once per new reason, so each one notifies; it
+// shows even in a focused window, since the workflow won't run until someone acts.
+function notifyScheduleHeld(workflowId: number, name: string | null, reason: string): void {
+  if (!enabled()) return;
+  const body = reason.length > 240 ? `${reason.slice(0, 239)}…` : reason;
+  notifyNow({
+    title: `${name?.trim() || "Workflow"}: scheduled run didn't start`,
+    body,
+    tag: `precursor-workflow-held-${workflowId}`,
+  });
+}
+
 // A scheduled run parked on an approval nobody is there to give: say so,
 // with the deadline after which it is denied.
 function notifyParked(event: Extract<BusEvent, { type: "approval.parked" }>): void {
@@ -123,6 +136,9 @@ export function createAppNotifier() {
       // covers background completions.
       notifyTopicReply(event.topic_id);
     } else if (event.type === "workflow.changed") {
+      if (event.workflow_id != null && event.workflow_message) {
+        notifyScheduleHeld(event.workflow_id, event.workflow_name ?? null, event.workflow_message);
+      }
       workflowChanged(event.workflow_id ?? null, event.workflow_status ?? null, event.workflow_name ?? null);
     }
   }

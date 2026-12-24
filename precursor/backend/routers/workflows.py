@@ -941,7 +941,7 @@ async def update_schedule(
     if workflow.schedule_enabled and workflow.interval_seconds is not None:
         workflow.next_run_at = workflow.next_run_after(utcnow())
     elif not workflow.schedule_enabled:
-        workflow.next_run_at = None
+        workflow.next_run_at = workflow.schedule_error = None  # no scheduled run to hold
     await session.commit()
     await publish_workflow_changed(workflow_id)
     return await _read_one(session, await _load(session, workflow_id))

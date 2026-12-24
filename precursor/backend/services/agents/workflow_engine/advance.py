@@ -130,6 +130,7 @@ async def start_workflow(
     workflow.last_run_at = now
     workflow.finished_at = None
     workflow.error = None
+    workflow.schedule_error = None
     workflow.result_summary = None
 
     # Reset per-run counters so gate loop caps and retry budgets apply per run,

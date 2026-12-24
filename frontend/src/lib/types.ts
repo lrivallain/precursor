@@ -621,9 +621,8 @@ export interface Workflow {
   /** Assistant Role applied to every step's agent while the workflow runs. */
   role: string | null;
   /**
-   * Tool-approval policy applied to every step's agent while it runs; null
-   * leaves each agent's own setting alone. The lever that makes an unattended
-   * pipeline actually unattended.
+   * Tool-approval policy applied to every step's agent while it runs; null leaves each
+   * agent's own setting alone. The lever that makes an unattended pipeline unattended.
    */
   approval_policy: AgentApprovalPolicy | null;
   run_count: number;
@@ -639,6 +638,7 @@ export interface Workflow {
   days_of_week: number;
   rules: RecurrenceRule[];
   next_run_at: string | null;
+  schedule_error: string | null;
   webhook_token: string | null;
   archived_at: string | null;
   created_at: string;

@@ -14,6 +14,14 @@ Start a workflow, follow it, and get it moving again when it stops.
 | **Schedule** | An interval, or a time of day on chosen weekdays. A workflow can hold [several rules](/features/scheduler#several-cadences-on-one-item) and runs on whichever comes first |
 | **Webhook** | Mint a token for `POST /api/workflows/hooks/{token}`; the posted body becomes the run brief |
 
+In files mode, a scheduled run doesn't start while the workflow's file, or the
+file of an agent its steps run, has
+[permission changes waiting for review](/features/definitions#working-in-files-mode),
+or can't be read. The workflow's header and its gallery card then show
+**Scheduled run held**, with the reason on hover, and a
+[notification](#notifications) says so once. **Review & accept** the change (or
+turn the schedule off) and the mark goes; the next scheduled run starts as usual.
+
 ## The run brief: one workflow, a different subject each run
 
 Keep the workflow generic ("analyse → review → report") and give each run its
@@ -132,7 +140,9 @@ trace row its own, so an expensive gate loop is easy to spot.
 A workflow notifies when it **needs you** (a
 [human approval](/features/workflows/building#human-approval-checkpoints); shown
 even when the app is focused), **finished**, or **failed**. Each transition
-notifies once; step-to-step progress is silent.
+notifies once; step-to-step progress is silent. A scheduled run that
+[didn't start](#triggers-and-scheduling) because a file waits for review notifies
+once too, not at every scheduled time it misses.
 
 ## Archiving
 

@@ -23,6 +23,7 @@ import {
 import { useState } from "react";
 import { DefinitionsMigrationBanner } from "./DefinitionsMigrationBanner";
 import { ImportDialog } from "./ImportDialog";
+import { WorkflowScheduleHold } from "./WorkflowScheduleHold";
 
 interface Props {
   workflows: Workflow[];
@@ -218,6 +219,7 @@ export function WorkflowList({
                           <CalendarClock size={11} /> {schedule}
                         </span>
                       )}
+                      <WorkflowScheduleHold reason={wf.schedule_error} />
                       {wf.webhook_token && <Webhook size={11} />}
                       {!schedule && !wf.webhook_token && (
                         <span>

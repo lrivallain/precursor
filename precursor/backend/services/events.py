@@ -93,7 +93,8 @@ class Event(TypedDict, total=False):
     state: str | None
     tools: int | None
     # Carried by ``workflow.changed``: which pipeline changed, and the run state
-    # + name the client needs to raise a notification without re-fetching.
+    # + name the client needs to raise a notification without re-fetching
+    # (``message``: why a scheduled run didn't start).
     workflow_id: int | None
     # Carried by ``sub-session.changed``: the public id of the parent whose
     # sub-sessions changed.
@@ -535,6 +536,7 @@ async def publish_workflow_changed(
     *,
     status: str | None = None,
     name: str | None = None,
+    message: str | None = None,
 ) -> None:
     """Signal that a workflow's definition or run state changed.
 
@@ -548,6 +550,9 @@ async def publish_workflow_changed(
     that matter — a run finishing, failing, or parking on a human approval —
     without fetching the workflow first. A workflow that quietly parks waiting
     for a decision is otherwise invisible until someone opens the tab.
+
+    ``message`` says why a scheduled run didn't start. It is sent once per new
+    reason, so the client notifies whenever it carries one.
     """
     await _bus.publish(
         {
@@ -555,6 +560,7 @@ async def publish_workflow_changed(
             "workflow_id": workflow_id,
             "status": status,
             "name": name,
+            "message": message,
         }
     )
 
