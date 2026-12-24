@@ -1,0 +1,1 @@
+- **The open file follows the workspace discussion.** When the chat or topic beside a workspace changes the file you have open, the editor shows the new text right away, and files it creates appear in the tree. Unsaved edits are never replaced: a banner says the file changed on disk and offers **Reload from disk**.

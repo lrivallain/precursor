@@ -262,6 +262,12 @@ While it is open:
 
 - The file you view, and each file you move to, is attached to the discussion
   and sent with each turn, so "this" means the open file.
+- When the discussion changes the open file, the editor shows the new text as
+  soon as the tool call returns (when the turn ends, for a turn running in
+  another window), and new files appear in the tree. Images and PDFs refresh
+  when the turn ends. If you have unsaved edits, they are kept and a banner
+  says the file changed on disk, with **Reload from disk** to take the new
+  version instead; saving overwrites it.
 - The URL carries the discussion (`/ws/<slug>/<file>?chat=<chat>` or
   `?topic=<id>`), so reloads, links and Back keep it.
 - The panel title links to the full chat or topic.

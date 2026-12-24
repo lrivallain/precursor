@@ -28,6 +28,10 @@ import { api, workspaceRawUrl } from "../lib/api";
 import { useBusyAction } from "../lib/useBusyAction";
 import { useSaveShortcut } from "../lib/useSaveShortcut";
 import { useWorkspaceRootPath } from "../lib/useWorkspaceRootPath";
+import { useOpenFileSync } from "../lib/useDiskSync";
+import { DiskChangeNotice } from "./DiskChangeNotice";
+import { useCopyLocalPath } from "./useCopyLocalPath";
+import { useWorkspaceTree } from "./useWorkspaceTree";
 import { workspaceAbsolutePath } from "../lib/localPath";
 import { useResizableWidth } from "../lib/useResizableWidth";
 import { useIsNarrow } from "../lib/useMediaQuery";
@@ -132,25 +136,19 @@ export function WorkspaceView({
 }) {
   const confirmAction = useConfirm();
   const area = workspace;
-  const [loadedFiles, setFiles] = useState<WorkspaceFileNode[] | null>(null);
+  const { loadedFiles, status, setStatus, refreshFiles, refreshStatus } = useWorkspaceTree(area.id, area.kind === "local");
   const files = loadedFiles ?? NO_FILES;
   const [activePath, setActivePath] = useState<string | null>(null);
   // The picker shows before a discussion is chosen, so the panel can be open
   // while the URL names nothing yet.
   const [discussOpen, setDiscussOpen] = useState(false);
   const discussionShown = discussOpen || discussion !== null;
+  const closeDiscussion = () => {
+    setDiscussOpen(false);
+    onDiscussionChange(null, activePath);
+  };
   const discussButton = (
-    <DiscussButton
-      active={discussionShown}
-      onClick={() => {
-        if (discussionShown) {
-          setDiscussOpen(false);
-          onDiscussionChange(null, activePath);
-        } else {
-          setDiscussOpen(true);
-        }
-      }}
-    />
+    <DiscussButton active={discussionShown} onClick={discussionShown ? closeDiscussion : () => setDiscussOpen(true)} />
   );
   const [content, setContent] = useState("");
   const [savedContent, setSavedContent] = useState("");
@@ -160,7 +158,6 @@ export function WorkspaceView({
   const [loadingFile, setLoadingFile] = useState(false);
   const fileLoadId = useRef(0);
   const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<GitStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedPath, setCopiedPath] = useState(false);
   const rootPath = useWorkspaceRootPath(area.id);
@@ -194,6 +191,22 @@ export function WorkspaceView({
   } | null>(null);
 
   const dirty = content !== savedContent;
+  // The side discussion may rewrite the open file: show its text unless edits are unsaved.
+  const diskSync = useOpenFileSync({
+    workspaceId: area.id,
+    path: activePath,
+    content,
+    savedContent,
+    busy: loadingFile || saving,
+    onReload: (text, from) => {
+      // A keystroke that landed after the check keeps the buffer (now unsaved).
+      setContent((c) => (c === from ? text : c));
+      setSavedContent(text);
+      setSavedVersion((v) => v + 1);
+      setMediaVersion((v) => v + 1);
+    },
+    onMediaChanged: () => setMediaVersion((v) => v + 1),
+  });
   const isGit = area.kind !== "local";
   const leftTab: LeftTab = isGit ? leftTabPref : "files";
   function setLeftTab(tab: LeftTab): void {
@@ -247,24 +260,6 @@ export function WorkspaceView({
   const showFiles = !narrow || !detailOpen;
   const showEditor = !narrow || detailOpen;
 
-  const refreshFiles = useCallback(async () => {
-    const list = await api.workspaces.listFiles(area.id);
-    setFiles(list);
-    return list;
-  }, [area.id]);
-
-  const refreshStatus = useCallback(async () => {
-    if (area.kind === "local") {
-      setStatus(null);
-      return;
-    }
-    try {
-      setStatus(await api.workspaces.gitStatus(area.id));
-    } catch {
-      setStatus(null);
-    }
-  }, [area.id, area.kind]);
-
   useEffect(() => {
     void refreshFiles();
     void refreshStatus();
@@ -293,7 +288,7 @@ export function WorkspaceView({
     } finally {
       setFetching(false);
     }
-  }, [area.id, area.kind]);
+  }, [area.id, area.kind, setStatus]);
 
   useEffect(() => {
     setFetchError(null);
@@ -1165,6 +1160,7 @@ export function WorkspaceView({
                 </button>
                 </div>
               </div>
+              {diskSync.changedOnDisk && <DiskChangeNotice onReload={() => void openFile(activePath, true)} />}
               <div className="flex-1 min-h-0 overflow-auto">
                 {loadingFile ? (
                   <div className="h-full flex items-center justify-center text-muted">
@@ -1267,10 +1263,8 @@ export function WorkspaceView({
             activePath={activePath}
             discussion={discussion}
             onSelect={(next) => onDiscussionChange(next, activePath)}
-            onClose={() => {
-              setDiscussOpen(false);
-              onDiscussionChange(null, activePath);
-            }}
+            onClose={closeDiscussion}
+            onFilesChanged={(turnEnded) => void Promise.allSettled([diskSync.check(turnEnded), refreshFiles(), refreshStatus()])}
           />
         )}
       </div>
@@ -1303,20 +1297,7 @@ function LocalWorkspaceBar({
   onError: (msg: string | null) => void;
   rootPath: string | null;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  async function copyLocalPath(): Promise<void> {
-    onError(null);
-    try {
-      const { path } = await api.workspaces.localPath(area.id);
-      await navigator.clipboard.writeText(path);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    }
-  }
-
+  const { copied, copy: copyLocalPath } = useCopyLocalPath(area.id, onError);
   const removeArea = useRemoveWorkspace(area, onDeleted, onError);
 
   return (
@@ -1397,7 +1378,7 @@ function GitBar({
   rootPath: string | null;
 }) {
   const [busy, setBusy] = useState<"pull" | "push" | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy: copyLocalPath } = useCopyLocalPath(area.id, onError);
 
   const changeCount = status?.files.length ?? 0;
   const detached = status?.detached ?? false;
@@ -1405,18 +1386,6 @@ function GitBar({
   const unpublished = status !== null && status.upstream === null && !detached;
   const ahead = status?.ahead ?? 0;
   const merging = status?.merging ?? false;
-
-  async function copyLocalPath(): Promise<void> {
-    onError(null);
-    try {
-      const { path } = await api.workspaces.localPath(area.id);
-      await navigator.clipboard.writeText(path);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    }
-  }
 
   async function pull(): Promise<void> {
     setBusy("pull");
