@@ -23,7 +23,12 @@ def _cmd_set(args: argparse.Namespace) -> int:
     if not args.clear_color and not (args.color or "").strip():
         raise instances.InstanceError("--color needs a value; use --clear-color to drop it.")
     instance = instances.set_color(args.name, "" if args.clear_color else args.color)
-    shown = instance.color or "one derived from its name"
+    derived = (
+        "the Precursor logo's"
+        if instance.name == instances.DEFAULT
+        else "one derived from its name"
+    )
+    shown = instance.color or derived
     print(f"Instance {instance.name!r} now uses the colour {shown}.")
     print("  open windows show it on their next reload.")
     return 0
@@ -32,6 +37,10 @@ def _cmd_set(args: argparse.Namespace) -> int:
 def _cmd_rename(args: argparse.Namespace) -> int:
     # As the manager does: a login item moves with the name.
     instance = login_item.rename_with_login_item(args.old, args.new)
+    if instance.name == instances.DEFAULT:
+        print(f"Instance {instance.name!r} is now shown as {instance.shown_name!r}.")
+        print(f"  commands still name it {instances.DEFAULT!r} (`--instance {instances.DEFAULT}`).")
+        return 0
     print(f"Instance {args.old!r} is now {instance.name!r}.")
     print(f"  data directory: {instance.data_dir}")
     return 0
@@ -41,6 +50,7 @@ def _row(instance: instances.Instance) -> dict[str, object]:
     state, url = instances.state_of(instance)
     return {
         "name": instance.name,
+        "label": instance.shown_name,
         "port": instances.port_of(instance),
         "data_dir": instance.data_dir,
         "color": instance.color,
@@ -59,10 +69,13 @@ def _cmd_list(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(rows, indent=2))
         return 0
-    width = max(len(str(r["name"])) for r in rows)
-    for r in rows:
+    names = [
+        f"{r['name']} ({r['label']})" if r["label"] != r["name"] else str(r["name"]) for r in rows
+    ]
+    width = max(len(n) for n in names)
+    for name, r in zip(names, rows, strict=True):
         state = f"{r['state']}  {r['url'] or ''}".rstrip()
-        print(f"{r['name']!s:<{width}}  {r['port']!s:>5}  {state:<32}  {r['data_dir']}")
+        print(f"{name:<{width}}  {r['port']!s:>5}  {state:<32}  {r['data_dir']}")
     return 0
 
 
@@ -100,7 +113,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--color", help="Hex (#2f81f7) or a name: " + ", ".join(instances.NAMED_COLORS)
     )
     colour.add_argument(
-        "--clear-color", action="store_true", help="Back to the colour derived from its name."
+        "--clear-color",
+        action="store_true",
+        help="Back to the colour derived from its name (the plain logo for `default`).",
     )
     st.set_defaults(func=_cmd_set)
 
@@ -109,7 +124,11 @@ def build_parser() -> argparse.ArgumentParser:
     ls.set_defaults(func=_cmd_list)
 
     mv = sub.add_parser(
-        "rename", help="Rename a stopped instance (its data directory moves with it)."
+        "rename",
+        help=(
+            "Rename a stopped instance (its data directory moves with it). "
+            "`default` keeps its name and is shown as the new one."
+        ),
     )
     mv.add_argument("old")
     mv.add_argument("new", help="Lowercase letters, digits and dashes.")

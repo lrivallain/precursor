@@ -23,6 +23,7 @@ _MAX_HEIGHT = 640
 
 class QuickInstance(TypedDict):
     name: str
+    label: str
     is_default: bool
     color: str
     state: State
@@ -112,10 +113,10 @@ class QuickApi:
 
 def _describe(row: tray_instances.Row) -> QuickInstance:
     state, _error = state_of(row)
-    default = row.instance.name == instances.DEFAULT
     return {
         "name": row.instance.name,
-        "is_default": default,
-        "color": "" if default else row.instance.color,
+        "label": row.instance.shown_name,
+        "is_default": row.instance.name == instances.DEFAULT,
+        "color": row.instance.color,
         "state": state,
     }

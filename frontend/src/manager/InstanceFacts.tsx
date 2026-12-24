@@ -43,18 +43,16 @@ export function InstanceFacts({ row, manager }: { row: InstanceRow; manager: Man
         />
       </Fact>
       <Fact label="Colour">
-        {row.is_default ? (
-          <span className="text-xs text-muted">Keeps the Precursor logo.</span>
-        ) : (
-          <ColorPicker
-            // An uncoloured instance shows the colour derived from its name.
-            value={row.color || (logoColor(row) ?? "")}
-            named={snapshot?.named_colors ?? {}}
-            disabled={busy}
-            onChange={(color) => void run(name, (b) => b.set_color(name, color))}
-            onClear={row.color ? () => void run(name, (b) => b.set_color(name, "")) : undefined}
-          />
-        )}
+        <ColorPicker
+          // An uncoloured instance shows the colour derived from its name
+          // (`default`: none, it keeps the Precursor logo).
+          value={row.color || (logoColor(row) ?? "")}
+          named={snapshot?.named_colors ?? {}}
+          disabled={busy}
+          onChange={(color) => void run(name, (b) => b.set_color(name, color))}
+          onClear={row.color ? () => void run(name, (b) => b.set_color(name, "")) : undefined}
+          clearHint={row.is_default ? "Back to the Precursor logo" : undefined}
+        />
       </Fact>
     </div>
   );

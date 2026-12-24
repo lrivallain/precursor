@@ -59,7 +59,7 @@ def test_rename_keeps_the_registry_order() -> None:
 @pytest.mark.parametrize(
     ("old", "new", "match"),
     [
-        ("default", "x", "can't be renamed"),
+        ("default", "x", "keeps its name"),
         ("ghost", "x", "Unknown instance"),
         ("work", "personal", "already exists"),
         ("work", "Bad Name", "Invalid instance name"),
@@ -134,8 +134,8 @@ def test_cli_rename(capsys: pytest.CaptureFixture[str]) -> None:
     instances.add("work")
     assert instance_cli.main(["rename", "work", "office"]) == 0
     assert "'work' is now 'office'" in capsys.readouterr().out
-    assert instance_cli.main(["rename", "default", "x"]) == 1
-    assert "can't be renamed" in capsys.readouterr().err
+    assert instance_cli.main(["rename", "ghost", "x"]) == 1
+    assert "Unknown instance 'ghost'" in capsys.readouterr().err
 
 
 def test_suggest_port_is_what_add_would_pick(monkeypatch: pytest.MonkeyPatch) -> None:

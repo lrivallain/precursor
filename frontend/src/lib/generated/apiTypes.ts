@@ -3325,6 +3325,7 @@ export interface VersionInfo {
   commit: string | null;
   build_date: string | null;
   instance_name: string;
+  instance_label: string;
   instance_color: string;
   instance_count: number;
 }

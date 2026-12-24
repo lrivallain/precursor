@@ -72,6 +72,7 @@ def test_snapshot_describes_every_instance(monkeypatch: pytest.MonkeyPatch) -> N
     default, row = snapshot["instances"]
     assert row == {
         "name": "work",
+        "label": "work",
         "is_default": False,
         "port": 9100,
         "color": "#8b5cf6",
@@ -184,8 +185,7 @@ def test_add_colour_and_remove_return_the_new_list() -> None:
     assert _rows(manager.add("auto", None, ""))["auto"]["port"] == 9101
 
     assert _rows(manager.set_color("work", ""))["work"]["color"] == ""
-    with pytest.raises(instances.InstanceError, match="keeps the Precursor logo"):
-        manager.set_color("default", "red")
+    assert _rows(manager.set_color("default", "red"))["default"]["color"] == "#ef4444"
 
     data_dir = Path(rows["work"]["data_dir"])
     assert "work" not in _rows(manager.remove("work", True))

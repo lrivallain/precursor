@@ -13,7 +13,7 @@ import contextlib
 import time
 from collections.abc import Iterator
 
-from precursor.backend import autostart, instances, supervisor
+from precursor.backend import autostart, default_label, instances, supervisor
 from precursor.backend.instances import Instance
 
 # How long a dropped login item's process gets to exit before it is started
@@ -62,10 +62,10 @@ def rename_with_login_item(old: str, new: str) -> Instance:
     The item is lifted for the rename (``instances.rename`` refuses one) and
     registered again under ``new``, the instance left stopped; a failed rename
     puts it back under ``old``. ``precursor instance rename`` and the manager
-    both go through here.
+    both go through here. ``default`` keeps its name: it gets a label to show.
     """
     if old == instances.DEFAULT:
-        return instances.rename(old, new)  # refuses, with its own message
+        return default_label.set_label(new)  # only the name shown changes
     instance = instances.find(old)
     if instance is None:
         raise instances.InstanceError(f"Unknown instance {old!r}.")

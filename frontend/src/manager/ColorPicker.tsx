@@ -10,6 +10,8 @@ interface Props {
   onChange: (color: string) => void;
   /** Offered when given: back to the colour derived from the name. */
   onClear?: () => void;
+  /** The Clear button's hint, when it goes back to something else. */
+  clearHint?: string;
   disabled?: boolean;
 }
 
@@ -17,7 +19,7 @@ const RING = "outline outline-2 outline-offset-2 outline-text";
 const RAINBOW = "conic-gradient(#ef4444, #f59e0b, #22c55e, #06b6d4, #6366f1, #ec4899, #ef4444)";
 
 /** Named swatches, a custom colour (the native picker) and a hex field. */
-export function ColorPicker({ value, named, onChange, onClear, disabled }: Props) {
+export function ColorPicker({ value, named, onChange, onClear, clearHint, disabled }: Props) {
   const current = value.toLowerCase();
   const isNamed = Object.values(named).some((c) => c.toLowerCase() === current);
   return (
@@ -43,7 +45,7 @@ export function ColorPicker({ value, named, onChange, onClear, disabled }: Props
           disabled={disabled}
           onClick={onClear}
           className="text-xs text-muted hover:text-text"
-          data-tooltip="Back to the colour derived from its name"
+          data-tooltip={clearHint ?? "Back to the colour derived from its name"}
         >
           Clear
         </button>

@@ -14,8 +14,8 @@ import {
   type KeyPress,
 } from "./quickState";
 
-const DEFAULT: QuickInstance = { name: "default", is_default: true, color: "", state: "running" };
-const WORK: QuickInstance = { name: "work", is_default: false, color: "#f59e0b", state: "stopped" };
+const DEFAULT: QuickInstance = { name: "default", label: "default", is_default: true, color: "", state: "running" };
+const WORK: QuickInstance = { name: "work", label: "work", is_default: false, color: "#f59e0b", state: "stopped" };
 
 function snapshot(instance: string): QuickSnapshot {
   return { instances: [DEFAULT, WORK], instance, mode: "chat", shortcut: "⌥⇧Space", platform: "darwin" };

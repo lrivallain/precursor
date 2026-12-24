@@ -6,11 +6,14 @@ import { BUTTON, ERROR, FIELD, FIELD_BAD, PRIMARY } from "./ui";
 export function RenameField({
   name,
   taken,
+  reset,
   onSave,
   onCancel,
 }: {
   name: string;
   taken: string[];
+  /** A value always accepted, though the rules would refuse it (`default` for itself). */
+  reset?: string;
   /** Resolves to the error to show, or "" once renamed. */
   onSave: (name: string) => Promise<string>;
   onCancel: () => void;
@@ -19,7 +22,7 @@ export function RenameField({
   const [serverError, setServerError] = useState("");
   const [saving, setSaving] = useState(false);
   const value = draft.trim();
-  const problem = nameProblem(value, taken, name);
+  const problem = value === reset ? "" : nameProblem(value, taken, name);
   const error = problem || serverError;
 
   const save = async () => {

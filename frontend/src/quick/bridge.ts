@@ -7,8 +7,10 @@ export type QuickInstanceState = "running" | "stopped" | "error";
 
 export interface QuickInstance {
   name: string;
+  /** What to show for it: `default`'s label, else its name. */
+  label: string;
   is_default: boolean;
-  /** Registry colour; "" when none (always "" for `default`). */
+  /** Registry colour; "" when none. */
   color: string;
   state: QuickInstanceState;
 }

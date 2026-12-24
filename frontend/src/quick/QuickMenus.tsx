@@ -40,14 +40,14 @@ export function InstanceMenu({
           <span className={row.state === "running" ? "" : "opacity-50"}>
             <InstanceLogo row={row} size={20} />
           </span>
-          <span className="truncate">{row.name}</span>
+          <span className="truncate">{row.label}</span>
           <span className="text-[11px] text-muted">{digitHint(index, mac)}</span>
           <StateDot state={row.state} />
         </button>
       ))}
       {stopped && (
         <p className="mt-1 border-t border-border px-2 pb-0.5 pt-1.5 text-[11px] text-muted">
-          {stopped.name} is stopped: it starts when you send.
+          {stopped.label} is stopped: it starts when you send.
         </p>
       )}
     </div>

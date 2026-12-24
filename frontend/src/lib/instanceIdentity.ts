@@ -1,15 +1,22 @@
 // Which named instance (#569) serves this window, and how the UI marks it: a
 // title suffix, and the logo in its colour (favicon, in-app logos, a dot on
-// the avatar). Shown only when the registry has more than one instance; a lone
-// install looks as it always has.
+// the avatar). Shown when the registry has more than one instance, or when a
+// lone `default` was given a name or a colour; otherwise a lone install looks
+// as it always has.
 import type * as Api from "./generated/apiTypes";
 
 export interface InstanceIdentity {
+  /** The name to show: `default`'s label when it has one. */
   name: string;
   color: string;
+  /** Whether the logo takes `color`: `default` keeps the Precursor logo unless given a colour. */
+  tinted: boolean;
 }
 
-type IdentityFields = Pick<Api.VersionInfo, "instance_name" | "instance_color" | "instance_count">;
+type IdentityFields = Pick<
+  Api.VersionInfo,
+  "instance_name" | "instance_label" | "instance_color" | "instance_count"
+>;
 
 /** The sky between the logo's two gradient stops: the plain logo's colour. */
 export const LOGO_COLOR = "#0ea5e9";
@@ -36,18 +43,27 @@ export function instanceColor(name: string, color: string | null | undefined): s
   return color && HEX.test(color) ? color : paletteColor(name);
 }
 
+/** Whether `default` was given a name or a colour: a lone one shows them too. */
+function customisedDefault(name: string, label: string, coloured: boolean): boolean {
+  return name === "default" && (label !== name || coloured);
+}
+
 export function instanceIdentity(info: Partial<IdentityFields> | null): InstanceIdentity | null {
   const name = info?.instance_name ?? "";
-  if (!name || (info?.instance_count ?? 1) <= 1) return null;
-  return { name, color: instanceColor(name, info?.instance_color) };
+  if (!name) return null;
+  const label = info?.instance_label || name;
+  const coloured = isHexColor(info?.instance_color ?? "");
+  if ((info?.instance_count ?? 1) <= 1 && !customisedDefault(name, label, coloured)) return null;
+  const color = instanceColor(name, info?.instance_color);
+  return { name: label, color, tinted: name !== "default" || coloured };
 }
 
 /**
  * The colour to tint the logo and the browser chrome with: none for the
- * `default` instance, which keeps the Precursor logo.
+ * `default` instance, which keeps the Precursor logo unless it was given a colour.
  */
 export function logoTint(identity: InstanceIdentity | null): string | null {
-  return identity && identity.name !== "default" ? identity.color : null;
+  return identity?.tinted ? identity.color : null;
 }
 
 /** `title` with the instance's name last, e.g. `Chats · Precursor · work`. */

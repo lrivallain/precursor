@@ -26,6 +26,7 @@ function row(name: string, port: number, color: string, extra: Partial<InstanceR
   const dir = name === "default" ? HOME : `${HOME}/instances/${name}`;
   return {
     name,
+    label: name,
     is_default: name === "default",
     port,
     color,
@@ -55,7 +56,7 @@ const wait = () => new Promise((resolve) => setTimeout(resolve, DELAY_MS));
 
 export function fakeBridge(): ManagerBridge {
   let rows: InstanceRow[] = [
-    running(row("default", 9000, "", { login_item: true })),
+    running(row("default", 9000, "", { login_item: true, label: "home" })),
     running(row("work", 9100, "#8b5cf6")),
     row("personal", 9001, "#22c55e"),
     row("lab", 9200, "", {
@@ -120,6 +121,7 @@ export function fakeBridge(): ManagerBridge {
       }),
     rename: (old, name) =>
       changed(() => {
+        if (old === "default") return update(old, (r) => ({ ...r, label: name }));
         stoppedOnly(old, "renamed");
         const problem = nameProblem(name, rows.map((r) => r.name), old);
         if (problem) throw new Error(problem);

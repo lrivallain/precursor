@@ -72,19 +72,19 @@ function enterAction(e: KeyPress, command: boolean): KeyAction | null {
 
 /** The text area's placeholder. */
 export function placeholder(mode: Mode, instance: QuickInstance | null): string {
-  const where = instance ? ` on ${instance.name}` : "";
+  const where = instance ? ` on ${instance.label}` : "";
   return mode === "agent" ? `A task for an agent${where}…` : `New chat${where}…`;
 }
 
 /** Why Agent mode can't be used on this instance, or "" when it can (or can't be known yet). */
 export function agentBlocker(instance: QuickInstance | null, context: InstanceContext | null): string {
   if (!instance || !context?.running) return "";
-  return context.agents_enabled ? "" : `Agents mode is off on ${instance.name}: turn it on in its Settings.`;
+  return context.agents_enabled ? "" : `Agents mode is off on ${instance.label}: turn it on in its Settings.`;
 }
 
 /** The busy line while sending: a stopped instance starts first. */
 export function sendingLabel(instance: QuickInstance | null): string {
-  return instance?.state === "stopped" ? `Starting ${instance.name}…` : "Sending…";
+  return instance?.state === "stopped" ? `Starting ${instance.label}…` : "Sending…";
 }
 
 /** The ⌘1-9 hint of the instance at `index`, or "" past the ninth. */

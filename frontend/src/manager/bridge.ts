@@ -6,10 +6,13 @@ import { errorMessage, watchPywebview, type Listener, type PywebviewHost } from 
 export type InstanceState = "running" | "stopped" | "error";
 
 export interface InstanceRow {
+  /** What commands and the bridge's calls name it by. */
   name: string;
+  /** What to show for it: `default`'s label, else its name. */
+  label: string;
   is_default: boolean;
   port: number;
-  /** Registry colour; "" when none (always "" for `default`). */
+  /** Registry colour; "" when none. */
   color: string;
   /** "error": its settings or `.env` can't be read. */
   state: InstanceState;
