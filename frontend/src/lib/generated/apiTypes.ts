@@ -365,6 +365,7 @@ export interface AgentRuntimeStatus {
   runtime_started: boolean;
   start_error: string | null;
   cli_outdated: boolean;
+  cli_missing: boolean;
   sdk_installed: boolean;
   cli_path: string | null;
   can_install_cli: boolean;

@@ -46,6 +46,9 @@ How the on/off switch behaves:
   upgrade), setup offers to install the CLI version the SDK expects. Once
   installed it takes precedence over the one on `PATH`. A `COPILOT_CLI_PATH`
   override still wins, so setup asks you to update or unset it instead.
+- If the `copilot` it started is only a launcher with no CLI behind it ("GitHub
+  Copilot CLI was not found"), setup treats the CLI as missing and offers the
+  same install.
 - Turning Agents off hides its settings and blueprints without clearing them.
   [Timeline retention](/features/storage) stays visible while archived events
   exist, because its sweep keeps running.
@@ -62,7 +65,9 @@ Precursor resolves the runtime read-only, taking the first of:
 1. `COPILOT_CLI_PATH`, if it points at an existing file.
 2. The SDK download cache (`~/Library/Caches/copilot-sdk` on macOS,
    `~/.cache/copilot-sdk` on Linux).
-3. A `copilot` executable on `PATH`.
+3. A `copilot` executable on `PATH`. VS Code's Copilot launcher (its
+   `copilot-shim` folder) is skipped: it isn't the CLI. If your CLI is only
+   reachable through that launcher, point `COPILOT_CLI_PATH` at the CLI itself.
 
 **Settings → Agents** shows which binary is in use. If none resolves, install the
 [Copilot CLI](https://github.com/github/copilot-cli) or set `COPILOT_CLI_PATH`.

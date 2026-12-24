@@ -599,6 +599,9 @@ class AgentRuntimeStatus(BaseModel):
     # The start failed because the CLI speaks an older protocol than the SDK:
     # installing the SDK's own CLI fixes it.
     cli_outdated: bool = False
+    # The start failed because the `copilot` it ran is a launcher with no CLI
+    # behind it: installing the SDK's own CLI fixes it too.
+    cli_missing: bool = False
     sdk_installed: bool = True
     cli_path: str | None = None
     # Whether the panel can offer to download the CLI, and why not when it can't.

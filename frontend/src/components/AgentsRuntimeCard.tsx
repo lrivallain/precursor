@@ -29,7 +29,10 @@ export function AgentsRuntimeCard({
   const awaitingRestart =
     enabled && job?.state === "succeeded" && !job.runtime_started && !status?.available;
   const outdated = Boolean(status?.cli_outdated) && !running;
-  const needsRestart = enabled && status?.available && !status.runtime_started && !running && !outdated;
+  const missing = Boolean(status?.cli_missing) && !running;
+  // Installing the SDK's own CLI fixes the start: it takes precedence once cached.
+  const installFixes = outdated || missing;
+  const needsRestart = enabled && status?.available && !status.runtime_started && !running && !installFixes;
 
   async function install(): Promise<void> {
     if (
@@ -120,7 +123,7 @@ export function AgentsRuntimeCard({
           <p role="alert" className="text-[12px] text-red-500">{status.unavailable_reason}</p>
         )
       )}
-      {status?.available && !running && !needsRestart && !outdated && !statusError && !loading && (
+      {status?.available && !running && !needsRestart && !installFixes && !statusError && !loading && (
         <p className="flex items-center gap-1.5 text-[12px] text-emerald-700 dark:text-emerald-300">
           <CheckCircle2 size={13} />
           {enabled
@@ -141,7 +144,14 @@ export function AgentsRuntimeCard({
           didn&apos;t start. Install the CLI version the SDK expects; your current one is left as is.
         </p>
       )}
-      {(needsRestart || outdated) && status?.start_error && (
+      {missing && (
+        <p className="text-[12px] text-amber-700 dark:text-amber-300">
+          The <code className="font-mono">copilot</code> Precursor found had no Copilot CLI to
+          run, so the runtime didn&apos;t start. Install the CLI here; your current
+          {" "}<code className="font-mono">copilot</code> is left as is.
+        </p>
+      )}
+      {(needsRestart || installFixes) && status?.start_error && (
         <p role="alert" className="break-words font-mono text-[11px] text-red-500">{status.start_error}</p>
       )}
       {status?.cli_path && status.available && (
@@ -164,7 +174,7 @@ export function AgentsRuntimeCard({
       {error && <p role="alert" className="text-[12px] text-red-500">{error}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
-        {status?.can_install_cli && (!status.available || outdated) && !awaitingRestart && (
+        {status?.can_install_cli && (!status.available || installFixes) && !awaitingRestart && (
           <button
             type="button"
             onClick={() => void install()}
@@ -175,7 +185,7 @@ export function AgentsRuntimeCard({
             Install the Copilot CLI (~100 MB)
           </button>
         )}
-        {(needsRestart || outdated) && (
+        {(needsRestart || installFixes) && (
           <button
             type="button"
             onClick={() => void retryStart()}

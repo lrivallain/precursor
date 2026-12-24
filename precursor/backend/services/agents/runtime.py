@@ -60,7 +60,8 @@ def runtime_binary_path() -> str | None:
     2. The SDK's own download cache, which is what it would use next.
     3. A ``copilot`` executable on ``PATH`` — a system-wide CLI install (Homebrew,
        npm, the official installer) is a perfectly good runtime, and ignoring it
-       is what made a working machine report "unavailable".
+       is what made a working machine report "unavailable". VS Code's Copilot
+       launcher is skipped (:func:`cli_on_path`).
 
     Only step 2 reaches into SDK internals, and it is guarded: the env var and
     ``PATH`` steps keep working even if the SDK moves its private symbols again.
@@ -73,10 +74,32 @@ def runtime_binary_path() -> str | None:
     cached = sdk_cached_cli_path()
     if cached:
         return cached
-    # `which` already screens for an executable file. A same-named binary that
-    # isn't the Copilot CLI would fail loudly when the manager starts the client,
-    # which is a better outcome than declaring the runtime missing outright.
-    return shutil.which(_CLI_EXECUTABLE)
+    return cli_on_path()
+
+
+# VS Code puts its Copilot launcher on `PATH` in a folder of this name. Without
+# the CLI installed it prints how to install it and exits with code 127, so
+# taking it for the CLI failed every start (#690).
+_VSCODE_SHIM_DIR = "copilot-shim"
+
+
+def cli_on_path() -> str | None:
+    """The first ``copilot`` executable on ``PATH`` that isn't VS Code's launcher.
+
+    Looked up one ``PATH`` entry at a time, so a real CLI listed after the
+    launcher still resolves. Any other same-named binary that isn't the CLI
+    fails when the manager starts the client, where :mod:`.startup` explains
+    it; that beats declaring the runtime missing outright.
+    """
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry or Path(entry).name.lower() == _VSCODE_SHIM_DIR:
+            continue
+        found = shutil.which(_CLI_EXECUTABLE, path=entry)
+        # Checked again on the file found: a link to the launcher, or Windows
+        # trying the current directory first, gets past the entry's name.
+        if found and Path(found).resolve().parent.name.lower() != _VSCODE_SHIM_DIR:
+            return found
+    return None
 
 
 def cli_path_override() -> str | None:
