@@ -24,6 +24,13 @@ Applied to what the model sees, never to the transcript:
 **Max tokens per tool result** and **Max input tokens per request** still apply afterwards;
 past the budget, the oldest turns are dropped without a summary.
 
+**Photos you attach** count as vision input, a fixed ~4,800 tokens each whatever their file
+size, not as the length of their encoded data. A photo and its question stay in front of the
+model while it calls tools; like any turn, they can still be dropped once the budget fills.
+Older photos are also bounded by size: past ~20 MB of images in one request, the oldest are no
+longer resent (their text stays, with a note). The photo of the message being answered is
+always sent.
+
 ## Compacting a topic or chat
 
 Run **`/compact [focus]`** or click **Compact context** in the conversation stats panel. The
