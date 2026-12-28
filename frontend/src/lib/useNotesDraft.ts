@@ -10,6 +10,7 @@ import {
   splitSupportedAttachmentFiles,
   unsupportedAttachmentMessage,
 } from "./attachments";
+import { shrinkImage } from "./imageDownscale";
 import type {
   Message,
   NoteDraftAttachment,
@@ -241,7 +242,7 @@ export function useNotesDraft({
     try {
       for (const file of supported) {
         try {
-          const att = await notesApi.uploadAttachment(file);
+          const att = await notesApi.uploadAttachment(await shrinkImage(file));
           setPendingNotes((p) => (p ? { ...p, attachments: [...p.attachments, att] } : p));
         } catch (err) {
           setPendingNotes((p) =>

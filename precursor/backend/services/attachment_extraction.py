@@ -14,7 +14,6 @@ from __future__ import annotations
 import base64
 import io
 import logging
-import os
 import re
 import zipfile
 from xml.etree import ElementTree as ET
@@ -26,7 +25,8 @@ from precursor.backend.services.app_settings import (
     DEFAULT_LLM_MAX_ATTACHMENT_CHARS,
     MAX_ATTACHMENT_CHARS,
 )
-from precursor.backend.services.blob_store import read_blob, sidecar_path
+from precursor.backend.services.blob_store import read_blob, sidecar_path, write_sidecar
+from precursor.backend.services.image_downscale import model_image, warm_model_image
 from precursor.backend.services.image_uploads import is_text_attachment_mime
 
 logger = logging.getLogger(__name__)
@@ -42,7 +42,8 @@ _PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.prese
 
 
 def attachments_to_image_urls(atts: list[Attachment]) -> list[str]:
-    """Inline image attachments as ``data:`` URLs for vision-capable providers."""
+    """Inline image attachments as ``data:`` URLs for vision-capable providers,
+    downscaled to what every provider takes (see :func:`model_image`)."""
     urls: list[str] = []
     for a in atts:
         try:
@@ -50,8 +51,9 @@ def attachments_to_image_urls(atts: list[Attachment]) -> list[str]:
         except FileNotFoundError:
             logger.warning("Attachment blob %s missing; skipping image", a.sha256)
             continue
+        mime, raw = model_image(a.sha256, a.mime, raw)
         b64 = base64.b64encode(raw).decode("ascii")
-        urls.append(f"data:{a.mime};base64,{b64}")
+        urls.append(f"data:{mime};base64,{b64}")
     return urls
 
 
@@ -191,16 +193,10 @@ def _extract_text_from_bytes(mime: str, data: bytes) -> str:
 
 
 def _write_text_cache(sha256: str, text: str) -> None:
-    dest = sidecar_path(sha256, _TEXT_CACHE_SUFFIX)
-    tmp = dest.with_name(f"{dest.name}.{os.getpid()}.tmp")
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, dest)
+        write_sidecar(sha256, _TEXT_CACHE_SUFFIX, text.encode("utf-8"))
     except OSError:
         logger.warning("Could not cache extracted text for %s", sha256, exc_info=True)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def _cached_text(sha256: str, mime: str) -> str:
@@ -233,12 +229,15 @@ def extract_attachment_text(att: Attachment) -> str:
 
 
 def warm_attachment_text_cache(docs: list[tuple[str, str]]) -> None:
-    """Extract (and cache) the text of each ``(sha256, mime)`` document.
+    """Extract (and cache) the text of each ``(sha256, mime)`` document, and the
+    model's copy of each image (a large photo takes a moment to downscale).
 
     Takes plain values rather than ORM rows so it is safe to run in a thread.
     """
     for sha256, mime in docs:
-        if not mime.startswith("image/"):
+        if mime.startswith("image/"):
+            warm_model_image(sha256, mime)
+        else:
             _cached_text(sha256, mime)
 
 

@@ -76,6 +76,11 @@ dependencies = [
     "microsoft-copilot-sdk>=2.0.1,<3",
     "python-multipart>=0.0.32",
     "pypdf>=6.13",
+    # Shrinks image attachments to what every model provider takes (GitHub
+    # Copilot refuses ~3 MB and over) when one reaches a turn unresized: a
+    # plugin's or an API client's upload, or one stored before the browser
+    # learned to downscale. Already in the `tray` extra.
+    "pillow>=11.0",
     "pyyaml>=6.0",
     # Windows ships no IANA time-zone database, so ``zoneinfo`` (used by the
     # ``get_datetime`` / ``convert_timezone`` MCP tools) needs this package there.

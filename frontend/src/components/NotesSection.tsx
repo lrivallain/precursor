@@ -2,6 +2,7 @@ import { Check, Eye, Loader2, Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CopyableMarkdown } from "./CopyableMarkdown";
 import { RefineTextarea } from "./RefineTextarea";
+import { shrinkImage } from "../lib/imageDownscale";
 import type { MeetingAttachment } from "../lib/types";
 
 interface Props {
@@ -64,7 +65,7 @@ export function NotesSection({ text, setText, saving, saved, onUpload, defaultPr
     for (const file of files) {
       setUploading((n) => n + 1);
       try {
-        const att = await onUpload(file);
+        const att = await onUpload(await shrinkImage(file));
         if (att) {
           const label = att.original_filename || "attachment";
           insertSnippet(`${att.is_image ? "!" : ""}[${label}](${att.url})\n`);

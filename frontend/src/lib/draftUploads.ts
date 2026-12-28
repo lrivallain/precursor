@@ -1,5 +1,6 @@
 import { splitSupportedAttachmentFiles, unsupportedAttachmentMessage } from "./attachments";
 import type { ComposerDraftStore } from "./composerDraftStore";
+import { isShrinkable, shrinkImage } from "./imageDownscale";
 import type { Attachment } from "./types";
 
 export interface DraftUploadDeps {
@@ -31,7 +32,8 @@ export async function uploadDraftFiles(
   const uploads = supported.map(() => store.startUpload(key));
   for (const [i, file] of supported.entries()) {
     try {
-      const att = await upload(file);
+      // Only a large image waits on the canvas: anything else starts uploading at once.
+      const att = await upload(isShrinkable(file) ? await shrinkImage(file) : file);
       if (!uploads[i].add(att)) void remove(att.id).catch(() => {});
     } catch (err) {
       uploads[i].fail((err as Error).message || "Upload failed");

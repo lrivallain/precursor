@@ -46,6 +46,18 @@ def sidecar_path(sha256: str, suffix: str) -> Path:
     return blob_path(sha256).with_name(f"{sha256}.{suffix}")
 
 
+def write_sidecar(sha256: str, suffix: str, data: bytes) -> None:
+    """Write a sidecar of ``sha256`` atomically (raises ``OSError``)."""
+    dest = sidecar_path(sha256, suffix)
+    tmp = dest.with_name(f"{dest.name}.{os.getpid()}.tmp")
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(data)
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def write_blob(data: bytes) -> str:
     """Persist ``data`` and return its SHA-256 key.
 
