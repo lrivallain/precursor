@@ -1,0 +1,1 @@
+- **Photos stay visible to the model after a tool call.** A picture's size was counted as if it were text, so a phone photo looked like ~200k tokens and the turn's own message (photo and question) was dropped as soon as a tool result came back: the model then said it saw no attachment.

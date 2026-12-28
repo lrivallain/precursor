@@ -26,8 +26,10 @@ from precursor.backend.models.message import (
 from precursor.backend.services import compaction as compaction_mod
 from precursor.backend.services import events as events_mod
 from precursor.backend.services.context_budget import (
+    IMAGE_TOKENS,
     STALE_TOOL_RESULT_MIN_CHARS,
     elide_stale_tool_results,
+    estimate_tokens,
     strip_inline_binaries,
     trim_messages,
 )
@@ -92,6 +94,31 @@ def test_trim_messages_strips_binaries_from_tool_results() -> None:
     )
     assert _B64 not in out[1].content
     assert _B64 in tool.content  # the caller's message is not mutated
+
+
+def test_trim_messages_keeps_a_photo_prompt_after_a_tool_round() -> None:
+    # A ~500 KB phone photo: its data URL must not count as ~200k tokens, or the
+    # round after a tool call drops the prompt (image and text) it answers.
+    photo = "data:image/jpeg;base64," + "A" * 680_000
+    prompt = ChatMessage(role="user", content="what is this?", image_urls=[photo])
+    out = trim_messages(
+        [
+            ChatMessage(role="system", content="sys"),
+            prompt,
+            ChatMessage(
+                role="assistant",
+                content="",
+                tool_calls=[{"id": "c1", "type": "function", "function": {"name": "search"}}],
+            ),
+            ChatMessage(role="tool", content="found", tool_call_id="c1"),
+        ],
+        max_input_tokens=32_000,
+        per_message_max_tokens=8_000,
+    )
+    assert prompt in out
+    assert estimate_tokens(prompt) == IMAGE_TOKENS + estimate_tokens(
+        ChatMessage(role="user", content="what is this?")
+    )
 
 
 def _turn(n: int, result: str) -> list[ChatMessage]:

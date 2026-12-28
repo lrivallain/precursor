@@ -43,6 +43,11 @@ from precursor.backend.services.llm.base import ChatMessage
 _CHARS_PER_TOKEN = 3
 # Fixed per-message overhead (role, delimiters) the provider adds.
 _MESSAGE_OVERHEAD_TOKENS = 8
+# What one image costs the model. Providers bill an image by its pixels after
+# their own downscale (Anthropic tops out near 1,600 tokens, OpenAI lower), not
+# by its base64: counting the data URL's characters priced a phone photo at
+# ~200k tokens, so the turn's own prompt was trimmed away after a tool round.
+IMAGE_TOKENS = 1_600
 
 
 def estimate_tokens(message: ChatMessage) -> int:
@@ -50,9 +55,11 @@ def estimate_tokens(message: ChatMessage) -> int:
     chars = len(message.content or "")
     if message.tool_calls:
         chars += len(json.dumps(message.tool_calls, default=str))
-    for url in message.image_urls:
-        chars += len(url)
-    return chars // _CHARS_PER_TOKEN + _MESSAGE_OVERHEAD_TOKENS
+    return (
+        chars // _CHARS_PER_TOKEN
+        + len(message.image_urls) * IMAGE_TOKENS
+        + _MESSAGE_OVERHEAD_TOKENS
+    )
 
 
 def estimate_total_tokens(messages: list[ChatMessage]) -> int:
