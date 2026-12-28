@@ -47,11 +47,10 @@ def attachments_to_image_urls(atts: list[Attachment]) -> list[str]:
     urls: list[str] = []
     for a in atts:
         try:
-            raw = read_blob(a.sha256)
+            mime, raw = model_image(a.sha256, a.mime)
         except FileNotFoundError:
             logger.warning("Attachment blob %s missing; skipping image", a.sha256)
             continue
-        mime, raw = model_image(a.sha256, a.mime, raw)
         b64 = base64.b64encode(raw).decode("ascii")
         urls.append(f"data:{mime};base64,{b64}")
     return urls
@@ -236,7 +235,7 @@ def warm_attachment_text_cache(docs: list[tuple[str, str]]) -> None:
     """
     for sha256, mime in docs:
         if mime.startswith("image/"):
-            warm_model_image(sha256, mime)
+            warm_model_image(sha256)
         else:
             _cached_text(sha256, mime)
 

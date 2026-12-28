@@ -6,9 +6,11 @@ downscales photos before upload (``frontend/src/lib/imageDownscale.ts``); this
 is the guard for images that don't come through it: a plugin's or an API
 client's upload, or one stored before the browser did.
 
-The shrunk copy is cached beside its blob (``<sha256>.model-v1.<ext>``), since
-history hydration replays every past image on every turn. Warm it off the event
-loop with :func:`warm_model_image`.
+The outcome is cached beside the blob, since history hydration replays every
+past image on every turn: the smaller copy (``<sha256>.model-v1.jpg`` or
+``.png``), or an empty ``<sha256>.model-v1.keep`` when the original is sent (it
+fits, or can't be decoded). Warm it off the event loop with
+:func:`warm_model_image`.
 """
 
 from __future__ import annotations
@@ -23,53 +25,52 @@ from precursor.backend.services.blob_store import blob_path, read_blob, sidecar_
 logger = logging.getLogger(__name__)
 
 MAX_IMAGE_SIDE = 2048
-# Under Copilot's 3 MB with room to spare; the browser aims at the same size.
-MAX_IMAGE_BYTES = int(2.5 * 1024 * 1024)
+# Under Copilot's 3 MB (3,145,728) even once base64-encoded; the browser aims
+# at the same size.
+MAX_IMAGE_BYTES = int(2.25 * 1024 * 1024)
 # Images this small are sent as they are, without being decoded.
 SMALL_IMAGE_BYTES = 512 * 1024
+# Decoding more pixels than this (after a JPEG's reduced decode) would take
+# hundreds of MB; such an image is sent as it is.
+MAX_DECODE_PIXELS = 50_000_000
 _JPEG_QUALITIES = (85, 75, 60)
 
 # Bump when the output changes, to invalidate the cached copies.
 _CACHE_SUFFIX = "model-v1"
+_KEEP = "keep"
 _EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg"}
 _MIME_BY_EXTENSION = {ext: mime for mime, ext in _EXTENSIONS.items()}
 
 
-def model_image(sha256: str, mime: str, data: bytes) -> tuple[str, bytes]:
-    """The ``(mime, bytes)`` to send a model for the image blob ``sha256``.
+def model_image(sha256: str, mime: str) -> tuple[str, bytes]:
+    """The ``(mime, bytes)`` to send a model for the stored image ``sha256``.
 
-    ``data`` itself when it is small enough or can't be decoded; else a copy at
+    The original when it is small enough or can't be decoded; else a copy at
     most :data:`MAX_IMAGE_SIDE` px on its long side and about
-    :data:`MAX_IMAGE_BYTES`, cached on disk. Blocking (decode and resize).
+    :data:`MAX_IMAGE_BYTES`. Blocking (file I/O, and the first time a decode
+    and resize). Raises ``FileNotFoundError`` for a missing blob.
     """
-    if len(data) <= SMALL_IMAGE_BYTES:
-        return mime, data
-    cached = _read_cache(sha256)
-    if cached is not None:
-        return cached
-    shrunk = shrink_image(data)
-    if shrunk is None:
-        return mime, data
-    try:
-        write_sidecar(sha256, f"{_CACHE_SUFFIX}.{_EXTENSIONS[shrunk[0]]}", shrunk[1])
-    except OSError:
-        logger.warning("Could not cache the downscaled image %s", sha256, exc_info=True)
-    return shrunk
+    if blob_path(sha256).stat().st_size > SMALL_IMAGE_BYTES:
+        cached = _read_cache(sha256)
+        if cached is None:
+            cached = _compute(sha256)
+        if isinstance(cached, tuple):
+            return cached
+    return mime, read_blob(sha256)
 
 
-def warm_model_image(sha256: str, mime: str) -> None:
-    """Compute (and cache) :func:`model_image` of a stored blob ahead of the turn."""
+def warm_model_image(sha256: str) -> None:
+    """Compute (and cache) what :func:`model_image` sends, ahead of the turn."""
     try:
-        if blob_path(sha256).stat().st_size <= SMALL_IMAGE_BYTES or _read_cache(sha256):
-            return
-        model_image(sha256, mime, read_blob(sha256))
+        if blob_path(sha256).stat().st_size > SMALL_IMAGE_BYTES and _read_cache(sha256) is None:
+            _compute(sha256)
     except FileNotFoundError:
         return
 
 
 def shrink_image(data: bytes) -> tuple[str, bytes] | None:
     """A smaller ``(mime, bytes)`` copy of the image ``data``, or ``None`` when
-    it already fits (or isn't an image Pillow can read: HEIC, SVG, corrupt)."""
+    it already fits or can't be shrunk (HEIC, SVG, corrupt, too many pixels)."""
     try:
         with Image.open(io.BytesIO(data)) as img:
             width, height = img.size
@@ -78,18 +79,54 @@ def shrink_image(data: bytes) -> tuple[str, bytes] | None:
             keep_png = img.format in ("PNG", "GIF")
             # A JPEG decodes straight at a fraction of its size: much faster.
             img.draft(None, _fit(width, height))
+            if img.size[0] * img.size[1] > MAX_DECODE_PIXELS:
+                logger.warning(
+                    "Image of %dx%d px is too large to downscale; sending it as is", *img.size
+                )
+                return None
             # The first frame of an animation, the right way up.
-            frame = ImageOps.exif_transpose(img)
+            frame = _eight_bit(ImageOps.exif_transpose(img))
             frame.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE), Image.Resampling.LANCZOS)
             return _encode(frame, keep_png=keep_png)
-    except (OSError, ValueError, Image.DecompressionBombError):
+    except Exception:  # a turn must never fail on an image: send it as it is
         logger.warning("Could not downscale an image attachment; sending it as is", exc_info=True)
         return None
+
+
+def _compute(sha256: str) -> tuple[str, bytes] | str:
+    shrunk = shrink_image(read_blob(sha256))
+    suffix = f"{_CACHE_SUFFIX}.{_EXTENSIONS[shrunk[0]] if shrunk else _KEEP}"
+    try:
+        write_sidecar(sha256, suffix, shrunk[1] if shrunk else b"")
+    except OSError:
+        logger.warning("Could not cache the model's copy of image %s", sha256, exc_info=True)
+    return shrunk or _KEEP
+
+
+def _read_cache(sha256: str) -> tuple[str, bytes] | str | None:
+    """The cached copy, :data:`_KEEP` for "send the original", or ``None``."""
+    if sidecar_path(sha256, f"{_CACHE_SUFFIX}.{_KEEP}").exists():
+        return _KEEP
+    for ext, mime in _MIME_BY_EXTENSION.items():
+        try:
+            return mime, sidecar_path(sha256, f"{_CACHE_SUFFIX}.{ext}").read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            logger.warning("Unreadable cached copy of image %s", sha256, exc_info=True)
+    return None
 
 
 def _fit(width: int, height: int) -> tuple[int, int]:
     scale = min(1.0, MAX_IMAGE_SIDE / max(width, height))
     return max(1, round(width * scale)), max(1, round(height * scale))
+
+
+def _eight_bit(img: Image.Image) -> Image.Image:
+    """A 16- or 32-bit grayscale image scaled to 8 bits (a plain convert clips it)."""
+    if img.mode.startswith("I"):
+        return img.convert("I").point(lambda v: v * (1 / 256)).convert("L")
+    return img
 
 
 def _encode(img: Image.Image, *, keep_png: bool) -> tuple[str, bytes]:
@@ -124,14 +161,3 @@ def _save(img: Image.Image, fmt: str, **options: int) -> bytes:
     out = io.BytesIO()
     img.save(out, fmt, optimize=True, **options)
     return out.getvalue()
-
-
-def _read_cache(sha256: str) -> tuple[str, bytes] | None:
-    for ext, mime in _MIME_BY_EXTENSION.items():
-        try:
-            return mime, sidecar_path(sha256, f"{_CACHE_SUFFIX}.{ext}").read_bytes()
-        except FileNotFoundError:
-            continue
-        except OSError:
-            logger.warning("Unreadable downscaled image for %s", sha256, exc_info=True)
-    return None

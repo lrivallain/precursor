@@ -22,14 +22,15 @@ Model providers cap the size of one image (GitHub Copilot refuses about 3 MB and
 phone photo is often 3–8 MB. So the browser shrinks a large image before uploading it: at most
 **2048 px** on its long side, re-encoded as a JPEG (a PNG screenshot stays a PNG when that is
 small enough, transparency included). Images under 512 KB, GIFs and SVGs are uploaded as they
-are. Re-encoding also strips the photo's EXIF data, location included, after applying its
+are. A HEIC photo is converted to JPEG whatever its size, where the browser can decode it
+(Safari). Re-encoding also strips the photo's EXIF data, location included, after applying its
 orientation.
 
 Images that reach a turn without going through the browser (a plugin's or an API client's
 upload, or one attached before this change) are shrunk the same way on the server before they
-are sent to the model. The stored file keeps its original size; the smaller copy is cached
-next to it (`<sha256>.model-v1.jpg` or `.png`). Formats the server can't read (HEIC) are sent
-as they are.
+are sent to the model; a GIF that is too large is sent as a still of its first frame. The
+stored file keeps its original size; the smaller copy is cached next to it
+(`<sha256>.model-v1.jpg` or `.png`). An image the server can't decode is sent as it is.
 
 Scanned (image-only) PDFs have no text layer and there is no OCR: the model only learns that
 the file has no extractable text.

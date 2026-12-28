@@ -55,7 +55,7 @@ def test_a_phone_photo_is_downscaled_under_the_limit() -> None:
     photo = _encode(_noise(3000, 2250), "JPEG", quality=95)
     assert len(photo) > downscale.MAX_IMAGE_BYTES
 
-    mime, data = downscale.model_image("abc", "image/jpeg", photo)
+    mime, data = downscale.model_image(write_blob(photo), "image/jpeg")
 
     assert mime == "image/jpeg"
     assert len(data) <= downscale.MAX_IMAGE_BYTES
@@ -64,11 +64,14 @@ def test_a_phone_photo_is_downscaled_under_the_limit() -> None:
 
 def test_small_or_fitting_images_are_sent_as_they_are() -> None:
     small = _encode(_noise(200, 200), "PNG")
-    assert downscale.model_image("s", "image/png", small) == ("image/png", small)
+    assert downscale.model_image(write_blob(small), "image/png") == ("image/png", small)
 
     fits = _encode(_noise(800, 600), "JPEG", quality=95)
     assert len(fits) > downscale.SMALL_IMAGE_BYTES
-    assert downscale.shrink_image(fits) is None
+    sha = write_blob(fits)
+    assert downscale.model_image(sha, "image/jpeg") == ("image/jpeg", fits)
+    # The verdict is remembered, so later turns don't decode it again.
+    assert sidecar_path(sha, "model-v1.keep").exists()
 
 
 def test_the_exif_orientation_is_applied() -> None:
@@ -76,7 +79,7 @@ def test_the_exif_orientation_is_applied() -> None:
     exif[0x0112] = 6  # rotated 90°: the stored landscape frame is a portrait photo
     photo = _encode(_noise(4000, 3000), "JPEG", quality=90, exif=exif.tobytes())
 
-    _mime, data = downscale.model_image("rot", "image/jpeg", photo)
+    _mime, data = downscale.model_image(write_blob(photo), "image/jpeg")
 
     assert _decode(data).size == (1536, 2048)
 
@@ -102,16 +105,44 @@ def test_a_png_photo_that_stays_too_big_becomes_a_jpeg_on_white() -> None:
     data = _encode(photo, "PNG")
     assert len(data) > downscale.MAX_IMAGE_BYTES
 
-    mime, out = downscale.model_image("big", "image/png", data)
+    mime, out = downscale.model_image(write_blob(data), "image/png")
 
     assert mime == "image/jpeg"
     assert len(out) <= downscale.MAX_IMAGE_BYTES
     assert _decode(out).mode == "RGB"
 
 
-def test_what_pillow_cannot_read_is_sent_as_is() -> None:
+def test_what_pillow_cannot_read_is_sent_as_is_and_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     junk = os.urandom(downscale.SMALL_IMAGE_BYTES + 1)
-    assert downscale.model_image("junk", "image/heic", junk) == ("image/heic", junk)
+    sha = write_blob(junk)
+    assert downscale.model_image(sha, "image/heic") == ("image/heic", junk)
+
+    def fail(_data: bytes) -> None:
+        raise AssertionError("decoded again")
+
+    monkeypatch.setattr(downscale, "shrink_image", fail)
+    assert downscale.model_image(sha, "image/heic") == ("image/heic", junk)
+
+
+def test_an_image_with_too_many_pixels_is_not_decoded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(downscale, "MAX_DECODE_PIXELS", 3000 * 3000 - 1)
+    big = _encode(_noise(3000, 3000), "PNG")
+
+    assert downscale.shrink_image(big) is None
+
+
+def test_a_16_bit_grayscale_png_keeps_its_tones() -> None:
+    gradient = Image.linear_gradient("L").resize((3000, 3000)).convert("I")
+    sixteen = gradient.point(lambda v: v * 256).convert("I;16")
+    shrunk = downscale.shrink_image(_encode(sixteen, "PNG"))
+
+    assert shrunk is not None
+    img = _decode(shrunk[1])
+    assert img.size == (2048, 2048)
+    low, high = img.convert("L").getextrema()
+    assert low < 20 and high > 230
 
 
 def test_the_data_url_carries_the_shrunk_copy_and_it_is_cached() -> None:
@@ -133,7 +164,7 @@ def test_the_data_url_carries_the_shrunk_copy_and_it_is_cached() -> None:
 
 def test_warming_skips_small_and_missing_blobs() -> None:
     small = _attachment(_encode(_noise(100, 100), "PNG"), "image/png")
-    downscale.warm_model_image(small.sha256, small.mime)
-    downscale.warm_model_image("0" * 64, "image/png")
+    downscale.warm_model_image(small.sha256)
+    downscale.warm_model_image("0" * 64)
 
     assert not list(sidecar_path(small.sha256, "x").parent.glob("*.model-v1.*"))

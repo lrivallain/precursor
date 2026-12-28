@@ -12,8 +12,11 @@
 export const MAX_IMAGE_SIDE = 2048;
 /** Images up to this size are kept as they are, whatever their dimensions. */
 export const SMALL_IMAGE_BYTES = 512 * 1024;
-/** Kept as they are when they also fit {@link MAX_IMAGE_SIDE}. */
-export const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
+/**
+ * Kept as they are when they also fit {@link MAX_IMAGE_SIDE}: under Copilot's
+ * 3 MB (3,145,728) even once base64-encoded.
+ */
+export const MAX_IMAGE_BYTES = 2.25 * 1024 * 1024;
 export const JPEG_QUALITY = 0.85;
 
 /** Draws images; the browser's canvas in the app, a fake in tests. */
@@ -26,14 +29,23 @@ export interface ImageCodec<T = unknown> {
   release?(image: T): void;
 }
 
-// Animated (GIF) and vector (SVG) images would lose what they are; HEIC is left
-// for the browser to convert, as Safari does when it picks a photo.
+// Animated (GIF) and vector (SVG) images would lose what they are.
 const KEPT_AS_IS = new Set(["image/gif", "image/svg+xml"]);
+// The image types the server takes (`ALLOWED_ATTACHMENT_MIMES`). Any other one
+// (HEIC, AVIF...) is re-encoded whatever its size, where the browser decodes it.
+const UPLOADABLE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+
+/** Whether `file` is an image the server only takes in another format. */
+export function needsConversion(file: Blob): boolean {
+  const type = file.type.toLowerCase();
+  return type.startsWith("image/") && !KEPT_AS_IS.has(type) && !UPLOADABLE.has(type);
+}
 
 /** Whether `file` is an image this module may re-encode at all. */
 export function isShrinkable(file: Blob): boolean {
   const type = file.type.toLowerCase();
-  return type.startsWith("image/") && !KEPT_AS_IS.has(type) && file.size > SMALL_IMAGE_BYTES;
+  if (!type.startsWith("image/") || KEPT_AS_IS.has(type)) return false;
+  return file.size > SMALL_IMAGE_BYTES || needsConversion(file);
 }
 
 /** The size to draw a `width` x `height` image at, its long side at most `maxSide`. */
@@ -61,8 +73,9 @@ export function renamedFor(name: string, type: string): string {
 
 /**
  * `file` small enough for a model: drawn at most {@link MAX_IMAGE_SIDE} px on
- * its long side and re-encoded. Anything else (a document, a GIF, a small
- * image, one the browser can't decode) comes back unchanged; this never throws.
+ * its long side and re-encoded (a HEIC photo becomes a JPEG whatever its size).
+ * Anything else (a document, a GIF, a small image, one the browser can't
+ * decode) comes back unchanged; this never throws.
  */
 export async function shrinkImage(file: File, codec: ImageCodec | null = browserCodec()): Promise<File> {
   if (!codec || !isShrinkable(file)) return file;
@@ -74,16 +87,18 @@ export async function shrinkImage(file: File, codec: ImageCodec | null = browser
   }
   try {
     const { width, height } = fitWithin(decoded.width, decoded.height);
+    const convert = needsConversion(file);
     const resized = width !== decoded.width || height !== decoded.height;
-    if (!resized && file.size <= MAX_IMAGE_BYTES) return file;
-    for (const type of encodingsFor(file.type)) {
-      const blob = await codec.encode(decoded.image, width, height, type, JPEG_QUALITY);
-      if (!blob || blob.size > MAX_IMAGE_BYTES) continue;
-      // Same dimensions and no gain: the original is as good and keeps its quality.
-      if (!resized && blob.size >= file.size) return file;
-      return new File([blob], renamedFor(file.name, type), { type, lastModified: file.lastModified });
-    }
-    return file;
+    if (!resized && !convert && file.size <= MAX_IMAGE_BYTES) return file;
+    const best = await smallestEncoding(codec, decoded.image, width, height, file.type);
+    // Same format and dimensions, no gain: the original is as good, and better.
+    if (!best || (!resized && !convert && best.blob.size >= file.size)) return file;
+    // Even over the cap, a 2048 px copy beats the original: the server
+    // squeezes it further before it reaches a model.
+    return new File([best.blob], renamedFor(file.name, best.type), {
+      type: best.type,
+      lastModified: file.lastModified,
+    });
   } catch {
     return file;
   } finally {
@@ -91,11 +106,22 @@ export async function shrinkImage(file: File, codec: ImageCodec | null = browser
   }
 }
 
-/** Shrink each image of `files` (see {@link shrinkImage}), in order. */
-export async function shrinkImages(files: readonly File[], codec?: ImageCodec | null): Promise<File[]> {
-  const out: File[] = [];
-  for (const file of files) out.push(await shrinkImage(file, codec));
-  return out;
+/** The first encoding of {@link encodingsFor} under the cap, else the smallest. */
+async function smallestEncoding(
+  codec: ImageCodec,
+  image: unknown,
+  width: number,
+  height: number,
+  sourceType: string,
+): Promise<{ blob: Blob; type: string } | null> {
+  let best: { blob: Blob; type: string } | null = null;
+  for (const type of encodingsFor(sourceType)) {
+    const blob = await codec.encode(image, width, height, type, JPEG_QUALITY);
+    if (!blob) continue;
+    if (!best || blob.size < best.blob.size) best = { blob, type };
+    if (blob.size <= MAX_IMAGE_BYTES) break;
+  }
+  return best;
 }
 
 /** The browser's codec, or `null` where there is no canvas (tests, old browsers). */
@@ -104,12 +130,21 @@ export function browserCodec(): ImageCodec<ImageBitmap> | null {
   if (typeof OffscreenCanvas === "undefined" && typeof document === "undefined") return null;
   return {
     decode: async (file) => {
-      const image = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const image = await decodeOriented(file);
       return { image, width: image.width, height: image.height };
     },
     encode: (image, width, height, type, quality) => drawAndEncode(image, width, height, type, quality),
     release: (image) => image.close(),
   };
+}
+
+async function decodeOriented(file: Blob): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    // Older engines lack "from-image" (and apply the orientation anyway).
+    return await createImageBitmap(file);
+  }
 }
 
 async function drawAndEncode(
@@ -122,9 +157,11 @@ async function drawAndEncode(
   if (typeof OffscreenCanvas !== "undefined") {
     const canvas = new OffscreenCanvas(width, height);
     const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    paint(ctx, image, width, height, type);
-    return await canvas.convertToBlob({ type, quality });
+    if (ctx) {
+      paint(ctx, image, width, height, type);
+      return await canvas.convertToBlob({ type, quality });
+    }
+    if (typeof document === "undefined") return null;
   }
   const canvas = document.createElement("canvas");
   canvas.width = width;

@@ -7,7 +7,7 @@ import {
   isShrinkable,
   renamedFor,
   shrinkImage,
-  shrinkImages,
+  needsConversion,
   type ImageCodec,
 } from "./imageDownscale";
 
@@ -114,7 +114,7 @@ describe("shrinkImage", () => {
     const smaller = fakeCodec(1600, 1200, { "image/jpeg": 1 * MB });
     expect((await shrinkImage(heavy, smaller.codec)).size).toBe(1 * MB);
 
-    const notSmaller = fakeCodec(1600, 1200, { "image/jpeg": MAX_IMAGE_BYTES + 1 });
+    const notSmaller = fakeCodec(1600, 1200, { "image/jpeg": 5 * MB });
     expect(await shrinkImage(heavy, notSmaller.codec)).toBe(heavy);
   });
 
@@ -143,12 +143,29 @@ describe("shrinkImage", () => {
   });
 });
 
-describe("shrinkImages", () => {
-  it("keeps the order and passes non-images through", async () => {
-    const { codec } = fakeCodec(4032, 3024, { "image/jpeg": 1000 });
-    const doc = file("a.pdf", "application/pdf", 4 * MB);
-    const out = await shrinkImages([doc, file("b.jpg", "image/jpeg", 4 * MB)], codec);
-    expect(out[0]).toBe(doc);
-    expect(out[1].size).toBe(1000);
+describe("shrinkImage, past the cap", () => {
+  it("keeps a resized copy still over the cap: smaller than the original", async () => {
+    const { codec } = fakeCodec(4032, 3024, { "image/png": 4 * MB, "image/jpeg": 3 * MB });
+    const out = await shrinkImage(file("noisy.png", "image/png", 8 * MB), codec);
+    expect(out.type).toBe("image/jpeg");
+    expect(out.size).toBe(3 * MB);
+  });
+});
+
+describe("HEIC and other formats the server refuses", () => {
+  it("are converted to JPEG whatever their size", async () => {
+    const small = file("IMG_0002.HEIC", "image/heic", 100_000);
+    expect(needsConversion(small)).toBe(true);
+    expect(isShrinkable(small)).toBe(true);
+    const { codec } = fakeCodec(1600, 1200, { "image/jpeg": 200_000 });
+    const out = await shrinkImage(small, codec);
+    expect(out.name).toBe("IMG_0002.jpg");
+    expect(out.type).toBe("image/jpeg");
+  });
+
+  it("leave the formats the server takes alone", () => {
+    expect(needsConversion(file("a.webp", "image/webp", 10))).toBe(false);
+    expect(needsConversion(file("a.gif", "image/gif", 10))).toBe(false);
+    expect(needsConversion(file("a.pdf", "application/pdf", 10))).toBe(false);
   });
 });
