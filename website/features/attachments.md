@@ -14,6 +14,24 @@ chat*, where the first attachment creates the chat).
 | PDF, DOCX, PPTX | Extracted text |
 | Text & code (`.txt`, `.md`, `.csv`, `.json`, `.yaml`, `.toml`, `.xml`, `.html`, shell, most languages; any `text/*`) | UTF-8 text |
 
+Uploads are limited to 8 MB.
+
+## Large images
+
+Model providers cap the size of one image (GitHub Copilot refuses about 3 MB and over), and a
+phone photo is often 3–8 MB. So the browser shrinks a large image before uploading it: at most
+**2048 px** on its long side, re-encoded as a JPEG (a PNG screenshot stays a PNG when that is
+small enough, transparency included). Images under 512 KB, GIFs and SVGs are uploaded as they
+are. A HEIC photo is converted to JPEG whatever its size, where the browser can decode it
+(Safari). Re-encoding also strips the photo's EXIF data, location included, after applying its
+orientation.
+
+Images that reach a turn without going through the browser (a plugin's or an API client's
+upload, or one attached before this change) are shrunk the same way on the server before they
+are sent to the model; a GIF that is too large is sent as a still of its first frame. The
+stored file keeps its original size; the smaller copy is cached next to it
+(`<sha256>.model-v1.jpg` or `.png`). An image the server can't decode is sent as it is.
+
 Scanned (image-only) PDFs have no text layer and there is no OCR: the model only learns that
 the file has no extractable text.
 
@@ -42,7 +60,8 @@ turns dropped first). Lower it for small-context models.
 
 Bytes live on disk, not in the database: content-addressed under `settings.blobs_dir`
 (`.precursor/blobs/<aa>/<bb>/<sha256>`). Identical uploads share a blob, extracted text is
-cached next to it (`<sha256>.text-v1.txt`), and a startup sweep (`gc_orphan_blobs`) removes
+cached next to it (`<sha256>.text-v1.txt`), so is the model's copy of a [large
+image](#large-images), and a startup sweep (`gc_orphan_blobs`) removes
 unreferenced blobs. See the [architecture reference](/reference/architecture#database).
 
 ## Tool-result retention

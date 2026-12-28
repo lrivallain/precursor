@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ComposerAttachments } from "../components/Composer";
 import { api } from "./api";
 import { splitSupportedAttachmentFiles, unsupportedAttachmentMessage } from "./attachments";
+import { shrinkImage } from "./imageDownscale";
 import type { Attachment, Chat } from "./types";
 
 export interface StartChatDraft {
@@ -76,7 +77,7 @@ export function useStartChatDraft(roleName: string | null): StartChatDraft {
       const target = await ensureChat();
       for (const file of supported) {
         try {
-          const att = await api.attachments.uploadForChat(target.id, file);
+          const att = await api.attachments.uploadForChat(target.id, await shrinkImage(file));
           setPending((prev) => [...prev, att]);
         } catch (err) {
           setError((err as Error).message || "Upload failed");

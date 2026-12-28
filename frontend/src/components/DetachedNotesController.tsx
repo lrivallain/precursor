@@ -7,6 +7,7 @@ import {
   splitSupportedAttachmentFiles,
   unsupportedAttachmentMessage,
 } from "../lib/attachments";
+import { shrinkImage } from "../lib/imageDownscale";
 import type { DetachedSession } from "../lib/detachedDraftStore";
 import { notifyNoteDraftChanged } from "../lib/detachedDraftStore";
 import { subscribeDetachedNotesAppend, type NoteAppendRequest } from "../lib/notesOpen";
@@ -94,7 +95,7 @@ export function DetachedNotesController({ session, onDone }: Props) {
     try {
       for (const file of supported) {
         try {
-          const att = await backend.uploadAttachment(file);
+          const att = await backend.uploadAttachment(await shrinkImage(file));
           setAttachments((prev) => [...prev, att]);
         } catch (err) {
           setAttachmentsError((err as Error).message || "Upload failed");

@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import tempfile
 from pathlib import Path
 
 from sqlalchemy import select
@@ -44,6 +45,21 @@ def sidecar_path(sha256: str, suffix: str) -> Path:
     together with the blob they were derived from.
     """
     return blob_path(sha256).with_name(f"{sha256}.{suffix}")
+
+
+def write_sidecar(sha256: str, suffix: str, data: bytes) -> None:
+    """Write a sidecar of ``sha256`` atomically (raises ``OSError``)."""
+    dest = sidecar_path(sha256, suffix)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # A unique temp name: two threads may warm the same blob at once.
+    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f"{dest.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def write_blob(data: bytes) -> str:
