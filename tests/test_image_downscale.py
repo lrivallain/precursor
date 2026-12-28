@@ -99,6 +99,40 @@ def test_a_screenshot_stays_a_png_with_its_transparency() -> None:
     assert img.getpixel((0, 0))[3] == 0
 
 
+@pytest.mark.parametrize(("mode", "key"), [("RGB", (0, 0, 0)), ("L", 0)])
+def test_a_png_colour_key_is_put_on_white_in_a_jpeg(mode: str, key: object) -> None:
+    photo = _noise(3000, 3000, mode)
+    photo.paste(key, (0, 0, 600, 600))
+    data = _encode(photo, "PNG", transparency=key)
+
+    shrunk = downscale.shrink_image(data)
+
+    assert shrunk is not None
+    assert shrunk[0] == "image/jpeg"
+    corner = _decode(shrunk[1]).convert("L").getpixel((50, 50))
+    assert isinstance(corner, int) and corner > 240
+
+
+def test_a_result_warm_up_could_not_store_is_handed_to_hydration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    photo = _encode(_noise(3000, 2250), "JPEG", quality=95)
+    sha = write_blob(photo)
+
+    def disk_full(*_args: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(downscale, "write_sidecar", disk_full)
+    downscale.warm_model_image(sha)
+
+    def recompute(_sha: str) -> None:
+        raise AssertionError("resized again on the event loop")
+
+    monkeypatch.setattr(downscale, "_compute", recompute)
+    mime, data = downscale.model_image(sha, "image/jpeg")
+    assert (mime, _decode(data).size) == ("image/jpeg", (2048, 1536))
+
+
 def test_a_png_photo_that_stays_too_big_becomes_a_jpeg_on_white() -> None:
     photo = _noise(2048, 2048, "RGBA")
     photo.putpixel((0, 0), (0, 0, 0, 0))

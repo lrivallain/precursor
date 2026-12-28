@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import io
 import logging
+import threading
+from collections import OrderedDict
 
 from PIL import Image, ImageOps
 
@@ -41,6 +43,14 @@ _KEEP = "keep"
 _EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg"}
 _MIME_BY_EXTENSION = {ext: mime for mime, ext in _EXTENSIONS.items()}
 
+# What warm-up computed but did not store on disk (the write failed, or a
+# one-off failure not to remember), handed to the next model_image of that
+# blob so hydration, on the event loop, doesn't redo the work. Taken once: the
+# next turn's warm-up tries again.
+_UNSTORED: OrderedDict[str, tuple[str, bytes] | str] = OrderedDict()
+_UNSTORED_MAX = 16
+_unstored_lock = threading.Lock()
+
 
 def model_image(sha256: str, mime: str) -> tuple[str, bytes]:
     """The ``(mime, bytes)`` to send a model for the stored image ``sha256``.
@@ -51,9 +61,9 @@ def model_image(sha256: str, mime: str) -> tuple[str, bytes]:
     and resize). Raises ``FileNotFoundError`` for a missing blob.
     """
     if blob_path(sha256).stat().st_size > SMALL_IMAGE_BYTES:
-        cached = _read_cache(sha256)
+        cached = _take_unstored(sha256) or _read_cache(sha256)
         if cached is None:
-            cached = _compute(sha256)
+            cached, _stored = _compute(sha256)
         if isinstance(cached, tuple):
             return cached
     return mime, read_blob(sha256)
@@ -62,10 +72,21 @@ def model_image(sha256: str, mime: str) -> tuple[str, bytes]:
 def warm_model_image(sha256: str) -> None:
     """Compute (and cache) what :func:`model_image` sends, ahead of the turn."""
     try:
-        if blob_path(sha256).stat().st_size > SMALL_IMAGE_BYTES and _read_cache(sha256) is None:
-            _compute(sha256)
+        if blob_path(sha256).stat().st_size <= SMALL_IMAGE_BYTES or _read_cache(sha256):
+            return
+        result, stored = _compute(sha256)
     except FileNotFoundError:
         return
+    if not stored:
+        with _unstored_lock:
+            _UNSTORED[sha256] = result
+            while len(_UNSTORED) > _UNSTORED_MAX:
+                _UNSTORED.popitem(last=False)
+
+
+def _take_unstored(sha256: str) -> tuple[str, bytes] | str | None:
+    with _unstored_lock:
+        return _UNSTORED.pop(sha256, None)
 
 
 def shrink_image(data: bytes) -> tuple[str, bytes] | None:
@@ -86,6 +107,10 @@ def shrink_image(data: bytes) -> tuple[str, bytes] | None:
                 return None
             # The first frame of an animation, the right way up.
             frame = _eight_bit(ImageOps.exif_transpose(img))
+            if "transparency" in frame.info:
+                # A palette or a PNG colour key (tRNS): real alpha, so the
+                # resize blends edges and a JPEG can put them on white.
+                frame = frame.convert("RGBA")
             frame.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE), Image.Resampling.LANCZOS)
             return _encode(frame, keep_png=keep_png)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
@@ -94,7 +119,8 @@ def shrink_image(data: bytes) -> tuple[str, bytes] | None:
         return None
 
 
-def _compute(sha256: str) -> tuple[str, bytes] | str:
+def _compute(sha256: str) -> tuple[tuple[str, bytes] | str, bool]:
+    """What to send for ``sha256``, and whether that is now cached on disk."""
     data = read_blob(sha256)
     try:
         shrunk = shrink_image(data)
@@ -102,13 +128,14 @@ def _compute(sha256: str) -> tuple[str, bytes] | str:
         # A turn must never fail on an image, but a one-off failure (out of
         # memory with several turns decoding) is not remembered: next turn retries.
         logger.warning("Could not downscale image %s; sending it as is", sha256, exc_info=True)
-        return _KEEP
+        return _KEEP, False
     suffix = f"{_CACHE_SUFFIX}.{_EXTENSIONS[shrunk[0]] if shrunk else _KEEP}"
     try:
         write_sidecar(sha256, suffix, shrunk[1] if shrunk else b"")
     except OSError:
         logger.warning("Could not cache the model's copy of image %s", sha256, exc_info=True)
-    return shrunk or _KEEP
+        return shrunk or _KEEP, False
+    return shrunk or _KEEP, True
 
 
 def _read_cache(sha256: str) -> tuple[str, bytes] | str | None:
@@ -157,7 +184,7 @@ def _encode(img: Image.Image, *, keep_png: bool) -> tuple[str, bytes]:
 
 def _flatten(img: Image.Image) -> Image.Image:
     """``img`` in RGB, its transparent pixels on white (JPEG has no alpha)."""
-    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+    if img.mode in ("RGBA", "LA") or "transparency" in img.info:
         rgba = img.convert("RGBA")
         background = Image.new("RGB", rgba.size, "white")
         background.paste(rgba, mask=rgba.getchannel("A"))
