@@ -32,6 +32,10 @@ updates:
       # their own PR so each migration is reviewed in isolation.
       frontend-minor-patch:
         patterns: ["*"]
+        # jscpd feeds the quality ratchet: a new release can count duplicated
+        # lines differently on unchanged code, so its bump comes alone and
+        # re-records the duplication baseline instead of blocking this group.
+        exclude-patterns: ["jscpd"]
         update-types: ["minor", "patch"]
 
   # GitHub Actions used by the CI / release workflows.
