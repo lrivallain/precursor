@@ -28,6 +28,7 @@ from precursor.backend.services import events as events_mod
 from precursor.backend.services.context_budget import (
     IMAGE_TOKENS,
     STALE_TOOL_RESULT_MIN_CHARS,
+    cap_image_payload,
     elide_stale_tool_results,
     estimate_tokens,
     strip_inline_binaries,
@@ -119,6 +120,23 @@ def test_trim_messages_keeps_a_photo_prompt_after_a_tool_round() -> None:
     assert estimate_tokens(prompt) == IMAGE_TOKENS + estimate_tokens(
         ChatMessage(role="user", content="what is this?")
     )
+
+
+def test_cap_image_payload_drops_the_oldest_images_but_keeps_their_text() -> None:
+    def photo(n: int) -> ChatMessage:
+        return ChatMessage(role="user", content=f"photo {n}", image_urls=["x" * 40])
+
+    old, middle, latest = photo(1), photo(2), photo(3)
+    out = cap_image_payload([old, middle, latest], max_chars=80)
+    assert out[2] is latest and out[1] is middle
+    assert out[0].image_urls == []
+    assert out[0].content.startswith("photo 1\n\n[1 image(s) not resent")
+    assert old.image_urls  # the caller's message is not mutated
+
+
+def test_cap_image_payload_always_keeps_the_newest_images() -> None:
+    latest = ChatMessage(role="user", content="huge", image_urls=["x" * 100])
+    assert cap_image_payload([latest], max_chars=10) == [latest]
 
 
 def _turn(n: int, result: str) -> list[ChatMessage]:

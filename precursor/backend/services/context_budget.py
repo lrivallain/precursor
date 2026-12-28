@@ -44,10 +44,16 @@ _CHARS_PER_TOKEN = 3
 # Fixed per-message overhead (role, delimiters) the provider adds.
 _MESSAGE_OVERHEAD_TOKENS = 8
 # What one image costs the model. Providers bill an image by its pixels after
-# their own downscale (Anthropic tops out near 1,600 tokens, OpenAI lower), not
-# by its base64: counting the data URL's characters priced a phone photo at
-# ~200k tokens, so the turn's own prompt was trimmed away after a tool round.
-IMAGE_TOKENS = 1_600
+# their own downscale, not by its base64: counting the data URL's characters
+# priced a phone photo at ~200k tokens, so the turn's own prompt was trimmed
+# away after a tool round. The trimmer doesn't know the model, so this is the
+# highest per-image cost in use (Claude's high-resolution models, ~4,784 for a
+# 4K photo); others bill less, and an overestimate only trims a little early.
+IMAGE_TOKENS = 4_800
+# Base64 characters of history images one request may carry. Images cost few
+# tokens but many bytes: providers cap the request body (32 MB on Anthropic and
+# Microsoft Foundry's Messages API), so older images give way past this.
+MAX_IMAGE_PAYLOAD_CHARS = 20 * 1024 * 1024
 
 
 def estimate_tokens(message: ChatMessage) -> int:
@@ -194,4 +200,31 @@ def trim_messages(
 
     # System messages keep their place: a note after the history stays there,
     # so the prompt + history prefix stays stable for provider prompt caching.
-    return [m for i, m in enumerate(capped) if m.role == "system" or i in kept_ids]
+    return cap_image_payload(
+        [m for i, m in enumerate(capped) if m.role == "system" or i in kept_ids]
+    )
+
+
+def cap_image_payload(
+    messages: list[ChatMessage], *, max_chars: int = MAX_IMAGE_PAYLOAD_CHARS
+) -> list[ChatMessage]:
+    """Drop the oldest images past ``max_chars`` of base64, keeping their text.
+
+    The newest message with images always keeps them, however large: it is the
+    prompt being answered. Returns a new list; ``messages`` is not mutated.
+    """
+    out = list(messages)
+    used = 0
+    newest = True
+    for idx in range(len(out) - 1, -1, -1):
+        m = out[idx]
+        if not m.image_urls:
+            continue
+        size = sum(len(url) for url in m.image_urls)
+        if newest or used + size <= max_chars:
+            used += size
+            newest = False
+            continue
+        note = f"[{len(m.image_urls)} image(s) not resent, to keep the request small]"
+        out[idx] = replace(m, image_urls=[], content=f"{m.content}\n\n{note}".strip())
+    return out
