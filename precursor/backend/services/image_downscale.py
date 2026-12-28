@@ -88,13 +88,21 @@ def shrink_image(data: bytes) -> tuple[str, bytes] | None:
             frame = _eight_bit(ImageOps.exif_transpose(img))
             frame.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE), Image.Resampling.LANCZOS)
             return _encode(frame, keep_png=keep_png)
-    except Exception:  # a turn must never fail on an image: send it as it is
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        # Bad image data: the same every time, so the caller may remember it.
         logger.warning("Could not downscale an image attachment; sending it as is", exc_info=True)
         return None
 
 
 def _compute(sha256: str) -> tuple[str, bytes] | str:
-    shrunk = shrink_image(read_blob(sha256))
+    data = read_blob(sha256)
+    try:
+        shrunk = shrink_image(data)
+    except Exception:
+        # A turn must never fail on an image, but a one-off failure (out of
+        # memory with several turns decoding) is not remembered: next turn retries.
+        logger.warning("Could not downscale image %s; sending it as is", sha256, exc_info=True)
+        return _KEEP
     suffix = f"{_CACHE_SUFFIX}.{_EXTENSIONS[shrunk[0]] if shrunk else _KEEP}"
     try:
         write_sidecar(sha256, suffix, shrunk[1] if shrunk else b"")

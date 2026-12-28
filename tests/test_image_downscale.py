@@ -126,6 +126,23 @@ def test_what_pillow_cannot_read_is_sent_as_is_and_not_retried(
     assert downscale.model_image(sha, "image/heic") == ("image/heic", junk)
 
 
+def test_a_one_off_failure_is_retried_next_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    photo = _encode(_noise(3000, 2250), "JPEG", quality=95)
+    sha = write_blob(photo)
+    real_shrink = downscale.shrink_image
+
+    def out_of_memory(_data: bytes) -> None:
+        raise MemoryError
+
+    monkeypatch.setattr(downscale, "shrink_image", out_of_memory)
+    assert downscale.model_image(sha, "image/jpeg") == ("image/jpeg", photo)
+    assert not sidecar_path(sha, "model-v1.keep").exists()
+
+    monkeypatch.setattr(downscale, "shrink_image", real_shrink)
+    mime, data = downscale.model_image(sha, "image/jpeg")
+    assert (mime, _decode(data).size) == ("image/jpeg", (2048, 1536))
+
+
 def test_an_image_with_too_many_pixels_is_not_decoded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(downscale, "MAX_DECODE_PIXELS", 3000 * 3000 - 1)
     big = _encode(_noise(3000, 3000), "PNG")
