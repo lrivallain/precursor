@@ -132,6 +132,11 @@ def host_upgrade() -> str | None:
     return build.version or build.wheel_url
 
 
+# Rebuilds the tool environment; compiled during the install, as the self-update
+# does, so the next start doesn't compile every module on its own (#713).
+_UV_TOOL_INSTALL = ("uv", "tool", "install", "--force", "--compile-bytecode")
+
+
 def _uv_tool_argv(package: str, *, upgrade: bool = False) -> list[str]:
     """Argv adding ``package`` to this tool environment without narrowing it.
 
@@ -140,7 +145,7 @@ def _uv_tool_argv(package: str, *, upgrade: bool = False) -> list[str]:
     named would uninstall the first.
     """
     build = _nightly_build()
-    cmd = ["uv", "tool", "install", "--force", _host_requirement(build)]
+    cmd = [*_UV_TOOL_INSTALL, _host_requirement(build)]
     wanted = uv_receipt.canonical_name(package)
     if upgrade:
         cmd += ["--upgrade-package", wanted]
@@ -318,7 +323,7 @@ def uninstall_command(package: str, env: Environment | None = None) -> list[str]
             # one of its extras, and removing it would break the install.
             return None
         build = _nightly_build()
-        cmd = ["uv", "tool", "install", "--force", _host_requirement(build)]
+        cmd = [*_UV_TOOL_INSTALL, _host_requirement(build)]
         for sibling in siblings:
             cmd += ["--with", _repoint(sibling, build).as_argument()]
         return cmd

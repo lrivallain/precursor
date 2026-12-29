@@ -95,7 +95,8 @@ works while the local instance is running.
   search "Precursor" in the Start menu to bring the icon back. `precursor
   service uninstall` removes the folder with the last login item.
 - `precursor service update` stops the app and the icon, updates, and restarts
-  them. Progress goes to `logs\update.log` in the
+  them; a Windows notification says when it starts, and when it fails. Progress
+  goes to `logs\update.log` in the
   [data directory](/features/background-app#where-the-data-lives).
 - **Settings → Plugins** can't install into a running instance; it shows the
   command to run between `precursor service stop` and `precursor service start`.

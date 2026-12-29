@@ -1,0 +1,73 @@
+"""The tray started by the Windows update helper, before the app is back (#713).
+
+The helper holds the update lock through the install and the restarts, and the
+app takes a while to answer after an install: until it does, the icon says an
+update is finishing rather than "stopped", and keeps the result for later.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from precursor.backend import file_lock, supervisor, supervisor_fleet, tray
+from precursor.backend.services import updates
+
+
+@pytest.fixture
+def lock(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    path = tmp_path / "update.lock"
+    monkeypatch.setattr(supervisor_fleet, "update_lock_path", lambda: path)
+    return path
+
+
+@pytest.fixture
+def app(monkeypatch: pytest.MonkeyPatch, lock: Path) -> tray.TrayApp:
+    stopped = supervisor.Status(running=False, state=None)
+    monkeypatch.setattr(tray.supervisor, "status", lambda *_a, **_k: stopped)
+    monkeypatch.setattr(tray.tray_instances, "poll", lambda: [])
+    return tray.TrayApp(check_updates=False)
+
+
+def test_no_lock_file_means_no_update(lock: Path) -> None:
+    assert supervisor_fleet.update_running() is False
+    assert not lock.exists()  # a probe never creates it
+
+
+def test_a_held_lock_is_an_update_and_a_free_one_is_given_back(lock: Path) -> None:
+    lock.touch()
+    assert supervisor_fleet.update_running() is False
+    with file_lock.held(lock, blocking=False) as taken:
+        assert taken  # the probe let go of it
+        assert supervisor_fleet.update_running() is True
+
+
+def test_the_icon_is_busy_while_an_update_finishes(app: tray.TrayApp, lock: Path) -> None:
+    with file_lock.held(lock):
+        app._refresh()
+        assert app._icon_state() == "busy"
+        assert app._title() == "Precursor — finishing an update"
+        assert "Finishing the update" in app._update_status()
+    app._refresh()
+    assert app._icon_state() == "stopped"
+
+
+def test_the_result_waits_for_the_restarts(
+    app: tray.TrayApp, lock: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reported on the first poll after the helper lets go, not the first poll."""
+    result = json.dumps({"ok": True, "message": "Updated to 2026.12.30."})
+    monkeypatch.setattr(updates, "take_windows_update_result", lambda: json.loads(result))
+    notes: list[tuple[str, str]] = []
+    monkeypatch.setattr(app, "_notify", lambda title, message: notes.append((title, message)))
+
+    with file_lock.held(lock):
+        app._refresh()
+        app._report_finished_update()
+        assert notes == []
+    app._refresh()
+    app._report_finished_update()
+    app._report_finished_update()
+    assert notes == [("Precursor updated", "Updated to 2026.12.30.")]

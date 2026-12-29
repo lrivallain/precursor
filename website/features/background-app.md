@@ -191,9 +191,12 @@ CLI/tray only.
 
 Windows can't replace files a running program holds, so the update stops the
 app and the icon, installs from a helper process (retrying while files are
-locked), then restarts both. Expect about a minute of downtime; progress goes to
+locked), then restarts both. A Windows notification (shown as from *Windows
+PowerShell*) says the update has started. The icon comes back as soon as the
+install is done, grey with an ellipsis ("finishing an update") until the app
+answers. Expect a minute or two of downtime; progress goes to
 `logs\update.log`, and the returning icon reports success or the failure. A
-failed install restarts the previous build.
+failed install also posts a notification and restarts the previous build.
 
 ### Channels
 

@@ -482,7 +482,10 @@ def _install_cmd(
 ) -> list[str]:
     requirement = _requirement(extras)
     target = f"{requirement} @ {info.wheel_url}" if info.channel == "nightly" else requirement
-    cmd = [uv, "tool", "install", "--force", target]
+    # Compiled by uv, in parallel, during the install: otherwise the first start
+    # after an update compiles every module serially, and on Windows that start
+    # took over a minute (#713).
+    cmd = [uv, "tool", "install", "--force", "--compile-bytecode", target]
     for argument in with_arguments:
         cmd += ["--with", argument]
     return cmd

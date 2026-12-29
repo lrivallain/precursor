@@ -659,7 +659,7 @@ def test_uninstalling_rebuilds_the_tool_without_that_plugin(
     assert argv is not None
     assert "precursor-kanban" not in argv
     assert argv.count("--with") == 1 and "precursor-notes" in argv
-    assert "precursor-ai[tray]" in argv
+    assert "precursor-ai[tray]" in argv and "--compile-bytecode" in argv
 
 
 def test_the_displayed_command_matches_what_the_server_would_run(
@@ -676,7 +676,7 @@ def test_the_displayed_command_matches_what_the_server_would_run(
     )
     rendered = install_mod.detect_environment().command_template.format(package="precursor-notes")
 
-    assert rendered.startswith("uv tool install --force ")
+    assert rendered.startswith("uv tool install --force --compile-bytecode ")
     assert f"precursor-ai[tray] @ {_WHEEL}" in rendered
     assert rendered.endswith("--with precursor-notes")
 

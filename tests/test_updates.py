@@ -497,6 +497,25 @@ def test_an_update_reinstalls_out_of_tree_plugins(
     assert "precursor-notes" in calls[0]
 
 
+def test_an_update_compiles_bytecode_during_the_install(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Otherwise the first start after the update compiles every module serially:
+    over a minute on Windows (#713)."""
+    _install_extras(monkeypatch, tmp_path, ["tray"])
+    calls = _record_installs(monkeypatch, fails=None)
+
+    updates.apply(_uv_tool_info())
+
+    assert calls and calls[0][:5] == [
+        calls[0][0],
+        "tool",
+        "install",
+        "--force",
+        "--compile-bytecode",
+    ]
+
+
 def test_a_same_commit_wheel_supersedes_the_plain_name(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

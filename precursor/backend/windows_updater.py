@@ -44,6 +44,29 @@ _ATTEMPTS = 4
 _RETRY_DELAY_SECONDS = 5.0
 _LOCK_MARKERS = ("os error 32", "os error 5", "being used by another process", "access is denied")
 
+# A toast through Windows PowerShell 5.1, the one shell every Windows has with
+# the WinRT types: the icon that would normally speak is gone during the update.
+# The text arrives in environment variables, never inside the script, and the
+# script is passed in the clear (`-Command`): security tools flag an encoded one.
+_TOAST_SCRIPT = "; ".join(
+    (
+        "$ErrorActionPreference = 'Stop'",
+        "$manager = [Windows.UI.Notifications.ToastNotificationManager, "
+        "Windows.UI.Notifications, ContentType = WindowsRuntime]",
+        "$xml = $manager::GetTemplateContent("
+        "[Windows.UI.Notifications.ToastTemplateType]::ToastText02)",
+        "$text = $xml.GetElementsByTagName('text')",
+        "[void]$text.Item(0).AppendChild($xml.CreateTextNode($env:PRECURSOR_TOAST_TITLE))",
+        "[void]$text.Item(1).AppendChild($xml.CreateTextNode($env:PRECURSOR_TOAST_TEXT))",
+        "$manager::CreateToastNotifier($env:PRECURSOR_TOAST_APP).Show("
+        "[Windows.UI.Notifications.ToastNotification]::new($xml))",
+    )
+)
+# PowerShell's own AppUserModelID, so the toast is shown as from "Windows
+# PowerShell": a toast needs a registered one, and the environment being
+# replaced can't register Precursor's.
+_TOAST_APP = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
+
 
 def _pid_alive(pid: int) -> bool:
     if os.name != "nt":
@@ -81,6 +104,53 @@ class _Log:
         for line in message.rstrip().splitlines() or [""]:
             self._stream.write(f"{stamp} {line}\n")
         self._stream.flush()
+
+
+def _notify(title: str, message: str, log: _Log) -> None:
+    """Show a Windows notification, best effort: it never holds up the update.
+
+    Only a PowerShell that can't start is logged: one that starts and fails
+    (no WinRT, a locked-down language mode) does so unseen.
+    """
+    if os.name != "nt":
+        return
+    root = Path(os.environ.get("SYSTEMROOT") or r"C:\Windows")
+    powershell = root / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    env = {
+        **os.environ,
+        "PRECURSOR_TOAST_TITLE": title,
+        "PRECURSOR_TOAST_TEXT": message,
+        "PRECURSOR_TOAST_APP": _TOAST_APP,
+    }
+    try:
+        # Not waited on: PowerShell takes a second or two to start.
+        subprocess.Popen(
+            [str(powershell), "-NoProfile", "-NonInteractive", "-Command", _TOAST_SCRIPT],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            **_no_window(),
+        )
+    except OSError as exc:
+        log(f"Could not show a notification: {exc}")
+
+
+def _app_commands(job: dict[str, Any]) -> list[list[str]]:
+    # One per instance that was running; `app_command` is the older, single form.
+    return job.get("app_commands") or ([job["app_command"]] if job.get("app_command") else [])
+
+
+def _announce(job: dict[str, Any], log: _Log) -> None:
+    target = job.get("to_version") or "the update"
+    if _app_commands(job):
+        message = (
+            f"Installing {target}. Precursor is stopped meanwhile and starts again "
+            "in a minute or two."
+        )
+    else:
+        message = f"Installing {target} in the background."
+    _notify("Updating Precursor", message, log)
 
 
 def _wait_for_exit(pids: list[int], log: _Log, *, timeout: float = _WAIT_SECONDS) -> None:
@@ -173,12 +243,29 @@ def _install(commands: list[list[str]], log: _Log) -> tuple[bool, int, str]:
     return False, len(commands) - 1, output
 
 
-def _restart(job: dict[str, Any], log: _Log) -> None:
+def _start_tray(job: dict[str, Any], log: _Log) -> None:
+    tray = job.get("tray_command")
+    if not tray:
+        return
+    log(f"Starting the tray: {subprocess.list2cmdline(tray)}")
+    try:
+        flags = _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+        subprocess.Popen(
+            tray,
+            cwd=job.get("tray_cwd") or job.get("cwd") or None,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            **({"creationflags": flags} if os.name == "nt" else {"start_new_session": True}),
+        )
+    except OSError as exc:
+        log(f"Could not start the tray: {exc}")
+
+
+def _start_apps(job: dict[str, Any], log: _Log) -> None:
     cwd = job.get("cwd") or None
-    # One per instance that was running; `app_command` is the older, single form.
-    apps = job.get("app_commands") or ([job["app_command"]] if job.get("app_command") else [])
     cwds = job.get("app_cwds") or []
-    for n, app in enumerate(apps):
+    for n, app in enumerate(_app_commands(job)):
         log(f"Starting Precursor: {subprocess.list2cmdline(app)}")
         try:
             # Waited on: `service start` returns once the instance answers, so
@@ -196,26 +283,19 @@ def _restart(job: dict[str, Any], log: _Log) -> None:
             log(f"{result.stdout}\n{result.stderr}".strip() or f"Exited {result.returncode}.")
         except (OSError, subprocess.SubprocessError) as exc:
             log(f"Could not start Precursor: {exc}")
-    tray = job.get("tray_command")
-    if tray:
-        log(f"Starting the tray: {subprocess.list2cmdline(tray)}")
-        try:
-            flags = _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-            subprocess.Popen(
-                tray,
-                cwd=job.get("tray_cwd") or cwd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                **({"creationflags": flags} if os.name == "nt" else {"start_new_session": True}),
-            )
-        except OSError as exc:
-            log(f"Could not start the tray: {exc}")
+
+
+def _restart(job: dict[str, Any], log: _Log) -> None:
+    # The tray first: an instance can take a minute or more to answer after an
+    # install, and an icon showing its state beats no icon at all meanwhile.
+    _start_tray(job, log)
+    _start_apps(job, log)
 
 
 def run(job: dict[str, Any], stream: TextIO) -> dict[str, Any]:
     log = _Log(stream)
     log(f"Updating Precursor {job.get('from_version') or '?'} → {job.get('to_version') or '?'}")
+    _announce(job, log)
     # Closed when the run ends (the OS drops the lock), after the restarts.
     lock = _take_lock(job.get("lock"), log)
     try:
@@ -245,6 +325,13 @@ def _run_locked(job: dict[str, Any], log: _Log) -> dict[str, Any]:
     if result_path:
         Path(result_path).write_text(json.dumps(result, indent=2), encoding="utf-8")
     log("Update installed." if ok else "Update failed — restarting the previous build.")
+    if not ok:
+        # The restarted tray says so too, but only once the restarts are done.
+        _notify(
+            "Precursor update failed",
+            f"Starting the previous build again. Details: {job.get('log') or 'update.log'}",
+            log,
+        )
     # Either way: a failed install usually leaves the old build in place, and a
     # stopped app nobody restarts is worse than an old one.
     _restart(job, log)
@@ -259,7 +346,9 @@ def main(argv: list[str]) -> int:
         try:
             return 0 if run(job, stream)["ok"] else 1
         except Exception as exc:  # pragma: no cover - last-resort diagnostics
-            _Log(stream)(f"The updater crashed: {exc!r}")
+            log = _Log(stream)
+            log(f"The updater crashed: {exc!r}")
+            _notify("Precursor update failed", f"The updater stopped. Details: {log_path}", log)
             raise
 
 

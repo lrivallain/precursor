@@ -45,10 +45,10 @@ fi
 
 if [ -n "${PRECURSOR_WHEEL:-}" ]; then
   say "Installing ${REQUIREMENT} from ${PRECURSOR_WHEEL}"
-  uv tool install --force "${REQUIREMENT} @ ${PRECURSOR_WHEEL}"
+  uv tool install --force --compile-bytecode "${REQUIREMENT} @ ${PRECURSOR_WHEEL}"
 elif [ "$CHANNEL" = "stable" ]; then
   say "Installing ${REQUIREMENT} from PyPI"
-  uv tool install --force "$REQUIREMENT"
+  uv tool install --force --compile-bytecode "$REQUIREMENT"
 else
   say "Resolving the latest nightly build of ${REPO}"
   MANIFEST=$(curl -fsSL "https://github.com/${REPO}/releases/download/nightly/version.json") \
@@ -69,7 +69,7 @@ else
   [ -n "$WHEEL" ] || die "The nightly manifest carries no wheel URL."
 
   say "Installing Precursor ${VERSION}"
-  set -- uv tool install --force "${REQUIREMENT} @ ${WHEEL}"
+  set -- uv tool install --force --compile-bytecode "${REQUIREMENT} @ ${WHEEL}"
   # Pair the host with the plugin wheels built from the same commit.
   for extra in $(read_extras); do
     set -- "$@" --with "$extra"

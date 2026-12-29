@@ -298,6 +298,11 @@ class TrayApp:
         self.quick = QuickPromptHook(self._notify, _on_ui_thread)
         self._update: updates.UpdateInfo | None = None
         self._busy: str | None = None
+        # Another process's update (the Windows helper restarting the app after
+        # an install): the app may take a minute to answer, and "stopped" would
+        # be wrong meanwhile.
+        self._finishing_update = False
+        self._reported_update = False
         self._icon: Any | None = None
         # The build the user has already been told about, so a check every half
         # hour doesn't turn into a notification every half hour.
@@ -311,7 +316,7 @@ class TrayApp:
     def _icon_state(self) -> IconState:
         # Busy wins: mid-update the app may still answer on its old port, and an
         # icon that looks "ready" while its code is being replaced is a lie.
-        if self._busy:
+        if self._busy or self._finishing_update:
             return "busy"
         running = self._status.running or any(row.running for row in self._rows)
         return "running" if running else "stopped"
@@ -343,6 +348,7 @@ class TrayApp:
         return None
 
     def _refresh(self) -> None:
+        self._finishing_update = supervisor_fleet.update_running()
         self._status = supervisor.status()
         self._rows = tray_instances.poll()
         if self._icon is not None:
@@ -359,6 +365,8 @@ class TrayApp:
     def _title(self) -> str:
         if self._busy:
             return f"Precursor — {self._busy}"
+        if self._finishing_update:
+            return "Precursor — finishing an update"
         if len(self._rows) > 1:
             return tray_instances.summary(self._rows)
         if self._status.running and self._status.state is not None:
@@ -541,6 +549,8 @@ class TrayApp:
         stale = self._stale_build()
         if stale is not None:
             return f"{_MARK_UPDATE} {stale} is installed — this icon is older"
+        if self._finishing_update:
+            return f"{_MARK_UNKNOWN} Finishing the update…"
         if self._busy == _UPDATING:
             # The cached result is being invalidated as we speak; repeating "up
             # to date" during the one operation that changes it would be the
@@ -597,6 +607,11 @@ class TrayApp:
         the notification a macOS/Linux tray shows right after updating has to
         come from the icon the helper starts afterwards.
         """
+        if self._reported_update or self._finishing_update:
+            # Not while the helper still restarts the app: "updated" would be
+            # said a minute before it is true.
+            return
+        self._reported_update = True
         result = updates.take_windows_update_result()
         if result is None:
             return
@@ -609,7 +624,6 @@ class TrayApp:
 
     def _poll_loop(self) -> None:
         elapsed = 0.0
-        first = True
         while not self._stop.wait(_POLL_SECONDS):
             try:
                 # A shortcut saved in Precursor Manager since the last poll.
@@ -618,9 +632,7 @@ class TrayApp:
             except Exception:
                 # A dead poll thread would freeze the icon on stale state.
                 logger.exception("Could not refresh the instances' state")
-            if first:
-                first = False
-                self._report_finished_update()
+            self._report_finished_update()
             elapsed += _POLL_SECONDS
             if self._background_check_due(elapsed):
                 elapsed = 0.0

@@ -52,7 +52,8 @@
     }
 
     $requirement = if ($extras) { "precursor-ai[$extras]" } else { 'precursor-ai' }
-    $arguments = @('tool', 'install', '--force')
+    # Compiled during the install, so the first start doesn't compile every module.
+    $arguments = @('tool', 'install', '--force', '--compile-bytecode')
 
     if ($env:PRECURSOR_WHEEL) {
         $wheel = $env:PRECURSOR_WHEEL
