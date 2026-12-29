@@ -88,3 +88,20 @@ def test_an_icon_started_mid_update_is_busy_from_its_first_draw(
     monkeypatch.setattr(tray.tray_instances, "poll", lambda: [])
     with file_lock.held(lock):
         assert tray.TrayApp(check_updates=False)._icon_state() == "busy"
+
+
+def test_a_check_at_startup_does_not_hide_the_helpers_update(
+    app: tray.TrayApp, lock: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The automatic check runs busy too; the result still waits for the lock."""
+    monkeypatch.setattr(
+        updates, "take_windows_update_result", lambda: {"ok": True, "message": "Updated."}
+    )
+    notes: list[tuple[str, str]] = []
+    monkeypatch.setattr(app, "_notify", lambda title, message: notes.append((title, message)))
+    app._busy = "checking for updates"
+    with file_lock.held(lock):
+        app._refresh()
+        app._report_finished_update()
+        assert app._finishing_update is True
+        assert notes == []

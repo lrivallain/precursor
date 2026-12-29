@@ -350,7 +350,8 @@ class TrayApp:
 
     def _refresh(self) -> None:
         # Not this icon's own update: it holds the lock itself, and says more.
-        self._finishing_update = self._busy is None and supervisor_fleet.update_running()
+        # Any other busy action (a check at startup) still looks at the lock.
+        self._finishing_update = self._busy != _UPDATING and supervisor_fleet.update_running()
         self._status = supervisor.status()
         self._rows = tray_instances.poll()
         if self._icon is not None:
