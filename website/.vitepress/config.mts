@@ -142,6 +142,7 @@ export default withMermaid(
             { text: "Restore a backup", link: "/features/restore" },
             { text: "Tabs", link: "/features/tabs" },
             { text: "Phone & tablet layout", link: "/features/mobile" },
+            { text: "Always-on gateway (WIP)", link: "/features/gateway" },
             { text: "Keyboard shortcuts", link: "/features/keyboard-shortcuts" },
             { text: "Accessibility", link: "/features/accessibility" },
             { text: "Background app", link: "/features/background-app" },

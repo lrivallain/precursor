@@ -34,7 +34,9 @@ Enabling a server runs a host-dependency **preflight** (Docker, `npx`). With the
 agenda, Teams transcript import) are hidden.
 
 You can add **your own** servers (stdio or streamable HTTP). Plugins can
-contribute servers too, such as Kanban's `kanban.board`.
+contribute servers too, such as Kanban's `kanban.board`. An HTTP server can be
+on another machine: an [always-on gateway](/features/gateway) uses one to reach
+a laptop's tools.
 
 ::: tip Narrow the catalogue per workflow step
 Enabling a server here offers it to everything. A
