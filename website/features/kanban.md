@@ -19,14 +19,24 @@ click.
 
 ## Enabling the board
 
-The section exists only when the plugin is installed. The `kanban` extra (part
-of the recommended install) brings it:
+The section exists only when the plugin is installed, and it is opt-in: the
+default install doesn't include it. In a running instance, install it from
+**Settings → Plugins** (from PyPI or its
+[GitHub release wheels](https://github.com/lrivallain/precursor-kanban/releases)):
+it keeps everything else you installed.
+
+For a **fresh** install, ask for the `kanban` extra instead, or set
+`PRECURSOR_EXTRAS=kanban,tray` before running the install script:
 
 ```bash
-uv tool install "precursor-ai[kanban]"
+uv tool install "precursor-ai[kanban,tray]"
 ```
 
-You can also install it from **Settings → Plugins** in a running instance.
+::: warning
+On an existing install, `uv tool install` keeps only what its command names: it
+drops other extras and the plugins installed alongside (from release wheels, for
+example). Use **Settings → Plugins** there.
+:::
 
 Once installed it appears on the home launcher, in the sidebar rail and in the
 command palette (⌘K / Ctrl-K), and explains what is missing if GitHub isn't set

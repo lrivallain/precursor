@@ -11,7 +11,7 @@
 #
 # Environment overrides:
 #   PRECURSOR_CHANNEL   nightly (default) | stable
-#   PRECURSOR_EXTRAS    comma-separated extras (default: kanban,tray; empty or
+#   PRECURSOR_EXTRAS    comma-separated extras (default: tray; empty or
 #                       `none` = none)
 #   PRECURSOR_REPO      owner/repo to install from (default: lrivallain/precursor)
 #   PRECURSOR_NO_START  set to 1 to install without registering/starting it
@@ -26,7 +26,7 @@ REPO="${PRECURSOR_REPO:-lrivallain/precursor}"
 CHANNEL="${PRECURSOR_CHANNEL:-nightly}"
 # `-` rather than `:-`: an explicitly empty PRECURSOR_EXTRAS means "install the
 # lean core", which is a different intent from not naming the variable at all.
-EXTRAS="${PRECURSOR_EXTRAS-kanban,tray}"
+EXTRAS="${PRECURSOR_EXTRAS-tray}"
 # The spelling install.ps1 needs, accepted here too so one instruction fits both.
 if [ "$EXTRAS" = "none" ]; then EXTRAS=""; fi
 

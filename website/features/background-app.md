@@ -101,7 +101,7 @@ The tray needs the `tray` extra (`pystray`, `Pillow` and `pywebview` for
 [Precursor Manager](#precursor-manager)), which the install script includes:
 
 ```bash
-uv tool install --force "precursor-ai[kanban,tray]"
+uv tool install --force "precursor-ai[tray]"
 ```
 
 The tray is a separate process: quitting it doesn't stop Precursor. One icon
@@ -209,8 +209,10 @@ same commit.
 
 ### Extras
 
-A `uv tool` update keeps the extras already installed (read from uv's receipt).
-`PRECURSOR_UPDATE_EXTRAS` adds to that list; a `-name` entry removes one.
+A `uv tool` update keeps the extras already installed (read from uv's receipt)
+and asks for nothing more: a plugin extra such as `kanban` stays only if you
+installed it. `PRECURSOR_UPDATE_EXTRAS` adds to that list; a `-name` entry
+removes one.
 
 If a **plugin** extra can't be resolved (not yet on your index, missing from a
 mirror), the update retries once without it and says so:
@@ -219,8 +221,9 @@ mirror), the update retries once without it and says so:
 Installed 2026.9.0. Skipped kanban — not installable from your index: …
 ```
 
-Extras the app itself uses (`tray`, `postgres`) are never dropped. Use
-`PRECURSOR_UPDATE_EXTRAS=-kanban` to stop asking for a plugin.
+Extras the app itself uses (`tray`, `postgres`) are never dropped. If your
+install has a plugin extra your index will never serve, use
+`PRECURSOR_UPDATE_EXTRAS=-kanban` (for example) to stop asking for it.
 
 ## Reading the log
 

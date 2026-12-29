@@ -47,11 +47,11 @@ to its [GitHub releases](https://github.com/lrivallain/precursor-kanban/releases
 when your package index hasn't caught up — at the newest release, or any older
 one.
 
-It also rides along with the `kanban` extra, which the recommended install
-already includes:
+For a fresh install, you can also ask for it with core's `kanban` extra (opt-in:
+the default install doesn't include it):
 
 ```bash
-uv tool install "precursor-ai[kanban]"
+uv tool install "precursor-ai[kanban,tray]"
 ```
 
 The full walkthrough — adding boards, hiding them, moving cards, previewing an

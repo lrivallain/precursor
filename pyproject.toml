@@ -104,9 +104,9 @@ agents = []
 # The kanban board (GitHub Projects v2) is the first official plugin. It lives
 # and releases in its own repository (github.com/lrivallain/precursor-kanban) and
 # is resolved from PyPI like any third-party plugin — this extra is the only
-# thing tying the two together. It stays in the default install so
-# `pip install precursor-ai[kanban]` keeps the section, while
-# `pip install precursor-ai` gets a core with no GitHub Projects surface.
+# thing tying the two together. It is opt-in (#706): `precursor-ai[kanban]`
+# adds the section, while plain `precursor-ai` and the install scripts' default
+# get a core with no GitHub Projects surface.
 #
 # The floor is the first release on MCP 2 (`MCPServer`, `mcp>=2.2,<3`): the
 # plugin's MCP server runs in this environment, so it must agree with core on the
