@@ -114,8 +114,8 @@ def _notify(title: str, message: str, log: _Log) -> None:
     """
     if os.name != "nt":
         return
-    root = Path(os.environ.get("SYSTEMROOT") or r"C:\Windows")
-    powershell = root / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    root = os.environ.get("SYSTEMROOT") or r"C:\Windows"
+    powershell = os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
     env = {
         **os.environ,
         "PRECURSOR_TOAST_TITLE": title,
@@ -125,7 +125,7 @@ def _notify(title: str, message: str, log: _Log) -> None:
     try:
         # Not waited on: PowerShell takes a second or two to start.
         subprocess.Popen(
-            [str(powershell), "-NoProfile", "-NonInteractive", "-Command", _TOAST_SCRIPT],
+            [powershell, "-NoProfile", "-NonInteractive", "-Command", _TOAST_SCRIPT],
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
