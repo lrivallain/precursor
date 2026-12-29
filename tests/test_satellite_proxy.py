@@ -269,3 +269,48 @@ async def test_a_request_target_that_is_not_a_path_is_refused() -> None:
 
 def test_an_unpaired_satellite_says_so_and_exits_quietly(tmp_path: Path) -> None:
     assert runtime.run(str(tmp_path), port=_free_port()) == runtime.NOT_PAIRED
+
+
+async def test_no_other_site_can_frame_the_ui() -> None:
+    async with _setup() as (client, _live):
+        proxied = await client.get("/api/echo")
+        refused = await client.get("/api/echo", headers={"Host": "evil.example"})
+    for reply in (proxied, refused):
+        assert reply.headers["x-frame-options"] == "SAMEORIGIN"
+        assert reply.headers["content-security-policy"] == "frame-ancestors 'self'"
+
+
+async def test_leaving_before_the_gateway_answers_ends_the_request() -> None:
+    # A gateway that accepts the connection and never answers.
+    silent = socket.socket()
+    silent.bind(("127.0.0.1", 0))
+    silent.listen()
+    gateway = f"http://127.0.0.1:{silent.getsockname()[1]}"
+    proxy = SatelliteProxy(lambda: config.SatelliteConfig(gateway, "mac", "s", "c"))
+    calls = 0
+
+    async def receive() -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await asyncio.sleep(0.2)
+        return {"type": "http.disconnect"}
+
+    async def send(_message: dict[str, Any]) -> None:
+        pass
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/slow",
+        "raw_path": b"/api/slow",
+        "query_string": b"",
+        "headers": [(b"host", b"127.0.0.1:9002")],
+        "client": ("127.0.0.1", 50000),
+    }
+    try:
+        await asyncio.wait_for(proxy(scope, receive, send), 5)
+    finally:
+        await proxy.aclose()
+        silent.close()

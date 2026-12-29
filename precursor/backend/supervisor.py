@@ -221,7 +221,10 @@ def _write_state(state: RuntimeState, cfg: Settings | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # Write-then-rename so a reader (the tray polls this file) never observes a
     # half-written record.
-    tmp = path.with_suffix(".json.tmp")
+    # One temp file per process: a satellite records itself while the
+    # supervisor that started it does too, and two writers of one temp file
+    # would have one rename fail.
+    tmp = path.with_suffix(f".json.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(state.as_dict(), indent=2), encoding="utf-8")
     tmp.replace(path)
 
@@ -386,7 +389,9 @@ def start(
 
     settings = instance_settings(cfg)
     explicit_port = port is not None
-    host = host or settings.host
+    from precursor.backend.services.satellite_node.service import serve_host
+
+    host = serve_host(host or settings.host, _cfg(cfg).instance)
     port = port if port is not None else settings.port
     log_level = log_level or settings.log_level
     refuse_other_instances_port(port, cfg)
@@ -687,7 +692,7 @@ def run_foreground(
     """
     from precursor.backend.services.satellite_node.service import run_if_satellite
 
-    if run_if_satellite(port=port, log_level=log_level):
+    if run_if_satellite(host=host, port=port, log_level=log_level):
         return  # a satellite instance: its link and local UI, not the app (ADR-0003)
     # Imported lazily: __main__ imports uvicorn and owns the banner, and it
     # imports nothing from here, so this keeps the dependency one-directional.

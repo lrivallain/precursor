@@ -77,7 +77,7 @@ def read_link_state(data_dir: str | Path) -> LinkState | None:
         return None
 
 
-def run(data_dir: str, *, port: int) -> int:
+def run(data_dir: str, *, port: int, host: str = HOST) -> int:
     """Run the satellite until stopped; the process's exit code."""
     try:
         instances.claim_data_dir(data_dir)
@@ -89,7 +89,7 @@ def run(data_dir: str, *, port: int) -> int:
     from precursor.backend.services.satellite_node.config import ConfigError
 
     try:
-        asyncio.run(serve(data_dir, port))
+        asyncio.run(serve(data_dir, port, host))
     except (SignedOut, ConfigError) as exc:
         logger.error("%s", exc)
         return NOT_PAIRED
@@ -99,14 +99,15 @@ def run(data_dir: str, *, port: int) -> int:
     return 0
 
 
-def _bind(port: int) -> socket.socket:
+def _bind(host: str, port: int) -> socket.socket:
     """The UI's listening socket, bound here: on a busy port uvicorn would
     ``sys.exit()``, which escapes the event loop instead of saying why."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
     if sys.platform != "win32":  # on Windows it would let two processes share the port
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
-        sock.bind((HOST, port))
+        sock.bind((host, port))
     except OSError as exc:
         sock.close()
         raise SatelliteRunError(
@@ -122,7 +123,7 @@ async def _started(server: uvicorn.Server, serving: asyncio.Task[None]) -> None:
         await asyncio.sleep(0.05)
 
 
-async def serve(data_dir: str | Path, port: int) -> None:
+async def serve(data_dir: str | Path, port: int, host: str = HOST) -> None:
     """The link and the proxy, until a signal stops the server."""
     from precursor.backend.supervisor import RuntimeState, _clear_state, _write_state
 
@@ -135,7 +136,7 @@ async def serve(data_dir: str | Path, port: int) -> None:
     proxy = SatelliteProxy(lambda: link.config)
     config = uvicorn.Config(
         proxy,
-        host=HOST,
+        host=host,
         port=port,
         log_config=None,
         lifespan="off",
@@ -144,23 +145,24 @@ async def serve(data_dir: str | Path, port: int) -> None:
         timeout_graceful_shutdown=get_settings().shutdown_grace_seconds,
     )
     server = uvicorn.Server(config)
-    sock = _bind(port)
+    sock = _bind(host, port)
     serving = asyncio.create_task(server.serve(sockets=[sock]))
     linking: asyncio.Task[None] | None = None
+    url = f"http://[{host}]:{port}/" if ":" in host else f"http://{host}:{port}/"
     try:
         await _started(server, serving)
         _write_state(
             RuntimeState(
                 pid=os.getpid(),
-                host=HOST,
+                host=host,
                 port=port,
-                url=f"http://{HOST}:{port}/",
+                url=url,
                 version=__version__,
                 started_at=utcnow().isoformat(),
                 log_file=str(log_path()),
             )
         )
-        logger.info("Serving the gateway's UI on http://%s:%s/.", HOST, port)
+        logger.info("Serving the gateway's UI on %s.", url)
         linking = asyncio.create_task(link.run_forever())
         await asyncio.wait({serving, linking}, return_when=asyncio.FIRST_COMPLETED)
         failure = linking.exception() if linking.done() else None

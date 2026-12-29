@@ -52,6 +52,7 @@ _DROP_REQUEST = frozenset(
 _DROP_RESPONSE = frozenset(
     {
         "set-cookie",
+        "x-frame-options",
         "connection",
         "keep-alive",
         "proxy-authenticate",
@@ -61,6 +62,12 @@ _DROP_RESPONSE = frozenset(
     }
 )
 _TIMEOUT = httpx.Timeout(connect=15.0, read=None, write=60.0, pool=None)
+# A page on another site may load this address in a frame (a navigation, no
+# Origin), then trick clicks into it: only this address may frame itself.
+_NO_FOREIGN_FRAMES = [
+    (b"x-frame-options", b"SAMEORIGIN"),
+    (b"content-security-policy", b"frame-ancestors 'self'"),
+]
 
 
 def _page(title: str, body: str) -> bytes:
@@ -141,6 +148,7 @@ async def _send_page(send: Any, status: int, body: bytes) -> None:
             "headers": [
                 (b"content-type", b"text/html; charset=utf-8"),
                 (b"cache-control", b"no-store"),
+                *_NO_FOREIGN_FRAMES,
             ],
         }
     )
@@ -169,21 +177,26 @@ def _same_site(scope: Scope) -> bool:
     return not (site == "cross-site" and mode != "navigate")
 
 
-async def _until_disconnect(receive: Any) -> None:
+async def _until_disconnect(receive: Any, body_read: asyncio.Event) -> None:
+    """Wait for the browser to leave; ``receive`` is the body's until it is read."""
+    await body_read.wait()
     while (await receive())["type"] != "http.disconnect":
         pass
 
 
-async def _request_body(receive: Any) -> AsyncIterator[bytes]:
-    while True:
-        message = await receive()
-        if message["type"] != "http.request":
-            return
-        chunk = message.get("body", b"")
-        if chunk:
-            yield chunk
-        if not message.get("more_body", False):
-            return
+async def _request_body(receive: Any, body_read: asyncio.Event) -> AsyncIterator[bytes]:
+    try:
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                return
+            chunk = message.get("body", b"")
+            if chunk:
+                yield chunk
+            if not message.get("more_body", False):
+                return
+    finally:
+        body_read.set()
 
 
 async def _pump(response: httpx.Response, send: Any) -> None:
@@ -193,24 +206,6 @@ async def _pump(response: httpx.Response, send: Any) -> None:
         await send({"type": "http.response.body", "body": b""})
     except httpx.HTTPError as exc:
         logger.info("The gateway's answer broke off: %s", exc)
-
-
-async def _pump_until_gone(response: httpx.Response, receive: Any, send: Any) -> None:
-    """Relay the body until it ends or the browser leaves.
-
-    A closed tab must close its stream to the gateway too: an event stream has
-    no end, and each one left open holds a pooled connection and a shutdown.
-    """
-    pumping = asyncio.create_task(_pump(response, send))
-    leaving = asyncio.create_task(_until_disconnect(receive))
-    try:
-        await asyncio.wait({pumping, leaving}, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        for task in (pumping, leaving):
-            task.cancel()
-        for task in (pumping, leaving):
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
 
 
 class SatelliteProxy:
@@ -242,14 +237,39 @@ class SatelliteProxy:
             await send({"type": "http.response.start", "status": 400, "headers": []})
             await send({"type": "http.response.body", "body": b""})
             return
-        await self._relay(scope, receive, send, path)
+        await self._until_gone(scope, receive, send, path)
 
-    async def _relay(self, scope: Scope, receive: Any, send: Any, path: str) -> None:
+    async def _until_gone(self, scope: Scope, receive: Any, send: Any, path: str) -> None:
+        """Relay the exchange, ended as soon as the browser leaves.
+
+        From the request to the last byte of the answer: a tab closed while the
+        gateway thinks, or during an event stream that never ends, must not
+        leave its request open (each holds a pooled connection, and a stop).
+        """
+        body_read = asyncio.Event()
+        relaying = asyncio.create_task(self._relay(scope, receive, send, path, body_read))
+        leaving = asyncio.create_task(_until_disconnect(receive, body_read))
+        try:
+            await asyncio.wait({relaying, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (relaying, leaving):
+                task.cancel()
+            for task in (relaying, leaving):
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+
+    async def _relay(
+        self, scope: Scope, receive: Any, send: Any, path: str, body_read: asyncio.Event
+    ) -> None:
         cfg = self._config()
         query = scope.get("query_string") or b""
         url = f"{cfg.url}{path}" + (f"?{query.decode('latin-1')}" if query else "")
         method = scope["method"]
-        body = None if method in ("GET", "HEAD", "OPTIONS") else _request_body(receive)
+        body = None
+        if method in ("GET", "HEAD", "OPTIONS"):
+            body_read.set()
+        else:
+            body = _request_body(receive, body_read)
         request = self._client.build_request(
             method, url, headers=_forward_headers(scope, cfg), content=body
         )
@@ -268,9 +288,9 @@ class SatelliteProxy:
                 {
                     "type": "http.response.start",
                     "status": response.status_code,
-                    "headers": _response_headers(response, cfg),
+                    "headers": [*_response_headers(response, cfg), *_NO_FOREIGN_FRAMES],
                 }
             )
-            await _pump_until_gone(response, receive, send)
+            await _pump(response, send)
         finally:
             await response.aclose()

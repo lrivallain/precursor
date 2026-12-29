@@ -71,7 +71,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
     settings = get_settings()
     configure_logging(args.log_level or settings.log_level, log_file=log_path())
     try:
-        return run(data_dir, port=args.port or settings.port)
+        from precursor.backend.services.satellite_node.service import bind_host
+
+        return run(
+            data_dir, port=args.port or settings.port, host=bind_host(args.host or settings.host)
+        )
     except KeyboardInterrupt:
         return 0
 
