@@ -11,6 +11,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from precursor.backend import instances
 from precursor.backend.db import SessionLocal, get_session
 from precursor.backend.routers.deps import require_local
 from precursor.backend.schemas.remote import (
@@ -50,6 +51,10 @@ async def mint_satellite_pairing(
     url = tunnel.url
     if url is None:
         raise _conflict("Start the tunnel first: the satellite reaches this gateway through it.")
+    try:
+        instances.validate_name(body.name)  # the commands create an instance of that name
+    except instances.InstanceError as exc:
+        raise _conflict(str(exc)) from exc
     manager = get_mcp_client_manager()
     if manager.get(body.name) is not None and not manager.is_satellite(body.name):
         raise _conflict(f"'{body.name}' is already the name of an MCP server.")

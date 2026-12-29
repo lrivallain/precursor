@@ -37,6 +37,11 @@ def _cmd_pair(args: argparse.Namespace) -> int:
 
     data_dir = _data_dir()
     try:
+        # A running satellite would save its old session over the new one.
+        instances.claim_data_dir(data_dir)
+    except instances.DataDirInUseError as exc:
+        raise SystemExit(f"Stop this satellite first, then pair it again ({exc}).") from exc
+    try:
         parsed = pairing_link.parse(args.link)
         token = asyncio.run(link.pair(parsed))
     except (pairing_link.PairingLinkError, link.PairingFailed) as exc:

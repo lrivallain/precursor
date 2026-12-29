@@ -159,3 +159,41 @@ def test_another_spelling_cannot_reach_a_read_only_folder_on_a_case_insensitive_
     )
     with pytest.raises(PolicyError, match="Writing is off"):
         locate(rules, str(outer / "SECRET" / "x.txt"), write=True)
+
+
+def test_a_non_positive_read_size_is_refused(tmp_path: Path) -> None:
+    shared = _policy(tmp_path / "s")
+    (tmp_path / "s" / "a.txt").write_text("x" * 50)
+    for bad in (0, -2):
+        with pytest.raises(PolicyError, match="max_bytes"):
+            _read_file(shared, str(tmp_path / "s" / "a.txt"), 0, bad)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="named pipes are POSIX")
+def test_a_search_skips_named_pipes(tmp_path: Path) -> None:
+    shared = _policy(tmp_path / "s")
+    os.mkfifo(tmp_path / "s" / "pipe")
+    (tmp_path / "s" / "a.txt").write_text("needle\n")
+    found = _search_files(shared, str(tmp_path / "s"), "needle", "*", 10)
+    assert [Path(m["path"]).name for m in found["matches"]] == ["a.txt"]
+
+
+def test_a_search_stops_at_its_budget_inside_a_file(tmp_path: Path) -> None:
+    shared = _policy(tmp_path / "s")
+    (tmp_path / "s" / "many.txt").write_text("x\n" * 10_000)
+    found = _search_files(shared, str(tmp_path / "s"), "", "*", 1)
+    assert len(found["matches"]) == 1 and found["truncated"] is True
+
+
+def test_a_file_created_meanwhile_is_not_replaced(tmp_path: Path) -> None:
+    from precursor.backend.services.satellite_node.tools import _publish
+
+    target = tmp_path / "a.txt"
+    target.write_text("someone else's")
+    tmp = tmp_path / ".precursor-tmp"
+    tmp.write_text("mine")
+    with pytest.raises(PolicyError, match="not replaced"):
+        _publish(str(tmp), target, overwrite=False)
+    assert target.read_text() == "someone else's"
+    _publish(str(tmp), target, overwrite=True)
+    assert target.read_text() == "mine"

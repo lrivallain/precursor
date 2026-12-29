@@ -62,6 +62,8 @@ def _read_file(policy: Policy, path: str, offset: int, max_bytes: int | None) ->
     target = locate(policy, path)
     if not target.is_file():
         raise PolicyError(f"{path} is not a file.")
+    if max_bytes is not None and max_bytes < 1:
+        raise PolicyError("max_bytes must be at least 1.")
     cap = min(max_bytes or policy.max_read_bytes, policy.max_read_bytes)
     with target.open("rb") as handle:
         handle.seek(max(offset, 0))
@@ -75,12 +77,15 @@ def _read_file(policy: Policy, path: str, offset: int, max_bytes: int | None) ->
     }
 
 
-def _matches_in(file: Path, regex: re.Pattern[str]) -> list[dict[str, Any]]:
-    found = []
+def _matches_in(file: Path, regex: re.Pattern[str], budget: int) -> list[dict[str, Any]]:
+    """At most ``budget`` matching lines of ``file``."""
+    found: list[dict[str, Any]] = []
     with file.open("r", encoding="utf-8", errors="replace") as handle:
         for number, line in enumerate(handle, start=1):
             if regex.search(line):
                 found.append({"path": str(file), "line": number, "text": line[:_LINE_PREVIEW]})
+                if len(found) >= budget:
+                    break
     return found
 
 
@@ -98,7 +103,7 @@ def _searchable(policy: Policy, folder: Path, glob: str) -> list[Path]:
             file = Path(dirpath) / name
             try:
                 real = locate(policy, str(file))
-                if real.stat().st_size <= policy.max_read_bytes:
+                if real.is_file() and real.stat().st_size <= policy.max_read_bytes:
                     files.append(real)
             except (PolicyError, OSError):
                 continue  # a link out of the roots, or a file gone mid-walk
@@ -119,10 +124,10 @@ def _search_files(
     matches: list[dict[str, Any]] = []
     for file in _searchable(policy, folder, glob or "*"):
         try:
-            matches.extend(_matches_in(file, regex))
+            matches.extend(_matches_in(file, regex, limit + 1 - len(matches)))
         except OSError:
             continue
-        if len(matches) >= limit:
+        if len(matches) > limit:
             return {"matches": matches[:limit], "truncated": True}
     return {"matches": matches, "truncated": False}
 
@@ -143,12 +148,34 @@ def _write_file(policy: Policy, path: str, content: str, overwrite: bool) -> dic
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
-        os.replace(tmp, target)
-    except BaseException:
+        _publish(tmp, target, overwrite)
+    finally:
         with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+            os.unlink(tmp)  # gone already once replaced
     return {"path": str(target), "bytes": len(data), "overwritten": existed}
+
+
+def _publish(tmp: str, target: Path, overwrite: bool) -> None:
+    """Put the written file in place; without ``overwrite``, never over another file.
+
+    ``exists()`` was checked earlier, but a file can appear since: a hard link
+    is created only where nothing is, atomically.
+    """
+    if overwrite:
+        os.replace(tmp, target)
+        return
+    try:
+        try:
+            os.link(tmp, target)
+        except FileExistsError:
+            raise
+        except OSError:
+            # No hard links on this filesystem (FAT, some shares): create the
+            # file exclusively instead, which can't replace one either.
+            with open(target, "xb") as out, open(tmp, "rb") as src:
+                out.write(src.read())
+    except FileExistsError as exc:
+        raise PolicyError(f"{target} was just created by something else; not replaced.") from exc
 
 
 def _shell(command: str) -> list[str]:

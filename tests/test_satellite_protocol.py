@@ -149,3 +149,58 @@ def test_phones_never_evict_a_satellite_and_device_rows_stay_readable() -> None:
     phone = next(s for s in state.sessions if not s.is_satellite)
     assert "kind" not in store._row(phone)
     assert store._row(state.sessions[0])["kind"] == "satellite"
+
+
+async def test_a_message_over_the_frame_limit_becomes_an_error_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    import mcp_types as types
+    from mcp.shared.message import SessionMessage
+
+    from precursor.backend.services.satellites.mux import TOO_LARGE, McpMux
+
+    monkeypatch.setattr(frames, "MAX_FRAME_BYTES", 300)
+    sent: list[dict[str, object]] = []
+
+    async def send(text: str) -> None:
+        sent.append(json.loads(text))
+
+    mux = McpMux(send)
+    read, write = mux.open("s1")
+    big = types.jsonrpc_message_adapter.validate_python(
+        {"jsonrpc": "2.0", "id": 7, "result": {"blob": "x" * 1000}}, by_name=False
+    )
+    await write.send(SessionMessage(big))
+    request = types.jsonrpc_message_adapter.validate_python(
+        {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"x": "y" * 1000}},
+        by_name=False,
+    )
+    await write.send(SessionMessage(request))
+    answered = await asyncio.wait_for(read.receive(), 5)
+    assert isinstance(answered, SessionMessage)
+    local = answered.message.model_dump(by_alias=True, mode="json")
+    assert local["id"] == 8 and local["error"]["message"] == TOO_LARGE
+    for _ in range(50):
+        if sent:
+            break
+        await asyncio.sleep(0.01)
+    assert sent == [
+        {
+            "type": "mcp",
+            "session": "s1",
+            "message": {"jsonrpc": "2.0", "id": 7, "error": {"code": -32603, "message": TOO_LARGE}},
+        }
+    ]
+    mux.close_all()
+
+
+def test_a_satellite_has_no_app_to_start() -> None:
+    from precursor.backend import supervisor_fleet
+
+    satellite, _port = instances.add("mac", role=instances.SATELLITE)
+    with pytest.raises(instances.InstanceError, match="is a satellite"):
+        instances.refuse_satellite("mac")
+    instances.refuse_satellite("default")  # a full instance is fine
+    assert supervisor_fleet.start([satellite]) == []

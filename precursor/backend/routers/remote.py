@@ -32,7 +32,7 @@ from precursor.backend.services.remote_access import is_remote
 from precursor.backend.services.remote_access import sessions as store
 from precursor.backend.services.remote_access.devices import sign_out_all_devices
 from precursor.backend.services.remote_access.gate import PAIR_PATH, session_cookie
-from precursor.backend.services.remote_access.pairing import pairing_codes
+from precursor.backend.services.remote_access.pairing import pairing_codes, satellite_codes
 from precursor.backend.services.remote_access.qr import qr_svg
 from precursor.backend.services.remote_access.tunnel import get_tunnel
 from precursor.backend.services.satellites.entries import sync_entries
@@ -80,6 +80,7 @@ async def update_access(body: RemoteAccessUpdate) -> RemoteAccessRead:
     state, _ = await store.update(switch)
     if not body.enabled:
         pairing_codes.cancel()
+        satellite_codes.cancel()
     return _read(state)
 
 
@@ -132,6 +133,7 @@ async def update_tunnel(body: TunnelUpdate) -> TunnelStatusRead:
     else:
         await tunnel.close()
         pairing_codes.cancel()
+        satellite_codes.cancel()
         if body.revoke_sessions:
             await sign_out_all_devices()
     return _tunnel_status()

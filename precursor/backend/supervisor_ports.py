@@ -18,7 +18,7 @@ from pathlib import Path
 from types import ModuleType
 
 from precursor.backend.config import Settings, get_settings
-from precursor.backend.instances import DEFAULT, env_file_port
+from precursor.backend.instances import DEFAULT, env_file_port, refuse_satellite
 
 # The setting that pins the port, in both the environment and the instance `.env`.
 PORT_ENV_VAR = "PRECURSOR_PORT"
@@ -144,6 +144,8 @@ def reserve_port(
     free port and written to ``.env``, while a port somebody actually chose is
     left alone — a deliberate choice deserves an error, not a silent move.
     """
+    # A login item runs the app: a satellite has none (ADR-0003).
+    refuse_satellite(cfg.instance if cfg is not None else get_settings().instance)
     sup = _supervisor()
     settings = sup.instance_settings(cfg)
     host = host or settings.host

@@ -29,6 +29,10 @@ Send = Callable[[str], Awaitable[None]]
 ReadStream = MemoryObjectReceiveStream[SessionMessage | Exception]
 WriteStream = MemoryObjectSendStream[SessionMessage]
 _BUFFER = 64
+TOO_LARGE = (
+    "Too large for the satellite link (over 8 MB once encoded): ask for less, "
+    "for example a part of the file with offset and max_bytes."
+)
 
 
 class ChannelClosed(ConnectionError):
@@ -75,12 +79,38 @@ class McpMux:
         async with outbound:
             async for message in outbound:
                 payload = message.message.model_dump(by_alias=True, mode="json", exclude_unset=True)
+                text = frames.encode("mcp", session=session_id, message=payload)
+                if len(text) > frames.MAX_FRAME_BYTES:
+                    replaced = await self._too_large(session_id, payload)
+                    if replaced is None:
+                        continue
+                    text = replaced
                 try:
-                    await self._send(frames.encode("mcp", session=session_id, message=payload))
+                    await self._send(text)
                 except Exception as exc:
                     logger.debug("Satellite channel send failed: %s", exc)
                     self.close(session_id)
                     return
+
+    async def _too_large(self, session_id: str, payload: dict[str, Any]) -> str | None:
+        """Stand-in for a message the frame limit would refuse (the link would drop).
+
+        An answer becomes an error answer to the same request; a request of
+        ours is answered here with that error, since it can't be sent.
+        """
+        logger.warning("An MCP message over the satellite frame limit was not sent.")
+        request_id = payload.get("id")
+        if request_id is None:
+            return None  # a notification: nobody waits for it
+        error = {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {"code": -32603, "message": TOO_LARGE},
+        }
+        if "result" in payload or "error" in payload:
+            return frames.encode("mcp", session=session_id, message=error)
+        await self.feed(session_id, error)
+        return None
 
     async def feed(self, session_id: str, message: dict[str, Any]) -> None:
         """Hand an incoming ``mcp`` frame to its session; unknown sessions are ignored."""

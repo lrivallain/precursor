@@ -33,6 +33,8 @@ describe("satelliteNameProblem", () => {
     expect(satelliteNameProblem("Mac")).toMatch(/Lowercase/);
     expect(satelliteNameProblem("my_mac")).toMatch(/Lowercase/);
     expect(satelliteNameProblem("-mac")).toMatch(/Lowercase/);
+    expect(satelliteNameProblem("default")).toMatch(/taken/);
+    expect(satelliteNameProblem("tray")).toMatch(/taken/);
   });
 });
 

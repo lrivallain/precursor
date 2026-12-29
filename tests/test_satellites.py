@@ -306,3 +306,18 @@ async def test_a_used_pairing_code_does_not_pair_twice(
         )
         with pytest.raises(satellite_link.PairingFailed):
             await satellite_link.pair(renamed)
+
+
+async def test_a_pairing_link_needs_a_usable_name_and_dies_with_remote_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _gateway(monkeypatch) as (origin, _tunnel):
+        async with httpx.AsyncClient(base_url=origin) as client:
+            reserved = await client.post("/api/remote/satellites/pairing", json={"name": "tray"})
+            assert reserved.status_code == 409
+            minted = await client.post("/api/remote/satellites/pairing", json={"name": "mac"})
+            link = pairing_link.parse(minted.json()["link"])
+            (await client.put("/api/remote/access", json={"enabled": False})).raise_for_status()
+            (await client.put("/api/remote/access", json={"enabled": True})).raise_for_status()
+        with pytest.raises(satellite_link.PairingFailed, match="expired or was already used"):
+            await satellite_link.pair(link)

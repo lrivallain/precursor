@@ -370,10 +370,12 @@ def start(
     ``precursor service start`` can all race, and none of them should end up
     with two instances fighting over one database.
     """
+    from precursor.backend.instances import data_dir_in_use, refuse_satellite
+
+    refuse_satellite(_cfg(cfg).instance)
     current = status(cfg)
     if current.running:
         return current
-    from precursor.backend.instances import data_dir_in_use
 
     if data_dir_in_use(_cfg(cfg).data_dir):
         # A process holds the data directory without having recorded itself:
@@ -587,6 +589,9 @@ def restart(
     log_level: str | None = None,
     cfg: Settings | None = None,
 ) -> Status:
+    from precursor.backend.instances import refuse_satellite
+
+    refuse_satellite(_cfg(cfg).instance)
     s = instance_settings(cfg)
     overridden = any(
         value is not None and value != default
@@ -684,6 +689,9 @@ def run_foreground(
     still need to know where the instance landed — so we record the same state
     file a detached start would, keyed to our own pid.
     """
+    from precursor.backend.instances import refuse_satellite
+
+    refuse_satellite(_cfg(None).instance)
     # Imported lazily: __main__ imports uvicorn and owns the banner, and it
     # imports nothing from here, so this keeps the dependency one-directional.
     from precursor import __version__

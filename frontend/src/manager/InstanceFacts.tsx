@@ -40,15 +40,17 @@ export function InstanceFacts({ row, manager }: { row: InstanceRow; manager: Man
       <Fact label="Data">
         <span className={MONO}>{row.data_dir}</span>
       </Fact>
-      <Fact label="Start at login">
-        <LoginSwitch
-          on={row.login_item}
-          disabled={busy}
-          onToggle={(enabled) =>
-            void run(name, (b) => b.set_login_item(name, enabled), enabled ? "Starts at login" : "No longer starts at login")
-          }
-        />
-      </Fact>
+      {row.role !== "satellite" && (
+        <Fact label="Start at login">
+          <LoginSwitch
+            on={row.login_item}
+            disabled={busy}
+            onToggle={(enabled) =>
+              void run(name, (b) => b.set_login_item(name, enabled), enabled ? "Starts at login" : "No longer starts at login")
+            }
+          />
+        </Fact>
+      )}
       <Fact label="Colour">
         <ColorPicker
           // An uncoloured instance shows the colour derived from its name
