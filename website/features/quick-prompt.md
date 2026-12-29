@@ -30,7 +30,10 @@ model and role pickers:
   prompt; it can also work in a topic, picked from the **No topic** menu once
   the instance runs. When Agents mode is off on that instance, the bar says so.
 
-It opens on the instance and mode you used last.
+It opens on the instance and mode you used last, unless **Opens on** in
+Precursor Manager's **Quick prompt** names one: on a laptop that is a
+[satellite](/features/gateway#the-laptop-s-own-window-on-the-gateway) of an
+always-on gateway, pick the satellite, and prompts go to the gateway.
 
 | Key | Does |
 | --- | --- |

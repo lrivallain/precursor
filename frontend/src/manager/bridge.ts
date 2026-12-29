@@ -30,8 +30,11 @@ export interface InstanceRow {
   login_item: boolean;
   /** Removing it with its data would really delete its directory. */
   deletable_data: boolean;
-  /** "satellite": lends this machine's tools to a gateway, with no app of its own. */
+  /** "satellite": lends this machine's tools to a gateway and serves its UI here. */
   role: "full" | "satellite";
+  /** A satellite's gateway, and whether its link is up now; null for a full instance. */
+  gateway: string | null;
+  gateway_connected: boolean | null;
 }
 
 export interface Snapshot {
@@ -60,6 +63,9 @@ export interface QuickPromptInfo {
   label: string;
   state: ShortcutState;
   error: string | null;
+  /** The instance the bar opens on ("" = the last one used), and the choices. */
+  target: string;
+  targets: string[];
 }
 
 /** What the tray checks for, shared by every instance (one install serves them all). */
@@ -89,7 +95,7 @@ export interface ManagerBridge {
   edit_env(name: string): Promise<null>;
   log_tail(name: string, lines: number): Promise<LogTail>;
   quick_prompt(): Promise<QuickPromptInfo>;
-  set_quick_prompt(enabled: boolean, shortcut: string): Promise<QuickPromptInfo>;
+  set_quick_prompt(enabled: boolean, shortcut: string, target: string): Promise<QuickPromptInfo>;
   update_settings(): Promise<UpdateSettingsInfo>;
   set_update_settings(
     channel: UpdateSettingsInfo["channel"],

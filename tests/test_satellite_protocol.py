@@ -196,11 +196,50 @@ async def test_a_message_over_the_frame_limit_becomes_an_error_answer(
     mux.close_all()
 
 
-def test_a_satellite_has_no_app_to_start() -> None:
-    from precursor.backend import supervisor_fleet
+def test_start_all_includes_satellites(monkeypatch: pytest.MonkeyPatch) -> None:
+    from precursor.backend import supervisor, supervisor_fleet
 
     satellite, _port = instances.add("mac", role=instances.SATELLITE)
-    with pytest.raises(instances.InstanceError, match="is a satellite"):
-        instances.refuse_satellite("mac")
-    instances.refuse_satellite("default")  # a full instance is fine
-    assert supervisor_fleet.start([satellite]) == []
+    started: list[str] = []
+
+    def fake_start(*, cfg: object) -> supervisor.Status:
+        started.append(getattr(cfg, "instance", ""))
+        return supervisor.Status(True, None)
+
+    monkeypatch.setattr(supervisor, "start", fake_start)
+    outcomes = supervisor_fleet.start([satellite])
+    assert started == ["mac"] and outcomes[0].error is None
+
+
+def test_the_foreground_service_runs_a_satellite_not_the_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from precursor.backend import satellite_cli
+    from precursor.backend.config import get_settings
+    from precursor.backend.services.satellite_node import runtime, service
+
+    instances.add("mac", role=instances.SATELLITE)
+    assert service.run_if_satellite(host=None, port=None, log_level=None) is False  # `default`
+    monkeypatch.setattr(get_settings(), "instance", "mac")
+    ports: list[int] = []
+    monkeypatch.setattr(runtime, "run", lambda _dir, *, port, host: ports.append(port) or 0)
+    monkeypatch.setattr(service, "configure_logging", lambda *_a, **_k: None)
+    assert service.run_if_satellite(host="0.0.0.0", port=9555, log_level=None) is True
+    assert ports == [9555]
+    # The app's own flags, as a detached `service start` passes them, mean "run".
+    args = satellite_cli.build_parser().parse_args(
+        ["run", "--host", "127.0.0.1", "--port", "9002", "--strict-port", "--log-level", "info"]
+    )
+    assert args.port == 9002 and args.func is satellite_cli._cmd_run
+
+
+def test_a_satellite_serves_on_loopback_whatever_the_host() -> None:
+    from precursor.backend.services.satellite_node import service
+
+    instances.add("mac", role=instances.SATELLITE)
+    assert service.bind_host("0.0.0.0") == "127.0.0.1"
+    assert service.bind_host("192.168.1.5") == "127.0.0.1"
+    assert service.bind_host("[::1]") == "::1"
+    # What the supervisor probes and records: the satellite's own host.
+    assert service.serve_host("0.0.0.0", "mac") == "127.0.0.1"
+    assert service.serve_host("0.0.0.0", "default") == "0.0.0.0"

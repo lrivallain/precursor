@@ -10,7 +10,7 @@ const MAC = /Mac/i.test(navigator.platform);
 
 interface Props {
   info: QuickPromptInfo;
-  onSave: (enabled: boolean, shortcut: string) => Promise<void>;
+  onSave: (enabled: boolean, shortcut: string, target: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -23,9 +23,10 @@ export function QuickPromptDialog({ open, info, ...props }: Omit<Props, "info"> 
 function QuickPromptForm({ info, onSave, onClose }: Props) {
   const [enabled, setEnabled] = useState(info.enabled);
   const [spec, setSpec] = useState(info.shortcut);
+  const [target, setTarget] = useState(info.target);
   // Focused and no key pressed yet: the field asks for one.
   const [waiting, setWaiting] = useState(false);
-  const { saving, problem, setProblem, submit } = useSheetSave(() => onSave(enabled, spec), onClose);
+  const { saving, problem, setProblem, submit } = useSheetSave(() => onSave(enabled, spec, target), onClose);
   const status = shortcutStatus(info);
   const bad = info.state === "failed" || info.state === "unsupported";
 
@@ -71,6 +72,18 @@ function QuickPromptForm({ info, onSave, onClose }: Props) {
         )}
       </div>
       {status && <p className={bad ? ERROR : "text-xs text-muted"}>{status}</p>}
+      <label className="grid gap-1 text-xs text-muted">
+        Opens on
+        <select className={FIELD} value={target} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">The last instance used</option>
+          {info.targets.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <span>On a laptop that lends its tools to a gateway, pick its satellite: prompts then go to the gateway.</span>
+      </label>
       <SaveButtons saving={saving} onClose={onClose} />
     </Sheet>
   );

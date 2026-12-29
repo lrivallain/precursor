@@ -391,16 +391,6 @@ def default_instance() -> Instance:
     return Instance(name=DEFAULT, data_dir=str(data_dir), **_default_look())
 
 
-def refuse_satellite(name: str) -> None:
-    """Stop an app action (start, login item) on a satellite, which has no app."""
-    instance = find(name or DEFAULT)
-    if instance is not None and instance.role == SATELLITE:
-        raise InstanceError(
-            f"{instance.name!r} is a satellite: it has no app to start. "
-            f"Run `precursor --instance {instance.name} satellite run` instead."
-        )
-
-
 def all_instances() -> list[Instance]:
     return [default_instance(), *named()]
 

@@ -53,8 +53,11 @@ class InstanceRow(TypedDict):
     log_file: str | None
     login_item: bool
     deletable_data: bool
-    # "satellite": lends its tools to a gateway, no app of its own (ADR-0003).
+    # "satellite": lends its tools to a gateway and serves its UI (ADR-0003).
     role: Literal["full", "satellite"]
+    # A satellite's gateway, and whether its link is up now (None: not a satellite).
+    gateway: str | None
+    gateway_connected: bool | None
 
 
 class Snapshot(TypedDict):
@@ -176,8 +179,10 @@ class ManagerApi:
         return quick_settings.describe()
 
     @_serialised
-    def set_quick_prompt(self, enabled: bool, shortcut: str) -> quick_settings.QuickPromptInfo:
-        return quick_settings.update(bool(enabled), str(shortcut))
+    def set_quick_prompt(
+        self, enabled: bool, shortcut: str, target: str = ""
+    ) -> quick_settings.QuickPromptInfo:
+        return quick_settings.update(bool(enabled), str(shortcut), str(target or ""))
 
     def update_settings(self) -> manager_updates.UpdateSettingsInfo:
         return manager_updates.describe()
@@ -198,6 +203,21 @@ def _find(name: str) -> Instance:
     if instance is None:
         raise instances.InstanceError(f"Unknown instance {name!r}.")
     return instance
+
+
+def _satellite_facts(instance: Instance, *, running: bool) -> tuple[str | None, bool | None]:
+    """A satellite's gateway and whether its link is up; ``(None, None)`` otherwise."""
+    if instance.role != instances.SATELLITE:
+        return None, None
+    from precursor.backend.services.satellite_node import config
+    from precursor.backend.services.satellite_node.runtime import read_link_state
+
+    try:
+        paired = config.load(instance.data_dir)
+    except config.ConfigError:
+        paired = None
+    link = read_link_state(instance.data_dir) if running else None
+    return (paired.url if paired else None), bool(link and link.connected)
 
 
 def _settings_error(instance: Instance) -> str | None:
@@ -225,6 +245,7 @@ def _describe(row: tray_instances.Row) -> InstanceRow:
     instance = row.instance
     state, error = state_of(row)
     recorded = row.status.state if row.running else None
+    gateway, connected = _satellite_facts(instance, running=_is_running(row))
     return {
         "name": instance.name,
         "label": instance.shown_name,
@@ -242,6 +263,8 @@ def _describe(row: tray_instances.Row) -> InstanceRow:
         "login_item": login_item.installed(instance.name),
         "deletable_data": instances.owns_data(instance),
         "role": "satellite" if instance.role == instances.SATELLITE else "full",
+        "gateway": gateway,
+        "gateway_connected": connected,
     }
 
 

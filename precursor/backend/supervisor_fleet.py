@@ -69,10 +69,7 @@ def running() -> list[Instance]:
 
 
 def start(items: Iterable[Instance] | None = None) -> list[Outcome]:
-    # Satellites have no app: "start everything" leaves them out (ADR-0003).
-    chosen = instances.all_instances() if items is None else items
-    apps = [i for i in chosen if i.role != instances.SATELLITE]
-    return each(lambda cfg: supervisor.start(cfg=cfg), apps)
+    return each(lambda cfg: supervisor.start(cfg=cfg), items)
 
 
 def stop(items: Iterable[Instance] | None = None) -> list[Outcome]:

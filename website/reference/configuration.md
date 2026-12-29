@@ -272,12 +272,13 @@ A [satellite](/features/gateway) is a named instance added with
 | Command | Does |
 | --- | --- |
 | `precursor --instance <name> satellite pair "<link>"` | pairs it with the gateway that showed the link, and writes an empty `policy.json` |
-| `precursor --instance <name> satellite run` | connects and serves its tools until stopped; also what `precursor --instance <name>` runs |
+| `precursor --instance <name> satellite run [--port N]` | connects, serves its tools and the gateway's UI on its port (loopback) until stopped; also what `precursor --instance <name>`, `service start` and its login item run |
 | `precursor --instance <name> satellite status [--json]` | the gateway, the shared folders and whether it runs |
 
 Its data directory holds `satellite.json` (the gateway's address, its session
-and tunnel tokens: readable by its owner only) and `policy.json`, read again on
-every call:
+and tunnel tokens: readable by its owner only), `satellite-state.json` (whether
+the link is up, for Manager), `runtime.json` while it runs (its local URL), and
+`policy.json`, read again on every call:
 
 | Key | Default | Description |
 | --- | --- | --- |
