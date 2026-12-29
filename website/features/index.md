@@ -57,6 +57,7 @@ reloads and both navigation styles). Agents and Workflows open on an
 | [Plugins](/features/plugins) | Packages that add sections, tools, settings and routes; see the [catalogue](/plugins/). |
 | [Tabs](/features/tabs) | Several topics, chats and agents in one window, each kept as you left it. |
 | [Phone & tablet layout](/features/mobile) | Drawer sidebar and touch layout below 768 px. |
+| [Always-on gateway](/features/gateway) *(WIP)* | Your main Precursor on a machine that never sleeps, with a laptop's tools when it is on. |
 | [Keyboard shortcuts](/features/keyboard-shortcuts) | Press `?` in the app for the list. |
 | [Accessibility](/features/accessibility) | Theme and reading fonts, including dyslexia-friendly ones. |
 
