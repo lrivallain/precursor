@@ -75,8 +75,11 @@ class QuickApi:
             label = shortcut.parse(saved.shortcut).label(sys.platform)
         return {
             "instances": [_describe(row) for row in rows],
-            # A remembered instance that was removed since: back to `default`.
-            "instance": saved.instance if saved.instance in names else instances.DEFAULT,
+            # The Manager's target first, then the last one used; a removed one:
+            # back to `default`.
+            "instance": next(
+                (n for n in (saved.target, saved.instance) if n in names), instances.DEFAULT
+            ),
             "mode": saved.mode,
             "shortcut": label,
             "platform": _platform(),

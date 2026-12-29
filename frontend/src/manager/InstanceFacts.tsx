@@ -15,6 +15,17 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 const MONO = "break-all font-mono text-xs";
 
+/** A satellite's gateway: its address serves that gateway's UI here (ADR-0003). */
+function GatewayFact({ row }: { row: InstanceRow }) {
+  const state = !row.running ? "satellite, stopped" : row.gateway_connected ? "connected" : "not connected";
+  return (
+    <Fact label="Satellite of">
+      {row.gateway ? <span className={MONO}>{row.gateway}</span> : <span className="text-muted">not paired yet</span>}
+      <span className="ml-2 text-xs text-muted">{state}</span>
+    </Fact>
+  );
+}
+
 /** Address, version, folders, start at login and colour. */
 export function InstanceFacts({ row, manager }: { row: InstanceRow; manager: Manager }) {
   const { run, snapshot } = manager;
@@ -22,35 +33,27 @@ export function InstanceFacts({ row, manager }: { row: InstanceRow; manager: Man
   const busy = manager.isBusy(name);
   return (
     <div className="grid grid-cols-[120px_1fr] items-center gap-x-3 gap-y-2 text-[13px]">
-      {row.role === "satellite" ? (
-        <Fact label="Role">
-          Satellite: lends this machine&apos;s tools to a gateway (
-          <span className={MONO}>precursor --instance {name} satellite status</span>)
-        </Fact>
-      ) : (
-        <Fact label="Address">
-          {row.url ? (
-            <span className={MONO}>{row.url}</span>
-          ) : (
-            <span className="text-muted">Port {row.port}, when running</span>
-          )}
-        </Fact>
-      )}
+      {row.role === "satellite" && <GatewayFact row={row} />}
+      <Fact label="Address">
+        {row.url ? (
+          <span className={MONO}>{row.url}</span>
+        ) : (
+          <span className="text-muted">Port {row.port}, when running</span>
+        )}
+      </Fact>
       <Fact label="Version">{row.version || "—"}</Fact>
       <Fact label="Data">
         <span className={MONO}>{row.data_dir}</span>
       </Fact>
-      {row.role !== "satellite" && (
-        <Fact label="Start at login">
-          <LoginSwitch
-            on={row.login_item}
-            disabled={busy}
-            onToggle={(enabled) =>
-              void run(name, (b) => b.set_login_item(name, enabled), enabled ? "Starts at login" : "No longer starts at login")
-            }
-          />
-        </Fact>
-      )}
+      <Fact label="Start at login">
+        <LoginSwitch
+          on={row.login_item}
+          disabled={busy}
+          onToggle={(enabled) =>
+            void run(name, (b) => b.set_login_item(name, enabled), enabled ? "Starts at login" : "No longer starts at login")
+          }
+        />
+      </Fact>
       <Fact label="Colour">
         <ColorPicker
           // An uncoloured instance shows the colour derived from its name

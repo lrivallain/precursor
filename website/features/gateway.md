@@ -8,11 +8,10 @@ Run your main Precursor on a machine that never sleeps, and still reach the
 tools of your laptop whenever it is on.
 
 ::: warning Experimental
-Satellites ([#701](https://github.com/lrivallain/precursor/issues/701)) are new.
-The laptop's own UI through its satellite
-([#702](https://github.com/lrivallain/precursor/issues/702)), its folders in
-Files and agents run on it ([#703](https://github.com/lrivallain/precursor/issues/703))
-come later.
+Satellites ([#701](https://github.com/lrivallain/precursor/issues/701),
+[#702](https://github.com/lrivallain/precursor/issues/702)) are new. Their
+folders in Files and agents run on them
+([#703](https://github.com/lrivallain/precursor/issues/703)) come later.
 :::
 
 ## What runs where
@@ -115,9 +114,10 @@ new one), through a backup and [`precursor restore`](/features/restore).
    precursor --instance mac satellite run
    ```
 
-   The link works once, for 30 minutes. A satellite instance has no app of its
-   own: it opens no port, starts no database, and `precursor --instance mac`
-   alone runs the satellite.
+   The link works once, for 30 minutes. A satellite instance has no database
+   and no app of its own: `precursor --instance mac` alone runs the satellite,
+   and so do `precursor --instance mac service start` and its login item
+   (`service install`, or **Start at login** in Precursor Manager).
 3. **Choose what it shares** before the gateway can see anything: the pair
    command prints the path of the satellite's `policy.json`. List the folders
    there:
@@ -141,6 +141,26 @@ new one), through a backup and [`precursor restore`](/features/restore).
    read-only; writing a file and running a command are not, so they go through
    your [approval](/features/approvals) policy like any tool that changes
    something.
+
+### The laptop's own window on the gateway
+
+While the satellite runs, its own address (`http://127.0.0.1:<its port>`,
+shown by Precursor Manager and `satellite status`) opens the **gateway's**
+UI, with no pairing of that browser: the satellite relays it through the
+tunnel with its own session. The menu-bar icon and Precursor Manager start,
+stop and open it like any instance, and Manager shows which gateway it serves
+and whether it is connected.
+
+- It has a phone's rights on the gateway: Remote access, the plugin
+  installer, attaching a folder and the OpenAI-compatible endpoint's key stay
+  on the gateway's own machine.
+- Only pages opened on the laptop get through: a page from another site
+  can't use the address to reach the gateway.
+- When the gateway can't be reached, or has signed the satellite out, the
+  address shows a page that says so.
+
+Set the [quick prompt](/features/quick-prompt) to open on the satellite, and a
+prompt sent from the laptop starts a chat or an agent on the gateway.
 
 ### How a satellite behaves
 
@@ -198,10 +218,5 @@ port through the relay. A satellite has none of these limits.
 
 ## Rough edges
 
-- **No login item for a satellite yet.** Keep `satellite run` going in a
-  terminal, or start it at login with your system's own tools.
-- **No local UI on the laptop.** Open the gateway from the laptop like from a
-  phone; the tray and the [quick prompt](/features/quick-prompt) stay tied to a
-  local instance ([#702](https://github.com/lrivallain/precursor/issues/702)).
 - **One code at a time.** A new pairing link voids the previous one that wasn't
   used yet.

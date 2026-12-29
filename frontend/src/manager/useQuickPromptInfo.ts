@@ -16,7 +16,8 @@ export function useQuickPromptInfo(bridge: ManagerBridge) {
     return () => clearInterval(timer);
   }, [refresh]);
   const save = useCallback(
-    async (enabled: boolean, shortcut: string) => setInfo(await bridge.set_quick_prompt(enabled, shortcut)),
+    async (enabled: boolean, shortcut: string, target: string) =>
+      setInfo(await bridge.set_quick_prompt(enabled, shortcut, target)),
     [bridge],
   );
   return { info, save };

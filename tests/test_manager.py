@@ -87,6 +87,8 @@ def test_snapshot_describes_every_instance(monkeypatch: pytest.MonkeyPatch) -> N
         "login_item": False,
         "deletable_data": True,
         "role": "full",
+        "gateway": None,
+        "gateway_connected": None,
     }
     assert default["is_default"] and default["state"] == "stopped"
     assert default["url"] is None and default["version"] == ""

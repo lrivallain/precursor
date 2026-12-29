@@ -1,0 +1,276 @@
+"""The gateway's UI on the satellite's loopback port (ADR-0003, v2).
+
+A pure ASGI app (like the remote access gate) relaying each request over HTTPS
+to the gateway's tunnel address, with the satellite's session cookie and its
+current connect token. Bodies stream both ways, so server-sent events reach
+the page as they come.
+
+It injects credentials, so it only serves requests that are plainly local: a
+loopback ``Host`` and no foreign ``Origin`` (a DNS-rebinding page is refused).
+It never adds CORS headers, never forwards the browser's own cookies, and
+never lets the gateway's ``Set-Cookie`` through. At the gateway, every request
+is remote (the tunnel adds forwarding headers): the UI has a phone's rights.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import html
+import logging
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+
+import httpx
+
+from precursor.backend.services.remote_access.classify import (
+    addresses_loopback,
+    origin_is_loopback,
+)
+from precursor.backend.services.remote_access.gate import COOKIE_NAME
+from precursor.backend.services.satellite_node.config import SatelliteConfig
+
+logger = logging.getLogger(__name__)
+
+Scope = dict[str, Any]
+# Hop-by-hop headers, and what the proxy sets itself.
+_DROP_REQUEST = frozenset(
+    {
+        b"host",
+        b"cookie",
+        b"connection",
+        b"keep-alive",
+        b"proxy-authorization",
+        b"proxy-connection",
+        b"te",
+        b"trailer",
+        b"transfer-encoding",
+        b"upgrade",
+        b"x-tunnel-authorization",
+    }
+)
+_DROP_RESPONSE = frozenset(
+    {
+        "set-cookie",
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    }
+)
+_TIMEOUT = httpx.Timeout(connect=15.0, read=None, write=60.0, pool=None)
+
+
+def _page(title: str, body: str) -> bytes:
+    return (
+        '<!doctype html><html><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{html.escape(title)}</title></head>"
+        '<body style="font-family:system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem">'
+        f"<h1>{html.escape(title)}</h1><p>{body}</p></body></html>"
+    ).encode()
+
+
+UNREACHABLE = _page(
+    "The gateway can't be reached",
+    "This satellite can't reach its gateway right now: it may be off, its tunnel "
+    "stopped, or this machine offline. This page works again as soon as it is back.",
+)
+SIGNED_OUT = _page(
+    "This satellite was signed out",
+    "The gateway no longer knows this satellite. On the gateway, open "
+    "<strong>Remote access</strong>, add the satellite again, and run the pair "
+    "command it shows on this machine.",
+)
+RELAY_REFUSED = _page(
+    "The tunnel refused this satellite",
+    "The gateway's tunnel didn't accept this satellite's access token, which may "
+    "have run out after a long time offline. Pair the satellite again from the gateway.",
+)
+FORBIDDEN = _page(
+    "Not from here",
+    "This address serves Precursor only to pages opened on this machine.",
+)
+
+
+def _forward_headers(scope: Scope, cfg: SatelliteConfig) -> list[tuple[bytes, bytes]]:
+    headers = [(k, v) for k, v in scope.get("headers") or () if k.lower() not in _DROP_REQUEST]
+    headers.append((b"cookie", f"{COOKIE_NAME}={cfg.session_token}".encode("latin-1")))
+    headers.append((b"x-tunnel-authorization", f"tunnel {cfg.connect_token}".encode("latin-1")))
+    return headers
+
+
+def _response_headers(response: httpx.Response, cfg: SatelliteConfig) -> list[tuple[bytes, bytes]]:
+    out = []
+    for name, value in response.headers.raw:
+        lowered = name.decode("latin-1").lower()
+        if lowered in _DROP_RESPONSE:
+            continue
+        if lowered == "location":
+            value = _local_location(value.decode("latin-1"), cfg).encode("latin-1")
+        out.append((name, value))
+    return out
+
+
+def _local_location(location: str, cfg: SatelliteConfig) -> str:
+    """A redirect to the gateway's own address stays on this one; any other is left alone."""
+    if location == cfg.url or location.startswith(cfg.url + "/"):
+        return location[len(cfg.url) :] or "/"
+    return location
+
+
+def _page_for(response: httpx.Response, path: str, cfg: SatelliteConfig) -> bytes | None:
+    """Our own page instead of the gateway's answer, for a page load that can't work."""
+    if path.startswith("/api/"):
+        return None  # the SPA reads API errors itself
+    if response.status_code == 401:
+        return SIGNED_OUT
+    location = response.headers.get("location", "")
+    if response.is_redirect and location and not location.startswith(("/", cfg.url)):
+        return RELAY_REFUSED  # the relay sends unauthenticated visitors to a sign-in
+    return None
+
+
+async def _send_page(send: Any, status: int, body: bytes) -> None:
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"text/html; charset=utf-8"),
+                (b"cache-control", b"no-store"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+def _header(scope: Scope, name: bytes) -> str:
+    for key, value in scope.get("headers") or ():
+        if key.lower() == name:
+            return str(value.decode("latin-1"))
+    return ""
+
+
+def _same_site(scope: Scope) -> bool:
+    """A page served by this very address, or a plain navigation to it.
+
+    Any loopback origin isn't enough: a page on another local port (a dev
+    server the gateway's CORS list happens to allow) must not drive the
+    gateway with this satellite's credentials.
+    """
+    origin = _header(scope, b"origin")
+    if origin and origin != f"http://{_header(scope, b'host')}":
+        return False
+    site = _header(scope, b"sec-fetch-site")
+    mode = _header(scope, b"sec-fetch-mode")
+    return not (site == "cross-site" and mode != "navigate")
+
+
+async def _until_disconnect(receive: Any) -> None:
+    while (await receive())["type"] != "http.disconnect":
+        pass
+
+
+async def _request_body(receive: Any) -> AsyncIterator[bytes]:
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            return
+        chunk = message.get("body", b"")
+        if chunk:
+            yield chunk
+        if not message.get("more_body", False):
+            return
+
+
+async def _pump(response: httpx.Response, send: Any) -> None:
+    try:
+        async for chunk in response.aiter_raw():
+            await send({"type": "http.response.body", "body": chunk, "more_body": True})
+        await send({"type": "http.response.body", "body": b""})
+    except httpx.HTTPError as exc:
+        logger.info("The gateway's answer broke off: %s", exc)
+
+
+async def _pump_until_gone(response: httpx.Response, receive: Any, send: Any) -> None:
+    """Relay the body until it ends or the browser leaves.
+
+    A closed tab must close its stream to the gateway too: an event stream has
+    no end, and each one left open holds a pooled connection and a shutdown.
+    """
+    pumping = asyncio.create_task(_pump(response, send))
+    leaving = asyncio.create_task(_until_disconnect(receive))
+    try:
+        await asyncio.wait({pumping, leaving}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in (pumping, leaving):
+            task.cancel()
+        for task in (pumping, leaving):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+
+
+class SatelliteProxy:
+    """The ASGI app; ``config`` gives the live pairing (renewed tokens apply at once)."""
+
+    def __init__(
+        self,
+        config: Callable[[], SatelliteConfig],
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self._config = config
+        self._client = client or httpx.AsyncClient(timeout=_TIMEOUT, trust_env=False)
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if scope["type"] != "http":
+            return
+        if not (addresses_loopback(scope) and origin_is_loopback(scope) and _same_site(scope)):
+            await _send_page(send, 403, FORBIDDEN)
+            return
+        path = (scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
+        if not path.startswith("/"):
+            # Joined to the gateway's address below: "@other.host/x" would move it.
+            await send({"type": "http.response.start", "status": 400, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        await self._relay(scope, receive, send, path)
+
+    async def _relay(self, scope: Scope, receive: Any, send: Any, path: str) -> None:
+        cfg = self._config()
+        query = scope.get("query_string") or b""
+        url = f"{cfg.url}{path}" + (f"?{query.decode('latin-1')}" if query else "")
+        method = scope["method"]
+        body = None if method in ("GET", "HEAD", "OPTIONS") else _request_body(receive)
+        request = self._client.build_request(
+            method, url, headers=_forward_headers(scope, cfg), content=body
+        )
+        try:
+            response = await self._client.send(request, stream=True)
+        except httpx.HTTPError as exc:
+            logger.info("The gateway can't be reached: %s", exc)
+            await _send_page(send, 502, UNREACHABLE)
+            return
+        try:
+            page = _page_for(response, scope["path"], cfg)
+            if page is not None:
+                await _send_page(send, 401 if page is SIGNED_OUT else 502, page)
+                return
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": response.status_code,
+                    "headers": _response_headers(response, cfg),
+                }
+            )
+            await _pump_until_gone(response, receive, send)
+        finally:
+            await response.aclose()

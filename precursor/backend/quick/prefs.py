@@ -33,6 +33,9 @@ class Prefs:
     # The bar opens on these: the last ones a prompt was sent with.
     instance: str = instances.DEFAULT
     mode: Mode = "chat"
+    # The instance the bar always opens on, chosen in the Manager ("" = the
+    # last one used). On a laptop, usually its satellite (ADR-0003).
+    target: str = ""
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,8 @@ def _valid(key: str, value: Any) -> bool:
         return isinstance(value, bool)
     if key == "mode":
         return value in MODES
+    if key == "target":
+        return isinstance(value, str)
     if key == "shortcut":
         try:
             shortcut.parse(value if isinstance(value, str) else "")

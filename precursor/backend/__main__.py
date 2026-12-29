@@ -737,7 +737,7 @@ def main() -> None:
     selected = instances.find(cfg.instance or instances.DEFAULT)
     if selected is not None and selected.role == instances.SATELLITE:
         # A satellite has no app to serve (ADR-0003): it runs its link instead.
-        raise SystemExit(importlib.import_module(_SUBCOMMANDS["satellite"]).main(["run"]))
+        raise SystemExit(importlib.import_module(_SUBCOMMANDS["satellite"]).main(sys.argv[1:]))
     parser = argparse.ArgumentParser(prog="precursor", description=__doc__)
     parser.add_argument(
         "--dev",

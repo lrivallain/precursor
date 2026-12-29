@@ -93,11 +93,14 @@ class SatelliteLink:
         server_factory: ServerFactory = build_server,
         connector: Connector = connect,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        on_connected: Callable[[bool], None] = lambda _connected: None,
     ) -> None:
         self._data_dir = data_dir
         self._server = server_factory(data_dir)
         self._connect = connector
         self._sleep = sleep
+        # Told when the link comes up and goes down (the runtime publishes it).
+        self._on_connected = on_connected
         loaded = config.load(data_dir)
         if loaded is None:
             raise SignedOut("This satellite is not paired yet: run `precursor satellite pair`.")
@@ -127,7 +130,11 @@ class SatelliteLink:
                 open_timeout=30,
             ) as ws:
                 logger.info("Connected to the gateway %s as %s.", self.config.url, self.config.name)
-                await self._serve(ws)
+                self._on_connected(True)
+                try:
+                    await self._serve(ws)
+                finally:
+                    self._on_connected(False)
         except ConnectionClosed as exc:
             if exc.rcvd is not None and exc.rcvd.code == REVOKED_CLOSE_CODE:
                 raise SignedOut("The gateway signed this satellite out: pair it again.") from exc

@@ -786,6 +786,11 @@ export interface ChatRequest {
   workspace_context?: WorkspaceTurnContext | null;
 }
 
+/** A new chat on a prompt (the quick prompt bar), its turn run in the background. */
+export interface ChatStart {
+  prompt: string;
+}
+
 export interface ChatUpdate {
   llm_selection?: ConversationLLMSelectionInput | null;
   title?: string | null;
@@ -4158,6 +4163,10 @@ export interface Operations {
       slug: string;
     };
     response: ChatRead;
+  };
+  "POST /api/chats/start": {
+    body: ChatStart;
+    response: SubSessionSent;
   };
   "GET /api/chats/{chat_id}": {
     path: {

@@ -165,6 +165,10 @@ unconfigured explicit provider fails before streaming (`422` on
 
 - `POST /api/chats`: `autoname: true` lets the server replace the placeholder
   title; optional `role`.
+- `POST /api/chats/start` `{prompt}`: a new chat whose first turn runs in the
+  background, as the quick prompt bar sends it; answers like `POST /api/sessions`
+  (`conversation_id`, `url`, `title`...). Unlike that one it is open to a paired
+  device, and so to a [satellite's](/features/gateway) local UI.
 - `POST /{id}/promote?collection_id=&parent_id=`: becomes a topic. A side chat
   becomes a child of its parent topic. The quoted reply is kept as
   `seed_content`.
