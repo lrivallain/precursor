@@ -38,8 +38,15 @@ archives matching it are the ones written in the same run.
 
 Settings stored in the database can name paths of the old machine: the backup
 folder, and the folders attached to workspaces. The command warns about each one
-that does not exist here; fix them in Settings. Files of local-folder
-workspaces are not part of the backup yet.
+that does not exist here; fix them in Settings.
+
+Files of local workspaces are not restored by the command. With
+[Back up local workspaces](/reference/configuration#backup) on, the backup
+holds one archive per workspace (`workspaces/<slug>/workspace-<slug>-<timestamp>.zip`,
+an attached folder only when it is ticked **Include in backups**): unzip each
+into the matching workspace folder. Git workspaces are never backed up; clone
+them again. To move a whole instance, follow
+[move an instance to another machine](/features/gateway#move-an-instance-to-another-machine).
 
 ## Doing it by hand
 

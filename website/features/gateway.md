@@ -45,11 +45,17 @@ new one), through a backup and [`precursor restore`](/features/restore).
    attached folder whose files should come along; git workspaces are never
    backed up (their remote is the backup, so push first). Then choose
    **Back up now**.
-2. **Copy the backup folder** to the new machine: a synced folder, a USB drive,
+2. **Stop the old instance before the new one starts.** Two instances with the
+   same reminders and workflows would run them twice, so once the backup is
+   done, stop it (`precursor service stop`) and keep it from starting at
+   login. Anything it would have done after the backup is not in the copy. The
+   laptop's tools come through an MCP server (next section), not through its
+   instance.
+3. **Copy the backup folder** to the new machine: a synced folder, a USB drive,
    `scp`, whatever reaches it.
-3. **Install Precursor on the new machine**, at the same version or a newer
+4. **Install Precursor on the new machine**, at the same version or a newer
    one: a snapshot written by a newer Precursor is refused.
-4. **Check, then restore.** Into the default instance, or a named one with
+5. **Check, then restore.** Into the default instance, or a named one with
    `--instance`:
 
    ```sh
@@ -59,10 +65,10 @@ new one), through a backup and [`precursor restore`](/features/restore).
 
    The database, the blobs, the definitions and the canvases come back. The
    current data of the new instance is copied aside first.
-5. **Put back the workspace files by hand**: restoring them is manual for now.
+6. **Put back the workspace files by hand**: restoring them is manual for now.
    Unzip each `workspaces/<slug>/workspace-<slug>-<timestamp>.zip` into the
    matching workspace folder, and clone the git workspaces again.
-6. **Redo what belongs to the machine, not the database:**
+7. **Redo what belongs to the machine, not the database:**
    - folders attached to workspaces, and the backup folder: their paths are
      the old machine's, and the restore warns about each one missing here;
    - the GitHub sign-in (`gh auth login`) and the Azure CLI one (`az login`),
@@ -74,13 +80,9 @@ new one), through a backup and [`precursor restore`](/features/restore).
      tunnel on the new machine and pair your phone again, since the address is
      a new one;
    - Microsoft 365 servers (WorkIQ, Agent 365) may ask you to sign in again.
-7. **Check the result**: open a few topics and chats, a canvas, a workflow and
+8. **Check the result**: open a few topics and chats, a canvas, a workflow and
    the Files of a workspace, and look at **Settings → MCP servers** for servers
    that fail to connect.
-8. **Retire the old instance.** Two instances with the same reminders and
-   workflows would run them twice: stop the old one
-   (`precursor service stop`) and keep it from starting at login. The laptop's
-   tools come through an MCP server (next section), not through its instance.
 
 ## 2. Expose the laptop's tools
 
