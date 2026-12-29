@@ -43,7 +43,7 @@ check them even without a warning: a path such as `/Users/you/OneDrive/Backups`
 reads there as a folder of the current drive, so it can look present
 ([#708](https://github.com/lrivallain/precursor/issues/708)).
 
-- **The backup folder:** pick one of this machine in **Settings → Backup**.
+- **The backup folder:** pick a folder on this machine in **Settings → Backup**.
 - **An attached folder:** its path can't be changed yet
   ([#709](https://github.com/lrivallain/precursor/issues/709)). Attach the folder
   again as a new workspace; links into the old one (canvases, artifacts) don't
