@@ -446,6 +446,12 @@ async def plugin_environment(
     return {
         "installer": env.installer,
         "command_template": env.command_template.format(package="<package>"),
+        # Another release of an installed plugin, keyed by its canonical name:
+        # the template above would name that plugin twice.
+        "reinstall_templates": {
+            name: template.format(package="<package>")
+            for name, template in env.reinstall_templates.items()
+        },
         "python": env.python,
         # Whether the *server* may run it, as opposed to the user running the
         # command themselves — which is always possible.

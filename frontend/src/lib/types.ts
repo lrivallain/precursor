@@ -1421,10 +1421,10 @@ export interface PluginDescriptor {
 
 /** How a plugin can be installed into this instance. */
 export interface PluginEnvironment {
-  /** "uv-tool" | "uv-venv" | "pip" — which installer owns the environment. */
-  installer: string;
-  /** The command a user can run themselves, with `<package>` to substitute. */
+  installer: "uv-tool" | "uv-venv" | "pip";
+  /** Commands to run by hand, `<package>` to fill in: any package, or a release of an installed one (by name). */
   command_template: string;
+  reinstall_templates: Record<string, string>;
   python: string;
   /** Whether the server may run the install itself right now. */
   can_install: boolean;
