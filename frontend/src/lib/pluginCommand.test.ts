@@ -11,6 +11,8 @@ describe("canonicalName", () => {
     expect(canonicalName("precursor-ai[tray]")).toBe("precursor-ai");
     expect(canonicalName(NEW)).toBe("precursor-jarvis");
     expect(canonicalName("  precursor-notes ")).toBe("precursor-notes");
+    expect(canonicalName("precursor.jarvis==2")).toBe("precursor-jarvis");
+    expect(canonicalName("precursor__jarvis==2")).toBe("precursor-jarvis");
   });
 });
 

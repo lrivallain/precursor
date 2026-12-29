@@ -27,10 +27,15 @@ const DIST_NAME = /^[A-Za-z0-9._-]+/;
  */
 export function canonicalName(value: string): string {
   const wheel = WHEEL_URL.exec(value);
-  if (wheel) return wheel[1].replace(/_/g, "-").toLowerCase();
+  if (wheel) return normalize(wheel[1]);
   const head = value.includes(" @ ") ? value.split("@", 1)[0].trim() : value.trim();
   const name = DIST_NAME.exec(head);
-  return (name ? name[0].replace(/_/g, "-") : head).toLowerCase();
+  return name ? normalize(name[0]) : head.toLowerCase();
+}
+
+/** PEP 503: `precursor.jarvis` and `precursor__jarvis` are `precursor-jarvis`. */
+function normalize(name: string): string {
+  return name.replace(/[-_.]+/g, "-").toLowerCase();
 }
 
 /**

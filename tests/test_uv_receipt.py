@@ -82,6 +82,9 @@ def test_junk_entries_are_skipped_rather_than_raising(tmp_path: Path) -> None:
     [
         ("precursor-kanban", "precursor-kanban"),
         ("precursor_kanban", "precursor-kanban"),
+        # PEP 503: any run of `-`, `_` and `.` is one separator.
+        ("precursor.kanban==2", "precursor-kanban"),
+        ("precursor__kanban==2", "precursor-kanban"),
         ("precursor-kanban==1.2", "precursor-kanban"),
         ("precursor-kanban[extra] @ https://x.invalid/a.whl", "precursor-kanban"),
         # A wheel URL has to resolve to the same name as the bare requirement,
