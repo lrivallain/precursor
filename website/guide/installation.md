@@ -26,7 +26,9 @@ irm https://raw.githubusercontent.com/lrivallain/precursor/main/scripts/install.
 The script installs the **nightly** build with the tray extra (the menu-bar
 icon and Precursor Manager), registers a login item and starts the app. Open
 <http://localhost:8000> (or the port it reports if `8000` was taken). No clone,
-Node.js or database setup is needed.
+Node.js or database setup is needed to run it; some built-in tool servers
+(Playwright, WorkIQ with its preview toggle off) start with `npx` and need
+Node.js on the `PATH` ([MCP servers](/features/mcp#signing-in-to-workiq-and-agent-365)).
 
 If you're signed in with `gh`, models work immediately. Otherwise the app runs
 on a mock model until you [connect one](/guide/configuration#connecting-a-model).

@@ -70,11 +70,24 @@ new one), through a backup and [`precursor restore`](/features/restore).
    matching workspace folder, and clone the git workspaces again.
 7. **Redo what belongs to the machine, not the database:**
    - folders attached to workspaces, and the backup folder: their paths are
-     the old machine's, and the restore warns about each one missing here;
+     the old machine's
+     ([after a restore on another machine](/features/restore#after-a-restore-on-another-machine)
+     says how to fix each one);
    - the GitHub sign-in (`gh auth login`) and the Azure CLI one (`az login`),
      which live in those tools, not in Precursor;
+   - Node.js (`npx`), which the built-in Playwright server needs, and WorkIQ
+     when its preview toggle is off;
    - user MCP servers that run a command (stdio): its path, and Docker or
-     `npx` if they need them;
+     `npx` if they need them. What the command found on the old machine stays
+     there: variables it loaded from a wrapper script or a shell profile (an
+     account, a password), a project folder and its virtual environment
+     (rebuild it on the new machine);
+   - user MCP servers over HTTP at the old machine's `127.0.0.1` or
+     `localhost`: they can't be reached any more; remove them, or expose them
+     as in the next section;
+   - [Agents mode](/features/agents-mode): the Copilot CLI it runs is
+     downloaded once per machine, outside the data directory, so install it
+     again from **Settings → Agents** (**Install the Copilot CLI**);
    - installed plugins, and the variables of the instance's `.env`;
    - [remote access](/features/mobile#open-it-from-your-phone): start the
      tunnel on the new machine and pair your phone again, since the address is
