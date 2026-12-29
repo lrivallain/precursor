@@ -148,6 +148,22 @@ def update_lock_path() -> Path:
 
 
 _ANOTHER_UPDATE = "Another update is already running."
+
+
+def update_running() -> bool:
+    """Whether an update holds the lock now, as the Windows helper does through
+    the install and the restarts.
+
+    A probe: when free, the lock is taken and given back at once, so a second
+    update starting in that instant is refused as if one were running.
+    """
+    path = update_lock_path()
+    if not path.exists():
+        return False
+    with file_lock.held(path, blocking=False) as free:
+        return not free
+
+
 _held_until_exit: list[IO[bytes]] = []
 
 

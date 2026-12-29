@@ -497,6 +497,25 @@ def test_an_update_reinstalls_out_of_tree_plugins(
     assert "precursor-notes" in calls[0]
 
 
+def test_an_update_compiles_bytecode_during_the_install(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Otherwise the first start after the update compiles every module serially:
+    over a minute on Windows (#713)."""
+    _install_extras(monkeypatch, tmp_path, ["tray"])
+    calls = _record_installs(monkeypatch, fails=None)
+
+    updates.apply(_uv_tool_info())
+
+    assert calls and calls[0][:5] == [
+        calls[0][0],
+        "tool",
+        "install",
+        "--force",
+        "--compile-bytecode",
+    ]
+
+
 def test_a_same_commit_wheel_supersedes_the_plain_name(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -554,9 +573,12 @@ def _windows_hand_off(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> tuple[list[str], list[list[str]]]:  # pragma: no cover - Windows-only path
     """A running app and tray under a Windows hand-off: what was stopped, what was spawned."""
-    from precursor.backend import supervisor, tray, winproc
+    from precursor.backend import supervisor, supervisor_fleet, tray, winproc
 
     monkeypatch.setattr(updates, "applies_out_of_process", _applies_out_of_process)
+    # Held until the process exits: kept out of the shared registry root, where
+    # every later test (the tray's among them) would see an update running.
+    monkeypatch.setattr(supervisor_fleet, "update_lock_path", lambda: tmp_path / "update.lock")
     monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path / "data"))
     _install_extras(monkeypatch, tmp_path, ["tray", "kanban"])
     monkeypatch.setattr(updates.shutil, "which", lambda _name: "C:/uv/uv.exe")

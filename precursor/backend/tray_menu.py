@@ -36,7 +36,7 @@ def items(app: TrayApp) -> list[Any]:
         pystray.MenuItem(
             lambda _: app._update_label(),
             app._update_action,
-            enabled=lambda _: app._busy is None,
+            enabled=lambda _: app._busy is None and not app._finishing_update,
         ),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit tray", app._quit),

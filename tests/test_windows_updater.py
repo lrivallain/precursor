@@ -21,6 +21,9 @@ import pytest
 
 from precursor.backend import windows_updater
 
+# Every test records notifications instead (`notifications`); these few check the real one.
+_real_notify = windows_updater._notify
+
 
 def _py(code: str) -> list[str]:
     return [sys.executable, "-c", code]
@@ -33,6 +36,16 @@ def _write(path: Path, text: str = "ran") -> list[str]:
 @pytest.fixture(autouse=True)
 def _fast(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(windows_updater, "_RETRY_DELAY_SECONDS", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def notifications(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """The toasts the helper posts, recorded instead of shown."""
+    shown: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        windows_updater, "_notify", lambda title, message, _log: shown.append((title, message))
+    )
+    return shown
 
 
 def _job(tmp_path: Path, **overrides: Any) -> dict[str, Any]:
@@ -222,3 +235,81 @@ def test_the_helper_imports_nothing_from_precursor() -> None:
     source = Path(windows_updater.__file__).read_text(encoding="utf-8")
     assert "import precursor" not in source
     assert "from precursor" not in source
+
+
+def test_the_tray_is_started_before_the_app(tmp_path: Path) -> None:
+    """The app can take a minute to answer after an install: the icon comes
+    back first, so there is something on screen meanwhile (#713)."""
+    job = _job(tmp_path, app_commands=[_py("pass")], tray_command=_py("pass"))
+    log = io.StringIO()
+    windows_updater.run(job, log)
+    text = log.getvalue()
+    assert text.index("Starting the tray") < text.index("Starting Precursor")
+
+
+def test_the_update_is_announced_once_on_success(
+    tmp_path: Path, notifications: list[tuple[str, str]]
+) -> None:
+    job = _job(tmp_path, app_commands=[_py("pass")])
+    assert windows_updater.run(job, io.StringIO())["ok"] is True
+    assert len(notifications) == 1  # the restarted tray reports a success
+    title, message = notifications[0]
+    assert title == "Updating Precursor"
+    assert "2026.9.2" in message and "starts again" in message
+
+
+def test_an_update_with_no_instance_to_restart_says_so(
+    tmp_path: Path, notifications: list[tuple[str, str]]
+) -> None:
+    windows_updater.run(_job(tmp_path, tray_command=_py("pass")), io.StringIO())
+    assert notifications == [("Updating Precursor", "Installing 2026.9.2 in the background.")]
+
+
+def test_a_failed_install_is_notified(tmp_path: Path, notifications: list[tuple[str, str]]) -> None:
+    job = _job(tmp_path, commands=[_py("import sys; sys.exit(1)")], app_commands=[_py("pass")])
+    assert windows_updater.run(job, io.StringIO())["ok"] is False
+    assert [title for title, _ in notifications] == [
+        "Updating Precursor",
+        "Precursor update failed",
+    ]
+    assert str(tmp_path / "update.log") in notifications[1][1]
+
+
+def test_notifications_are_windows_only(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    spawned: list[Any] = []
+    monkeypatch.setattr(windows_updater.os, "name", "posix")
+    monkeypatch.setattr(windows_updater.subprocess, "Popen", lambda *a, **k: spawned.append(a))
+    _real_notify("t", "m", windows_updater._Log(io.StringIO()))
+    assert spawned == []
+
+
+def test_a_notification_passes_its_text_out_of_band(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Through the environment: no quoting of the title or message into a script."""
+    spawned: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(windows_updater.os, "name", "nt")
+    monkeypatch.setattr(windows_updater, "_no_window", lambda: {})
+    monkeypatch.setattr(
+        windows_updater.subprocess, "Popen", lambda argv, **kw: spawned.append((argv, kw))
+    )
+    _real_notify("Title 'x'", 'Body "y"', windows_updater._Log(io.StringIO()))
+
+    ((argv, kwargs),) = spawned
+    assert argv[0].lower().endswith("powershell.exe")
+    assert argv[argv.index("-Command") + 1] == windows_updater._TOAST_SCRIPT
+    assert kwargs["env"]["PRECURSOR_TOAST_TITLE"] == "Title 'x'"
+    assert kwargs["env"]["PRECURSOR_TOAST_TEXT"] == 'Body "y"'
+
+
+def test_a_notification_that_cannot_start_is_only_logged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_updater.os, "name", "nt")
+    monkeypatch.setattr(windows_updater, "_no_window", lambda: {})
+
+    def refuse(*_a: Any, **_k: Any) -> None:
+        raise OSError("no powershell")
+
+    monkeypatch.setattr(windows_updater.subprocess, "Popen", refuse)
+    log = io.StringIO()
+    _real_notify("t", "m", windows_updater._Log(log))
+    assert "Could not show a notification: no powershell" in log.getvalue()
