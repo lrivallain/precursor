@@ -19,6 +19,7 @@ import {
 import { api, apiErrorMessage } from "../lib/api";
 import { getSection, getSettingsPage } from "../lib/plugins";
 import { pluginStore } from "../lib/pluginStore";
+import { pluginCommand, UV_PIP_COMMANDS, type CommandTemplates } from "../lib/pluginCommand";
 import type {
   CatalogPlugin,
   InstalledPlugin,
@@ -30,7 +31,6 @@ import { useConfirm } from "./ConfirmDialog";
 import {
   LatestRelease,
   SourceBadge,
-  installCommand,
   VersionSelect,
   isLookupSpec,
   requirementFor,
@@ -328,7 +328,7 @@ export function PluginsSettings() {
         <Catalog
           entries={available}
           canInstall={env?.can_install === true}
-          commandTemplate={env?.command_template ?? null}
+          commands={env}
           installing={installing}
           onInstall={(entry, spec, version) =>
             void installPackage(spec, version, entry.distribution, false)
@@ -445,7 +445,7 @@ export function PluginsSettings() {
                 plugin={plugin}
                 update={updates.get(plugin.id) ?? null}
                 canInstall={env?.can_install === true}
-                commandTemplate={env?.command_template ?? null}
+                commands={env}
                 busy={busy === plugin.id}
                 upgradedTo={upgraded[plugin.id] ?? null}
                 onUpgrade={(version) => void upgradePlugin(plugin, version)}
@@ -493,14 +493,14 @@ export function PluginsSettings() {
 function Catalog({
   entries,
   canInstall,
-  commandTemplate,
+  commands,
   installing,
   onInstall,
 }: {
   entries: CatalogPlugin[];
   canInstall: boolean;
-  /** Environment-specific install command, with a `<package>` placeholder. */
-  commandTemplate: string | null;
+  /** This environment's install commands, with a `<package>` placeholder. */
+  commands: CommandTemplates | null;
   installing: string | null;
   onInstall: (entry: CatalogPlugin, spec: string, version: string | null) => void;
 }) {
@@ -520,7 +520,7 @@ function Catalog({
             key={entry.id}
             entry={entry}
             canInstall={canInstall}
-            commandTemplate={commandTemplate}
+            commands={commands}
             installing={installing}
             onInstall={onInstall}
           />
@@ -540,13 +540,13 @@ function Catalog({
 function CatalogCard({
   entry,
   canInstall,
-  commandTemplate,
+  commands,
   installing,
   onInstall,
 }: {
   entry: CatalogPlugin;
   canInstall: boolean;
-  commandTemplate: string | null;
+  commands: CommandTemplates | null;
   installing: string | null;
   onInstall: (entry: CatalogPlugin, spec: string, version: string | null) => void;
 }) {
@@ -567,7 +567,7 @@ function CatalogCard({
   const command =
     requirement === null
       ? null
-      : installCommand(commandTemplate ?? "uv pip install <package>", requirement);
+      : pluginCommand(commands ?? UV_PIP_COMMANDS, requirement);
 
   function pickSource(next: "pypi" | "github") {
     setSource(next);
@@ -756,7 +756,7 @@ function PluginVersionRow({
   plugin,
   update,
   canInstall,
-  commandTemplate,
+  commands,
   busy,
   upgradedTo,
   onUpgrade,
@@ -764,7 +764,7 @@ function PluginVersionRow({
   plugin: InstalledPlugin;
   update: PluginUpdate | null;
   canInstall: boolean;
-  commandTemplate: string | null;
+  commands: CommandTemplates | null;
   busy: boolean;
   /** Set once this plugin was moved to another release this session. */
   upgradedTo: string | null;
@@ -864,11 +864,11 @@ function PluginVersionRow({
       )}
 
       {/* With the in-app installer off, the upgrade is still one paste away. */}
-      {!canInstall && update?.update_available && update.upgrade_requirement && commandTemplate && (
+      {!canInstall && update?.update_available && update.upgrade_requirement && commands && (
         <p className="text-[11px] text-muted">
           Upgrade it yourself:{" "}
           <code className="break-all rounded bg-surface px-1 py-0.5">
-            {installCommand(commandTemplate, update.upgrade_requirement)}
+            {pluginCommand(commands, update.upgrade_requirement)}
           </code>
         </p>
       )}
@@ -951,7 +951,7 @@ function InstallBox({
   // is — so the command waits for the lookup rather than showing a broken one.
   const requirement =
     requirementFor(versions.data, version) ?? (isGithub ? null : typed || "<package>");
-  const command = installCommand(env.command_template, requirement ?? "<package>");
+  const command = pluginCommand(env, requirement ?? "<package>");
   const submit = () => {
     if (env.can_install && typed) onInstall(version || null);
   };

@@ -41,6 +41,8 @@ function row(name: string, port: number, color: string, extra: Partial<InstanceR
     login_item: false,
     deletable_data: name !== "default",
     role: "full",
+    gateway: null,
+    gateway_connected: null,
     ...extra,
   };
 }
@@ -98,14 +100,22 @@ export function fakeBridge(): ManagerBridge {
   };
 
   let updates: UpdateSettingsInfo = { channel: "stable", checks_enabled: true, notifications_enabled: false };
-  let quick: QuickPromptInfo = { enabled: true, shortcut: "alt+shift+space", label: "⌥⇧Space", state: "active", error: null };
+  let quick: QuickPromptInfo = {
+    enabled: true,
+    shortcut: "alt+shift+space",
+    label: "⌥⇧Space",
+    state: "active",
+    error: null,
+    target: "",
+    targets: ["default", "work"],
+  };
 
   return {
     snapshot: async () => snapshot(),
     quick_prompt: async () => quick,
-    set_quick_prompt: async (enabled, shortcut) => {
+    set_quick_prompt: async (enabled, shortcut, target) => {
       await new Promise((r) => setTimeout(r, DELAY_MS));
-      quick = { enabled, shortcut, label: shortcutLabel(shortcut, true), state: enabled ? "active" : "off", error: null };
+      quick = { ...quick, enabled, shortcut, target, label: shortcutLabel(shortcut, true), state: enabled ? "active" : "off", error: null };
       return quick;
     },
     update_settings: async () => updates,

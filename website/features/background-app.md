@@ -276,7 +276,10 @@ free port, so development never collides with the installed instance.
 
 Run more than one Precursor side by side, for example one for work and one for
 personal use. Each named instance has its own port, database, data directory
-and `.env`:
+and `.env`. An instance added with `--role satellite` lends this machine's
+tools to an always-on gateway and serves that gateway's UI on its port
+([always-on gateway](/features/gateway)); Manager shows its gateway and whether
+it is connected:
 
 ```bash
 precursor instance add work

@@ -20,6 +20,8 @@ function row(extra: Partial<InstanceRow> = {}): InstanceRow {
     login_item: false,
     deletable_data: true,
     role: "full",
+    gateway: null,
+    gateway_connected: null,
     ...extra,
   };
 }

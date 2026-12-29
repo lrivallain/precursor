@@ -117,7 +117,11 @@ def _detail(response: httpx.Response) -> str:
 def _call(method: str, base: str, path: str, **kwargs: Any) -> Any:
     try:
         # Loopback only: never through a proxy from the environment (HTTP_PROXY...).
-        with httpx.Client(base_url=base, timeout=_TIMEOUT, trust_env=False) as client:
+        # X-Client-Id: through a satellite the gateway sees a remote request, and
+        # its gate refuses a mutation without it (the app's pages send it too).
+        with httpx.Client(
+            base_url=base, timeout=_TIMEOUT, trust_env=False, headers={"X-Client-Id": "quick"}
+        ) as client:
             response = client.request(method, path, **kwargs)
     except httpx.HTTPError as exc:
         raise SendError(f"Could not reach the instance: {exc}") from exc
@@ -152,9 +156,9 @@ def send(name: str, mode: Mode, prompt: str, topic_id: int | None = None) -> Sen
         return Sent(
             "agent", str(agent.get("title") or text), _at(base, f"/agents/{ref}"), instance.name
         )
-    chat = _call(
-        "POST", base, "/api/sessions", json={"kind": "chat", "prompt": text, "notify_parent": False}
-    )
+    # Not `/api/sessions`: that one is local only, and a satellite's UI reaches
+    # its gateway as a remote, paired device (ADR-0003).
+    chat = _call("POST", base, "/api/chats/start", json={"prompt": text})
     # The link's own origin is the configured port, which may have been bumped.
     path = urlsplit(str(chat["url"])).path
     return Sent("chat", str(chat.get("title") or text), _at(base, path), instance.name)

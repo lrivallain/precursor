@@ -44,6 +44,12 @@ class SubSessionSent(SubSessionStatus):
     cursor: int = 0
 
 
+class ChatStart(BaseModel):
+    """A new chat on a prompt (the quick prompt bar), its turn run in the background."""
+
+    prompt: str = Field(min_length=1)
+
+
 class SubSessionSpawn(BaseModel):
     kind: SubSessionKind
     prompt: str = Field(min_length=1)

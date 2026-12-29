@@ -51,7 +51,6 @@ import type {
   NoteDraftAttachment,
   NotesDraft,
   PluginDescriptor,
-  PluginEnvironment,
   PluginInstallResult,
   PluginUpdate,
   PluginVersions,
@@ -1163,7 +1162,7 @@ export const api = {
         body: { enabled },
       }) as Promise<{ id: string; enabled: boolean }>,
     /** How to install into this instance (and whether the app may do it). */
-    environment: () => untyped<PluginEnvironment>(call("GET /api/plugins/environment")),
+    environment: () => call("GET /api/plugins/environment"),
     /**
      * Install a package name, a GitHub repository link or any requirement.
      * `version` picks a release for the first two; omitted, a name installs

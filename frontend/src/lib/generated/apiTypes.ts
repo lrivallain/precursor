@@ -786,6 +786,11 @@ export interface ChatRequest {
   workspace_context?: WorkspaceTurnContext | null;
 }
 
+/** A new chat on a prompt (the quick prompt bar), its turn run in the background. */
+export interface ChatStart {
+  prompt: string;
+}
+
 export interface ChatUpdate {
   llm_selection?: ConversationLLMSelectionInput | null;
   title?: string | null;
@@ -1979,6 +1984,18 @@ export interface PairingCodeRead {
   expires_at: string;
   url: string | null;
   qr_svg: string | null;
+}
+
+/** ``GET /api/plugins/environment``. */
+export interface PluginEnvironment {
+  installer: "uv-tool" | "uv-venv" | "pip";
+  command_template: string;
+  reinstall_templates: Record<string, string>;
+  python: string;
+  can_install: boolean;
+  installable_here: boolean;
+  reason: string | null;
+  restart_supported: boolean;
 }
 
 /**
@@ -4159,6 +4176,10 @@ export interface Operations {
     };
     response: ChatRead;
   };
+  "POST /api/chats/start": {
+    body: ChatStart;
+    response: SubSessionSent;
+  };
   "GET /api/chats/{chat_id}": {
     path: {
       chat_id: number;
@@ -4956,7 +4977,7 @@ export interface Operations {
     response: Record<string, unknown>[];
   };
   "GET /api/plugins/environment": {
-    response: Record<string, unknown>;
+    response: PluginEnvironment;
   };
   "POST /api/plugins/install": {
     body: PluginInstall;

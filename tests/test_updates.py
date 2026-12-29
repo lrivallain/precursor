@@ -573,9 +573,12 @@ def _windows_hand_off(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> tuple[list[str], list[list[str]]]:  # pragma: no cover - Windows-only path
     """A running app and tray under a Windows hand-off: what was stopped, what was spawned."""
-    from precursor.backend import supervisor, tray, winproc
+    from precursor.backend import supervisor, supervisor_fleet, tray, winproc
 
     monkeypatch.setattr(updates, "applies_out_of_process", _applies_out_of_process)
+    # Held until the process exits: kept out of the shared registry root, where
+    # every later test (the tray's among them) would see an update running.
+    monkeypatch.setattr(supervisor_fleet, "update_lock_path", lambda: tmp_path / "update.lock")
     monkeypatch.setenv("PRECURSOR_DATA_DIR", str(tmp_path / "data"))
     _install_extras(monkeypatch, tmp_path, ["tray", "kanban"])
     monkeypatch.setattr(updates.shutil, "which", lambda _name: "C:/uv/uv.exe")

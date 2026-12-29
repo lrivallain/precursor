@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 from typing import Literal, TypedDict
 
+from precursor.backend import instances
 from precursor.backend.quick import hotkey, prefs, shortcut
 
 # active: registered by the tray. pending: saved, not yet picked up by the tray.
@@ -25,23 +26,31 @@ class QuickPromptInfo(TypedDict):
     label: str
     state: ShortcutState
     error: str | None
+    # The instance the bar opens on ("" = the last one used), and the choices.
+    target: str
+    targets: list[str]
 
 
 def describe() -> QuickPromptInfo:
     saved = prefs.load()
     state, error = _state(saved)
+    names = [i.name for i in instances.all_instances()]
     return {
         "enabled": saved.enabled,
         "shortcut": saved.shortcut,
         "label": shortcut.parse(saved.shortcut).label(sys.platform),
         "state": state,
         "error": error,
+        "target": saved.target if saved.target in names else "",
+        "targets": names,
     }
 
 
-def update(enabled: bool, spec: str) -> QuickPromptInfo:
-    """Save the shortcut (refusing one that can't be used) and whether it is on."""
-    prefs.save(enabled=bool(enabled), shortcut=shortcut.normalize(spec))
+def update(enabled: bool, spec: str, target: str = "") -> QuickPromptInfo:
+    """Save the shortcut (refusing one that can't be used), whether it is on, and the target."""
+    if target and instances.find(target) is None:
+        raise instances.InstanceError(f"Unknown instance {target!r}.")
+    prefs.save(enabled=bool(enabled), shortcut=shortcut.normalize(spec), target=target)
     return describe()
 
 

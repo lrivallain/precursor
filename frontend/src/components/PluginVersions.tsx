@@ -40,18 +40,6 @@ export function requirementFor(versions: PluginVersions | null, version: string)
   return versions.versions.find((v) => v.version === version)?.requirement ?? null;
 }
 
-/**
- * `template` with its `<package>` placeholder replaced by `requirement`, quoted
- * for a POSIX shell. Requirements are anything but shell-safe: `pkg>=1.2`
- * pasted bare is a redirect that writes a file called `=1.2`, and
- * `pkg @ https://…` is three arguments.
- */
-export function installCommand(template: string, requirement: string): string {
-  const safe = requirement === "<package>" || /^[A-Za-z0-9._\-/:+,@]+$/.test(requirement);
-  const quoted = safe ? requirement : `'${requirement.replace(/'/g, `'\\''`)}'`;
-  return template.replace("<package>", quoted);
-}
-
 // Per-session memo on top of the server's cache: toggling a picker open and
 // shut shouldn't flash "Looking up…" for a list we already have.
 const memo = new Map<string, PluginVersions>();

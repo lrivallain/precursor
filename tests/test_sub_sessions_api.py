@@ -160,3 +160,16 @@ async def test_tools_stay_off_until_exposed_even_for_agents(
     monkeypatch.setattr(_core, "resolve_mcp_expose", nothing)
     result = await tools.spawn_session("chat", "x")
     assert "not exposed" in result["error"]
+
+
+def test_a_remote_device_starts_a_chat_but_cannot_spawn_a_session(client: TestClient) -> None:
+    # The quick prompt bar through a satellite's local UI reaches the gateway
+    # as a remote, paired device (ADR-0003): /api/sessions stays local-only.
+    remote = {"X-Forwarded-For": "203.0.113.5", "X-Client-Id": "quick"}
+    started = client.post("/api/chats/start", json={"prompt": "Plan my week"}, headers=remote)
+    assert started.status_code == 201, started.text
+    chat = started.json()
+    assert chat["kind"] == "chat"
+    assert chat["url"].endswith(f"/chats/id/{chat['conversation_id']}")
+    spawned = client.post("/api/sessions", json={"kind": "chat", "prompt": "x"}, headers=remote)
+    assert spawned.status_code == 404

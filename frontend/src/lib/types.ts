@@ -1420,20 +1420,7 @@ export interface PluginDescriptor {
 }
 
 /** How a plugin can be installed into this instance. */
-export interface PluginEnvironment {
-  /** "uv-tool" | "uv-venv" | "pip" — which installer owns the environment. */
-  installer: string;
-  /** The command a user can run themselves, with `<package>` to substitute. */
-  command_template: string;
-  python: string;
-  /** Whether the server may run the install itself right now. */
-  can_install: boolean;
-  /** Whether it *could*, if the user opted in — drives the opt-in checkbox. */
-  installable_here: boolean;
-  reason: string | null;
-  /** False where the process can't restart itself; the UI asks for a manual restart. */
-  restart_supported: boolean;
-}
+export type PluginEnvironment = Api.PluginEnvironment;
 
 /** Result of installing or uninstalling a plugin package. */
 export interface PluginInstallResult {

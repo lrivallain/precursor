@@ -47,6 +47,7 @@ from precursor.backend.plugins.sources import (
     resolve,
 )
 from precursor.backend.plugins.state import disabled_ids, is_enabled, set_enabled
+from precursor.backend.schemas.plugin import PluginEnvironment
 from precursor.backend.services.app_settings import resolve_plugin_install_enabled
 from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.mcp.precursor_server import is_loopback_host
@@ -427,11 +428,11 @@ async def put_plugin_settings(
     return await write_settings(session, plugin_id, values)
 
 
-@router.get("/environment")
+@router.get("/environment", response_model=PluginEnvironment)
 async def plugin_environment(
     request: Request,
     session: AsyncSession = Depends(get_session),
-) -> dict[str, Any]:
+) -> PluginEnvironment:
     """How to install a plugin into *this* instance.
 
     A `uv tool install` environment can't be extended with `pip install` — the
@@ -443,32 +444,40 @@ async def plugin_environment(
     env = await asyncio.to_thread(detect_environment)
     opted_in = await resolve_plugin_install_enabled(session)
     local = is_loopback_host(get_settings().host) and addresses_loopback(request.scope)
-    return {
-        "installer": env.installer,
-        "command_template": env.command_template.format(package="<package>"),
-        "python": env.python,
-        # Whether the *server* may run it, as opposed to the user running the
-        # command themselves — which is always possible.
-        "can_install": env.can_install and local and opted_in,
-        # True when only the opt-in is missing — i.e. offering the checkbox is
-        # meaningful, rather than the environment being unable to install at all.
-        "installable_here": env.can_install and local,
-        "reason": (
-            env.reason
-            if not env.can_install
-            else None
-            if local and opted_in
-            # Deliberately doesn't name Settings → Plugins: this string is
-            # rendered *in* that panel, directly below the switch it would be
-            # pointing at.
-            else "Installing from inside the app is off."
-            if local
-            else "Only available from Precursor's own localhost address."
-        ),
-        # False only where the process can't bring itself back (e.g. a reload
-        # worker started outside the checkout); the UI then asks for a manual one.
-        "restart_supported": restart_supported(),
-    }
+    return PluginEnvironment.model_validate(
+        {
+            "installer": env.installer,
+            "command_template": env.command_template.format(package="<package>"),
+            # Another release of an installed plugin, keyed by its canonical name:
+            # the template above would name that plugin twice.
+            "reinstall_templates": {
+                name: template.format(package="<package>")
+                for name, template in env.reinstall_templates.items()
+            },
+            "python": env.python,
+            # Whether the *server* may run it, as opposed to the user running the
+            # command themselves — which is always possible.
+            "can_install": env.can_install and local and opted_in,
+            # True when only the opt-in is missing — i.e. offering the checkbox is
+            # meaningful, rather than the environment being unable to install at all.
+            "installable_here": env.can_install and local,
+            "reason": (
+                env.reason
+                if not env.can_install
+                else None
+                if local and opted_in
+                # Deliberately doesn't name Settings → Plugins: this string is
+                # rendered *in* that panel, directly below the switch it would be
+                # pointing at.
+                else "Installing from inside the app is off."
+                if local
+                else "Only available from Precursor's own localhost address."
+            ),
+            # False only where the process can't bring itself back (e.g. a reload
+            # worker started outside the checkout); the UI then asks for a manual one.
+            "restart_supported": restart_supported(),
+        }
+    )
 
 
 async def _installable_environment() -> Environment:

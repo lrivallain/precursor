@@ -10,13 +10,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import logging
 from collections.abc import Sequence
-from pathlib import Path
 
 from precursor.backend import instances
 from precursor.backend.config import get_settings
-from precursor.backend.logging_config import configure_logging
+from precursor.backend.logging_config import configure_logging, log_path
 
 
 def _data_dir() -> str:
@@ -66,31 +64,35 @@ def _cmd_pair(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_run(_args: argparse.Namespace) -> int:
-    from precursor.backend.services.satellite_node.link import SatelliteLink, SignedOut
+def _cmd_run(args: argparse.Namespace) -> int:
+    from precursor.backend.services.satellite_node.runtime import run
 
     data_dir = _data_dir()
     settings = get_settings()
-    configure_logging(settings.log_level, log_file=Path(data_dir) / "logs" / "satellite.log")
+    configure_logging(args.log_level or settings.log_level, log_file=log_path())
     try:
-        instances.claim_data_dir(data_dir)
-        asyncio.run(SatelliteLink(data_dir).run_forever())
-    except instances.DataDirInUseError as exc:
-        raise SystemExit(f"This satellite already runs: {exc}") from exc
-    except SignedOut as exc:
-        logging.getLogger(__name__).error("%s", exc)
-        print(exc)
-        return 2
+        from precursor.backend.services.satellite_node.service import bind_host
+
+        return run(
+            data_dir, port=args.port or settings.port, host=bind_host(args.host or settings.host)
+        )
     except KeyboardInterrupt:
         return 0
-    return 0
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
     from precursor.backend.services.satellite_node import config, policy
 
     data_dir = _data_dir()
+    from precursor.backend.services.satellite_node.runtime import read_link_state
+
     status: dict[str, object] = {"running": instances.data_dir_in_use(data_dir)}
+    link = read_link_state(data_dir)
+    status["connected"] = link.connected if link and status["running"] else False
+    from precursor.backend import supervisor
+
+    recorded = supervisor.status().state
+    status["local_ui"] = recorded.url if recorded is not None else None
     try:
         cfg = config.load(data_dir)
         status["gateway"] = cfg.url if cfg else None
@@ -116,7 +118,14 @@ def build_parser() -> argparse.ArgumentParser:
     pair = sub.add_parser("pair", help="Pair with a gateway, from the link it shows.")
     pair.add_argument("link", help="The precursor-satellite:1:... link.")
     pair.set_defaults(func=_cmd_pair)
-    run = sub.add_parser("run", help="Connect to the gateway and serve this machine's tools.")
+    run = sub.add_parser(
+        "run", help="Connect to the gateway, serve this machine's tools and the gateway's UI."
+    )
+    run.add_argument("--port", type=int, default=None, help="Local UI port (default: its own).")
+    run.add_argument("--log-level", default=None)
+    # Passed by `service start` as for the app: the UI binds loopback only.
+    run.add_argument("--host", default=None, help=argparse.SUPPRESS)
+    run.add_argument("--strict-port", action="store_true", help=argparse.SUPPRESS)
     run.set_defaults(func=_cmd_run)
     status = sub.add_parser("status", help="Show the gateway, the shared folders and the state.")
     status.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
@@ -125,6 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str]) -> int:
-    args = build_parser().parse_args(list(argv))
+    argv = list(argv)
+    # A satellite instance run without a subcommand (or with the app's own
+    # flags, as `service start` and the login items pass them) runs.
+    if not argv or argv[0].startswith("-"):
+        argv = ["run", *argv]
+    args = build_parser().parse_args(argv)
     result: int = args.func(args)
     return result

@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from precursor.backend import __main__ as entry
@@ -143,10 +144,12 @@ class _Calls:
         return answer
 
 
-def test_a_chat_starts_through_the_sessions_api(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_chat_starts_through_the_chat_start_api(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_running(monkeypatch, "default")
     port = instances.port_of(instances.default_instance())
-    calls = _Calls({"/api/sessions": {"title": "Hello", "url": "http://localhost:1/chats/id/abc"}})
+    calls = _Calls(
+        {"/api/chats/start": {"title": "Hello", "url": "http://localhost:1/chats/id/abc"}}
+    )
     monkeypatch.setattr(send, "_call", calls)
 
     sent = send.send("default", "chat", "  Hello there  ")
@@ -156,8 +159,8 @@ def test_a_chat_starts_through_the_sessions_api(monkeypatch: pytest.MonkeyPatch)
         (
             "POST",
             base,
-            "/api/sessions",
-            {"kind": "chat", "prompt": "Hello there", "notify_parent": False},
+            "/api/chats/start",
+            {"prompt": "Hello there"},
         )
     ]
     # The link keeps its path but takes the port the instance really runs on.
@@ -190,7 +193,7 @@ def test_a_stopped_instance_is_started_before_sending(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(send.supervisor, "start", start)
     monkeypatch.setattr(
-        send, "_call", _Calls({"/api/sessions": {"title": "t", "url": "/chats/id/x"}})
+        send, "_call", _Calls({"/api/chats/start": {"title": "t", "url": "/chats/id/x"}})
     )
 
     assert send.send("work", "chat", "hi").url == "http://127.0.0.1:9100/chats/id/x"
@@ -424,6 +427,23 @@ def test_saving_normalizes_or_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     assert prefs.load().shortcut == "ctrl+alt+k"
 
 
+@pytest.mark.usefixtures("_supported")
+def test_the_target_is_chosen_in_the_manager_and_opens_the_bar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _tray(monkeypatch, None)
+    instances.add("mac", role=instances.SATELLITE)
+    info = settings.update(True, "alt+shift+space", "mac")
+    assert info["target"] == "mac" and "mac" in info["targets"]
+    prefs.save(instance="default")
+    from precursor.backend.quick.api import QuickApi
+
+    assert QuickApi(resident=False, report=lambda *_: None).snapshot()["instance"] == "mac"
+    with pytest.raises(instances.InstanceError):
+        settings.update(True, "alt+shift+space", "gone")
+    assert settings.update(True, "alt+shift+space", "")["target"] == ""
+
+
 def test_no_shortcut_api_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings.hotkey, "supported", lambda: False)
     info = settings.describe()
@@ -637,3 +657,19 @@ def test_local_calls_ignore_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(send.httpx, "Client", client)
     send._call("GET", "http://127.0.0.1:1/", "/api/settings")
     assert seen[0]["trust_env"] is False
+
+
+def test_calls_say_they_come_from_an_app_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Through a satellite, the gateway's gate refuses a remote POST without it.
+    seen: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.headers))
+        return httpx.Response(200, json={"ok": True})
+
+    real = httpx.Client
+    monkeypatch.setattr(
+        send.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    )
+    send._call("POST", "http://127.0.0.1:9002/", "/api/chats/start", json={"prompt": "x"})
+    assert seen[0]["x-client-id"] == "quick"

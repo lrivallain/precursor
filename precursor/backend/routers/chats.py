@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -21,6 +22,7 @@ from precursor.backend.schemas import (
     TopicNoteDraftRequest,
     TopicNoteSend,
 )
+from precursor.backend.schemas.sub_session import ChatStart, SubSessionSent
 from precursor.backend.schemas.topic import TopicRead
 from precursor.backend.services import chat_delete, side_chat_notes, step_plans
 from precursor.backend.services import roles as roles_service
@@ -40,6 +42,9 @@ from precursor.backend.services.side_chats import (
     to_chat_reads,
 )
 from precursor.backend.services.slugs import allocate_unique_slug, slugify
+from precursor.backend.services.sub_sessions import spawn as spawn_service
+from precursor.backend.services.sub_sessions import status as status_service
+from precursor.backend.services.sub_sessions.common import SubSessionError
 from precursor.backend.services.unread import message_unread_counts
 
 router = APIRouter(prefix="/api/chats", tags=["chats"])
@@ -119,6 +124,32 @@ async def create_chat(
     session.add(chat)
     await session.commit()
     return await to_chat_read(session, chat)
+
+
+@router.post("/start", response_model=SubSessionSent, status_code=status.HTTP_201_CREATED)
+async def start_chat(
+    payload: ChatStart, session: AsyncSession = Depends(get_session)
+) -> dict[str, Any]:
+    """Start a chat on ``prompt`` and run its first turn in the background.
+
+    What the quick prompt bar sends. Open to a paired device and a satellite's
+    local UI (ADR-0003), unlike ``POST /api/sessions`` (local only): it does no
+    more than the chat UI they already have.
+    """
+    try:
+        conv, _row = await spawn_service.spawn(
+            session,
+            kind="chat",
+            prompt=payload.prompt,
+            title=None,
+            parent_public_id=None,
+            model=None,
+            role=None,
+            notify_parent=False,
+        )
+    except SubSessionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    return {**await status_service.describe(session, conv), "cursor": 0}
 
 
 @router.get("/by-slug/{slug}", response_model=ChatRead)
