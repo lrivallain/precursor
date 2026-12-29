@@ -18,7 +18,7 @@ import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Concatenate, Literal, TypedDict
+from typing import Concatenate, Literal, TypedDict
 
 from precursor import __version__
 from precursor.backend import desktop, instances, supervisor, supervisor_fleet, tray_instances
@@ -205,9 +205,10 @@ def _find(name: str) -> Instance:
     return instance
 
 
-def _satellite_facts(instance: Instance, *, running: bool) -> dict[str, Any]:
+def _satellite_facts(instance: Instance, *, running: bool) -> tuple[str | None, bool | None]:
+    """A satellite's gateway and whether its link is up; ``(None, None)`` otherwise."""
     if instance.role != instances.SATELLITE:
-        return {"gateway": None, "gateway_connected": None}
+        return None, None
     from precursor.backend.services.satellite_node import config
     from precursor.backend.services.satellite_node.runtime import read_link_state
 
@@ -216,10 +217,7 @@ def _satellite_facts(instance: Instance, *, running: bool) -> dict[str, Any]:
     except config.ConfigError:
         paired = None
     link = read_link_state(instance.data_dir) if running else None
-    return {
-        "gateway": paired.url if paired else None,
-        "gateway_connected": bool(link and link.connected),
-    }
+    return (paired.url if paired else None), bool(link and link.connected)
 
 
 def _settings_error(instance: Instance) -> str | None:
@@ -247,6 +245,7 @@ def _describe(row: tray_instances.Row) -> InstanceRow:
     instance = row.instance
     state, error = state_of(row)
     recorded = row.status.state if row.running else None
+    gateway, connected = _satellite_facts(instance, running=_is_running(row))
     return {
         "name": instance.name,
         "label": instance.shown_name,
@@ -264,7 +263,8 @@ def _describe(row: tray_instances.Row) -> InstanceRow:
         "login_item": login_item.installed(instance.name),
         "deletable_data": instances.owns_data(instance),
         "role": "satellite" if instance.role == instances.SATELLITE else "full",
-        **_satellite_facts(instance, running=_is_running(row)),
+        "gateway": gateway,
+        "gateway_connected": connected,
     }
 
 
