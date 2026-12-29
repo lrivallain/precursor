@@ -71,3 +71,20 @@ def test_the_result_waits_for_the_restarts(
     app._report_finished_update()
     app._report_finished_update()
     assert notes == [("Precursor updated", "Updated to 2026.12.30.")]
+
+
+def test_the_icons_own_update_is_not_mistaken_for_another(app: tray.TrayApp, lock: Path) -> None:
+    """The tray holds the lock while it updates itself, and says "Installing…"."""
+    app._busy = tray._UPDATING
+    with file_lock.held(lock):
+        app._refresh()
+        assert app._finishing_update is False
+        assert "Installing" in app._update_status()
+
+
+def test_an_icon_started_mid_update_is_busy_from_its_first_draw(
+    lock: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tray.tray_instances, "poll", lambda: [])
+    with file_lock.held(lock):
+        assert tray.TrayApp(check_updates=False)._icon_state() == "busy"

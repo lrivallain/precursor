@@ -301,7 +301,8 @@ class TrayApp:
         # Another process's update (the Windows helper restarting the app after
         # an install): the app may take a minute to answer, and "stopped" would
         # be wrong meanwhile.
-        self._finishing_update = False
+        # Read before the icon is first drawn, not on the first poll.
+        self._finishing_update = supervisor_fleet.update_running()
         self._reported_update = False
         self._icon: Any | None = None
         # The build the user has already been told about, so a check every half
@@ -348,7 +349,8 @@ class TrayApp:
         return None
 
     def _refresh(self) -> None:
-        self._finishing_update = supervisor_fleet.update_running()
+        # Not this icon's own update: it holds the lock itself, and says more.
+        self._finishing_update = self._busy is None and supervisor_fleet.update_running()
         self._status = supervisor.status()
         self._rows = tray_instances.poll()
         if self._icon is not None:
