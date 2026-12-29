@@ -14,6 +14,7 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from precursor.backend.services.mcp.transport import streamable_http_session
+from precursor.backend.services.work_dirs import stdio_cwd
 
 if TYPE_CHECKING:
     from precursor.backend.services.mcp.client import MCPServerEntry
@@ -59,7 +60,12 @@ async def transport_session(
     elif entry.transport == "stdio":
         if not entry.command:
             raise RuntimeError(f"MCP server '{entry.name}' has no command configured")
-        params = StdioServerParameters(command=entry.command, args=list(entry.args), env=entry.env)
+        params = StdioServerParameters(
+            command=entry.command,
+            args=list(entry.args),
+            env=entry.env,
+            cwd=stdio_cwd(entry.name, entry.builtin, entry.command, entry.args),
+        )
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             yield session
     elif entry.transport == "satellite":

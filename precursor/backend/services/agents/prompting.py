@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from precursor.backend.config import get_settings
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import AgentSession, Topic
 from precursor.backend.schemas.agent import AgentEvent
@@ -19,6 +20,7 @@ from precursor.backend.services.agents.directives import (
     parse_agent_directives,
     strip_control_directives,
 )
+from precursor.backend.services.agents.mcp_scope import parse_mcp_scope, scope_includes_precursor
 from precursor.backend.services.app_settings import resolve_agents_system_prompt
 from precursor.backend.services.memories import build_memory_prompt
 from precursor.backend.services.message_links import (
@@ -28,6 +30,7 @@ from precursor.backend.services.message_links import (
 )
 from precursor.backend.services.roles import resolve_role_prompt
 from precursor.backend.services.suggestions import SUGGESTIONS_INSTRUCTION, split_suggestions
+from precursor.backend.services.work_dirs import agent_work_dir
 
 if TYPE_CHECKING:
     from precursor.backend.services.agents.live_session import _Caps
@@ -40,6 +43,24 @@ _NO_SKILLS_INSTRUCTION = (
     "Do not invoke any stored skill for this task. Solve it directly with your own "
     "reasoning and the material you have been given."
 )
+
+
+def working_folder_hint(public_id: str, *, workspace_tools: bool) -> str:
+    """Where the agent's shell runs and its relative files go (#715)."""
+    folder = agent_work_dir(public_id)
+    if folder is None:
+        return ""
+    lines = [
+        f"Your working folder is `{folder}`: your shell commands run there and files "
+        "you write with a relative path land there."
+    ]
+    days = get_settings().work_dir_retention_days
+    if days > 0:
+        lines.append(f"Files in it not modified for {days} days are deleted.")
+    if workspace_tools:
+        lines.append("Save what the user should keep in a workspace, with the workspace tools.")
+    lines.append("Never write anywhere else in Precursor's data folder.")
+    return " ".join(lines)
 
 
 def message_references(agent: AgentSession, events: list[AgentEvent], run_id: int) -> str:
@@ -165,6 +186,8 @@ async def system_preamble(agent: AgentSession, caps: _Caps | None = None) -> str
         else ""
     )
     topic = await topic_context(agent)
+    tools = caps.use_mcp and scope_includes_precursor(parse_mcp_scope(caps.mcp_servers))
+    folder = working_folder_hint(agent.public_id, workspace_tools=tools)
     wakeup = _WAKEUP_HINT.format(agent_id=agent.public_id) if caps.use_mcp else ""
     autonomy = _AUTONOMY_PROTOCOL if agent.autonomy_enabled else ""
     # Follow-up "suggest" chips are for a human replying turn-by-turn. An
@@ -186,6 +209,7 @@ async def system_preamble(agent: AgentSession, caps: _Caps | None = None) -> str
             memory,
             state,
             topic,
+            folder,
             wakeup,
             autonomy,
             skills,
