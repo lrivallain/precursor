@@ -38,7 +38,16 @@ archives matching it are the ones written in the same run.
 
 Settings stored in the database can name paths of the old machine: the backup
 folder, and the folders attached to workspaces. The command warns about each one
-that does not exist here; fix them in Settings.
+that does not exist here. After a restore from macOS or Linux onto Windows,
+check them even without a warning: a path such as `/Users/you/OneDrive/Backups`
+reads there as a folder of the current drive, so it can look present
+([#708](https://github.com/lrivallain/precursor/issues/708)).
+
+- **The backup folder:** pick one of this machine in **Settings → Backup**.
+- **An attached folder:** its path can't be changed yet
+  ([#709](https://github.com/lrivallain/precursor/issues/709)). Attach the folder
+  again as a new workspace; links into the old one (canvases, artifacts) don't
+  follow, so delete the old workspace only once you no longer need them.
 
 Files of local workspaces are not restored by the command. With
 [Back up local workspaces](/reference/configuration#backup) on, the backup
