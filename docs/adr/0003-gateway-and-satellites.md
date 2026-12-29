@@ -49,9 +49,18 @@ and parked approvals.
    (VPN, LAN) can still point a satellite at a plain URL.
 4. **MCP over that channel.** The satellite is an MCP server; the gateway is
    its MCP client, through a new transport beside `stdio` and
-   `streamable_http` that wraps the WebSocket the satellite opened. Everything
-   the client already does (catalogue cache, failure descriptions, approvals,
-   usage) applies unchanged.
+   `streamable_http` that wraps the WebSocket the satellite opened. What the
+   client already does (catalogue cache, failure descriptions, approvals,
+   usage) applies, with one exception below.
+
+   **A call sent to a satellite is never replayed.** Today `call_tool` retries
+   once on a fresh session after a transport failure. For a satellite, the
+   command may already have run when the channel dropped, so a retry could run
+   it twice. A call that failed before it was sent may be retried; one that was
+   sent and lost its result returns an "outcome unknown" error naming the
+   satellite (the command may have run). Replaying safely would need the
+   satellite to remember call ids across a reconnect; that is a later option,
+   not v1.
 5. **Tools are named by satellite.** Each satellite is one MCP server entry
    named after it, so its tools are qualified like any other server's:
    `mac__fs_read`, `laptop__shell`. The model always picks the machine; the
