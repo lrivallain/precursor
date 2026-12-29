@@ -47,9 +47,9 @@ class _FakeTunnel:
         return self.token, utcnow() + timedelta(hours=12)
 
 
-async def _reset_remote_access() -> None:
+async def _reset_remote_access(enabled: bool) -> None:
     def reset(state: store.RemoteAccessState) -> None:
-        state.enabled = True
+        state.enabled = enabled
         state.sessions = []
 
     await store.update(reset)
@@ -66,7 +66,7 @@ async def _until(check: Callable[[], bool], timeout: float = 10.0) -> None:
 @asynccontextmanager
 async def _gateway(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[str, _FakeTunnel]]:
     await init_db()
-    await _reset_remote_access()
+    await _reset_remote_access(True)
     async with _serve_app(monkeypatch) as (origin, _app):
         tunnel = _FakeTunnel(origin)
         monkeypatch.setattr("precursor.backend.routers.satellites.get_tunnel", lambda: tunnel)
@@ -78,7 +78,8 @@ async def _gateway(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[str, 
         finally:
             for link in get_hub().links():
                 await link.close(1000, "test over")
-            await _reset_remote_access()
+            # Off again, as other tests expect: the database is shared.
+            await _reset_remote_access(False)
             manager = get_mcp_client_manager()
             for name in manager.satellite_names():
                 manager.unregister_satellite_entry(name)
