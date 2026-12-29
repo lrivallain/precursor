@@ -28,7 +28,7 @@ import sys
 import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from importlib import metadata
 from pathlib import Path
 
@@ -58,6 +58,11 @@ class Environment:
     can_install: bool
     #: Why not, when it can't.
     reason: str | None = None
+    #: For an installed plugin, keyed by its canonical name: the command that
+    #: installs another release of it. ``command_template`` restates every
+    #: plugin, so on a ``uv tool`` install it would name this one twice, at its
+    #: installed release and at the new one, which uv refuses.
+    reinstall_templates: dict[str, str] = field(default_factory=dict)
 
 
 def _uv() -> str | None:
@@ -132,16 +137,19 @@ def host_upgrade() -> str | None:
     return build.version or build.wheel_url
 
 
-def _uv_tool_argv(package: str, *, upgrade: bool = False) -> list[str]:
+def _uv_tool_argv(
+    package: str, *, upgrade: bool = False, replacing: str | None = None
+) -> list[str]:
     """Argv adding ``package`` to this tool environment without narrowing it.
 
     Every sibling is restated, because uv rebuilds the environment from the
     arguments it is given: installing a second plugin with only that plugin
-    named would uninstall the first.
+    named would uninstall the first. The sibling ``package`` replaces is left
+    out; ``replacing`` names it when ``package`` is a placeholder.
     """
     build = _nightly_build()
     cmd = ["uv", "tool", "install", "--force", _host_requirement(build)]
-    wanted = uv_receipt.canonical_name(package)
+    wanted = uv_receipt.canonical_name(replacing or package)
     if upgrade:
         cmd += ["--upgrade-package", wanted]
     for sibling in uv_receipt.siblings():
@@ -222,6 +230,12 @@ def detect_environment() -> Environment:
             python=sys.executable,
             can_install=reason is None,
             reason=reason,
+            reinstall_templates={
+                uv_receipt.canonical_name(sibling.name): _template(
+                    _uv_tool_argv(PACKAGE_PLACEHOLDER, replacing=sibling.name)
+                )
+                for sibling in uv_receipt.siblings()
+            },
         )
     if uv is not None:
         return Environment(

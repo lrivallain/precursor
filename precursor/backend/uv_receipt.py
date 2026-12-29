@@ -32,6 +32,7 @@ from pathlib import Path
 HOST = "precursor-ai"
 
 _DIST_NAME = re.compile(r"^[A-Za-z0-9._-]+")
+_SEPARATORS = re.compile(r"[-_.]+")
 # A wheel URL ends in the standard `{name}-{version}-…​.whl` filename, so the
 # distribution is everything before the first hyphen followed by a digit.
 _WHEEL_URL = re.compile(r"/([A-Za-z0-9._]+?)-\d[^/]*\.whl$")
@@ -44,10 +45,15 @@ def canonical_name(value: str) -> str:
     where one may be a bare name and the other a pinned wheel URL.
     """
     if (wheel := _WHEEL_URL.search(value)) is not None:
-        return wheel.group(1).replace("_", "-").lower()
+        return _normalize(wheel.group(1))
     head = value.split("@", 1)[0].strip() if " @ " in value else value.strip()
     match = _DIST_NAME.match(head)
-    return match.group().replace("_", "-").lower() if match else head.lower()
+    return _normalize(match.group()) if match else head.lower()
+
+
+def _normalize(name: str) -> str:
+    # PEP 503: `precursor.jarvis` and `precursor__jarvis` are `precursor-jarvis`.
+    return _SEPARATORS.sub("-", name).lower()
 
 
 @dataclass(frozen=True)

@@ -1986,6 +1986,18 @@ export interface PairingCodeRead {
   qr_svg: string | null;
 }
 
+/** ``GET /api/plugins/environment``. */
+export interface PluginEnvironment {
+  installer: "uv-tool" | "uv-venv" | "pip";
+  command_template: string;
+  reinstall_templates: Record<string, string>;
+  python: string;
+  can_install: boolean;
+  installable_here: boolean;
+  reason: string | null;
+  restart_supported: boolean;
+}
+
 /**
  * What to install.
  *
@@ -4965,7 +4977,7 @@ export interface Operations {
     response: Record<string, unknown>[];
   };
   "GET /api/plugins/environment": {
-    response: Record<string, unknown>;
+    response: PluginEnvironment;
   };
   "POST /api/plugins/install": {
     body: PluginInstall;
