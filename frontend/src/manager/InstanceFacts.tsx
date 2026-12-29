@@ -22,26 +22,35 @@ export function InstanceFacts({ row, manager }: { row: InstanceRow; manager: Man
   const busy = manager.isBusy(name);
   return (
     <div className="grid grid-cols-[120px_1fr] items-center gap-x-3 gap-y-2 text-[13px]">
-      <Fact label="Address">
-        {row.url ? (
-          <span className={MONO}>{row.url}</span>
-        ) : (
-          <span className="text-muted">Port {row.port}, when running</span>
-        )}
-      </Fact>
+      {row.role === "satellite" ? (
+        <Fact label="Role">
+          Satellite: lends this machine&apos;s tools to a gateway (
+          <span className={MONO}>precursor --instance {name} satellite status</span>)
+        </Fact>
+      ) : (
+        <Fact label="Address">
+          {row.url ? (
+            <span className={MONO}>{row.url}</span>
+          ) : (
+            <span className="text-muted">Port {row.port}, when running</span>
+          )}
+        </Fact>
+      )}
       <Fact label="Version">{row.version || "—"}</Fact>
       <Fact label="Data">
         <span className={MONO}>{row.data_dir}</span>
       </Fact>
-      <Fact label="Start at login">
-        <LoginSwitch
-          on={row.login_item}
-          disabled={busy}
-          onToggle={(enabled) =>
-            void run(name, (b) => b.set_login_item(name, enabled), enabled ? "Starts at login" : "No longer starts at login")
-          }
-        />
-      </Fact>
+      {row.role !== "satellite" && (
+        <Fact label="Start at login">
+          <LoginSwitch
+            on={row.login_item}
+            disabled={busy}
+            onToggle={(enabled) =>
+              void run(name, (b) => b.set_login_item(name, enabled), enabled ? "Starts at login" : "No longer starts at login")
+            }
+          />
+        </Fact>
+      )}
       <Fact label="Colour">
         <ColorPicker
           // An uncoloured instance shows the colour derived from its name

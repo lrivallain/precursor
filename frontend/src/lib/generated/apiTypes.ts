@@ -2141,6 +2141,10 @@ export interface RemoteSessionRead {
   id: string;
   label: string;
   created_at: string;
+  /** A phone or browser, or a satellite lending its tools (its label is its name). */
+  kind: "device" | "satellite";
+  /** For a satellite: connected to this gateway right now. */
+  online: boolean;
   /** The device's last request: exact while this process runs, else to within an hour (what was stored). */
   last_used_at: string;
 }
@@ -2208,6 +2212,31 @@ export interface RoleRead {
 export interface RoleUpdate {
   name?: string | null;
   system_prompt?: string | null;
+}
+
+export interface SatellitePair {
+  code: string;
+  name: string;
+}
+
+export interface SatellitePairRead {
+  name: string;
+  /** The satellite's session token, shown once. */
+  token: string;
+}
+
+export interface SatellitePairingCreate {
+  /** Also its MCP server name. */
+  name: string;
+}
+
+export interface SatellitePairingRead {
+  name: string;
+  /** The pairing link: tunnel address, one-time code, connect token. */
+  link: string;
+  /** What to run on the satellite's machine, in order. */
+  commands: string[];
+  expires_at: string;
 }
 
 export interface ScheduleRead {
@@ -5032,6 +5061,14 @@ export interface Operations {
   };
   "POST /api/remote/pairing": {
     response: PairingCodeRead;
+  };
+  "POST /api/remote/satellites/pair": {
+    body: SatellitePair;
+    response: SatellitePairRead;
+  };
+  "POST /api/remote/satellites/pairing": {
+    body: SatellitePairingCreate;
+    response: SatellitePairingRead;
   };
   "DELETE /api/remote/sessions": {
     response: void;

@@ -135,14 +135,14 @@ async def test_open_transport_failure_records_the_real_cause(monkeypatch) -> Non
     """
     from contextlib import asynccontextmanager
 
-    from precursor.backend.services.mcp import client as client_mod
+    from precursor.backend.services.mcp import session_open as session_open_mod
 
     @asynccontextmanager
     async def _stalled_session(url: str, **_kwargs: object):
         raise _connect_timeout_group()
         yield  # pragma: no cover
 
-    monkeypatch.setattr(client_mod, "streamable_http_session", _stalled_session)
+    monkeypatch.setattr(session_open_mod, "streamable_http_session", _stalled_session)
     manager = MCPClientManager()
     entry = _entry("byo", "disconnected")
     manager._servers["byo"] = entry

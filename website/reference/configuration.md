@@ -264,6 +264,32 @@ built-in Canvas workspace), `tools` (`get_datetime`, `calculate`, `date_math`, �
 `sessions` ([sub-sessions](/features/mcp#sub-sessions); opt-in even for
 Precursor's agents).
 
+### Satellites
+
+A [satellite](/features/gateway) is a named instance added with
+`precursor instance add <name> --role satellite`. Its commands:
+
+| Command | Does |
+| --- | --- |
+| `precursor --instance <name> satellite pair "<link>"` | pairs it with the gateway that showed the link, and writes an empty `policy.json` |
+| `precursor --instance <name> satellite run` | connects and serves its tools until stopped; also what `precursor --instance <name>` runs |
+| `precursor --instance <name> satellite status [--json]` | the gateway, the shared folders and whether it runs |
+
+Its data directory holds `satellite.json` (the gateway's address, its session
+and tunnel tokens: readable by its owner only) and `policy.json`, read again on
+every call:
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `roots` | `[]` | The shared folders: `{"path": "<absolute>", "write": false, "commands": false}`. Nothing outside them is reachable; symlinks are followed before the check, and the deepest root wins. |
+| `roots[].write` | `false` | `write_file` may create or (with `overwrite`) replace files there. |
+| `roots[].commands` | `false` | `run_command` may run a shell command there, on the host. The root is only its working folder: the command itself can reach anything the user can. |
+| `command_timeout_seconds` | `120` | Longest a command may run (1 to 3600). |
+| `max_read_bytes` | `1000000` | Largest read, and largest file searched (1000 to 5000000). |
+| `max_write_bytes` | `1000000` | Largest file written (1000 to 5000000). |
+
+An unknown key is an error, not ignored.
+
 ### Sub-sessions
 
 Set in **Settings → System → Sub-sessions**; they apply to the `sessions` capability:

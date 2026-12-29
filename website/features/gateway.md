@@ -7,12 +7,12 @@ title: Always-on gateway (WIP)
 Run your main Precursor on a machine that never sleeps, and still reach the
 tools of your laptop whenever it is on.
 
-::: warning Experimental, set up by hand
-This page is step v0 of the gateway and satellites design
-([#700](https://github.com/lrivallain/precursor/issues/700)): it uses only what
-Precursor already has, and it has rough edges, listed below. A satellite mode
-that removes them is planned
-([#701](https://github.com/lrivallain/precursor/issues/701)).
+::: warning Experimental
+Satellites ([#701](https://github.com/lrivallain/precursor/issues/701)) are new.
+The laptop's own UI through its satellite
+([#702](https://github.com/lrivallain/precursor/issues/702)), its folders in
+Files and agents run on it ([#703](https://github.com/lrivallain/precursor/issues/703))
+come later.
 :::
 
 ## What runs where
@@ -20,9 +20,12 @@ that removes them is planned
 - **The gateway** is a full Precursor on an always-on machine (a VDI, a
   devbox, a home server). It holds your conversations, workspaces, workflows
   and reminders, runs every turn, and is the one your phone pairs with.
-- **The laptop** lends the gateway some of its tools (files, a shell) through
-  an MCP server, reached through a private dev tunnel. When the laptop sleeps,
-  those tools are unavailable; everything else keeps running.
+- **A satellite** is a light Precursor on another machine, such as your laptop.
+  It connects out to the gateway through the gateway's private tunnel and lends
+  it tools: reading and searching the folders it shares, and, where you allow
+  it, writing files and running commands. It stores no conversation and calls
+  no model. When the laptop sleeps, its tools say so; everything else keeps
+  running.
 
 ## 1. Make the always-on machine your main instance
 
@@ -49,7 +52,7 @@ new one), through a backup and [`precursor restore`](/features/restore).
    same reminders and workflows would run them twice, so once the backup is
    done, stop it (`precursor service stop`) and keep it from starting at
    login. Anything it would have done after the backup is not in the copy. The
-   laptop's tools come through an MCP server (next section), not through its
+   laptop's tools come through a satellite (next section), not through its
    instance.
 3. **Copy the backup folder** to the new machine: a synced folder, a USB drive,
    `scp`, whatever reaches it.
@@ -97,14 +100,85 @@ new one), through a backup and [`precursor restore`](/features/restore).
    the Files of a workspace, and look at **Settings → MCP servers** for servers
    that fail to connect.
 
-## 2. Expose the laptop's tools
+## 2. Add the laptop as a satellite
 
-1. Run an MCP server that speaks **streamable HTTP** on `127.0.0.1` of the
-   laptop, limited to the folders and commands you want the gateway to use.
-   Most file and shell MCP servers speak stdio only; they need a stdio to HTTP
-   bridge, which Precursor does not ship yet.
-2. Put it behind a private dev tunnel, signed in with the **same account** as
-   the gateway (`devtunnel user login`). With the server on port 8765:
+1. **On the gateway**, with the tunnel started, open **Remote access** from
+   the persona menu, choose **Add a satellite**, give it a name (`laptop`,
+   `mac`) and choose **Make a pairing link**. Its tools will be named after
+   it: `mac__read_file`, `mac__run_command`.
+2. **On the laptop**, with Precursor installed, run the three commands it
+   shows, in a terminal:
+
+   ```sh
+   precursor instance add mac --role satellite
+   precursor --instance mac satellite pair "precursor-satellite:1:..."
+   precursor --instance mac satellite run
+   ```
+
+   The link works once, for 30 minutes. A satellite instance has no app of its
+   own: it opens no port, starts no database, and `precursor --instance mac`
+   alone runs the satellite.
+3. **Choose what it shares** before the gateway can see anything: the pair
+   command prints the path of the satellite's `policy.json`. List the folders
+   there:
+
+   ```json
+   {
+     "roots": [
+       { "path": "/Users/me/projects", "write": true, "commands": true },
+       { "path": "/Users/me/Documents", "write": false, "commands": false }
+     ]
+   }
+   ```
+
+   A root only allows reading and searching unless `write` or `commands` turns
+   on writing files or running commands there. The satellite reads the file
+   again on every call, so an edit applies at once. The full list of keys is
+   in the [configuration reference](/reference/configuration#satellites).
+4. **Use it.** The satellite shows in **Settings → MCP servers** like any
+   server, switched on, and in **Remote access** with a dot that says whether
+   it is connected. A turn sees its tools. Reading and searching are marked
+   read-only; writing a file and running a command are not, so they go through
+   your [approval](/features/approvals) policy like any tool that changes
+   something.
+
+### How a satellite behaves
+
+- **It decides what it runs.** The policy is enforced on the satellite,
+  whatever the gateway asks: a path outside its folders is refused, a link
+  inside a folder that leads out of it too, and writing or running commands
+  where the policy doesn't allow it. A command runs on the laptop itself, in
+  the folder it names, with the user's login shell, and without Precursor's
+  own variables. The folder is only where it starts: a command can reach
+  anything your account can, so turn `commands` on only where you would run
+  what the gateway's model asks.
+- **Offline, its tools stay listed.** A call then answers that the satellite
+  is offline, at once: nothing was sent, so nothing ran. A background turn or
+  a workflow step gets the same answer.
+- **A call is never sent twice.** If the connection drops while a call runs,
+  the answer is "outcome unknown": the command may have run, and Precursor
+  doesn't retry it.
+- **It stays connected on its own.** It reconnects after a drop or a gateway
+  restart, and the gateway hands it a fresh tunnel token every 12 hours. After
+  a long absence (a laptop off for days), that token may have run out: a
+  satellite signed in to the dev tunnels CLI with the same account gets a new
+  one by itself; otherwise, pair it again.
+- **Signing it out** (in **Remote access**, or by stopping the tunnel with its
+  devices signed out) cuts it within 30 seconds and removes its tools;
+  `satellite run` then stops and says to pair again.
+
+`precursor --instance mac satellite status` shows the gateway, the shared
+folders and whether it runs.
+
+## Without a satellite: an MCP server by hand
+
+Any MCP server that speaks streamable HTTP can also be attached to the gateway
+through a private dev tunnel, without installing Precursor on the other
+machine:
+
+1. On that machine, signed in with the **same account** as the gateway
+   (`devtunnel user login`), put the server (here on port 8765) behind a
+   tunnel:
 
    ```sh
    devtunnel create laptop-tools
@@ -112,45 +186,22 @@ new one), through a backup and [`precursor restore`](/features/restore).
    devtunnel host laptop-tools
    ```
 
-   `devtunnel show laptop-tools` prints the port's address, such as
-   `https://abcd1234-8765.euw.devtunnels.ms/`.
+2. On the gateway, get a connect token with
+   `devtunnel token laptop-tools --scopes connect`, then add an HTTP server in
+   **Settings → MCP servers** with the port's address followed by the server's
+   path (often `/mcp`) and one header: `X-Tunnel-Authorization` set to
+   `tunnel <token>`.
 
-## 3. Attach it on the gateway
-
-1. On the gateway, signed in with the same account, get a connect token:
-
-   ```sh
-   devtunnel token laptop-tools --scopes connect
-   ```
-
-2. In **Settings → MCP servers**, add an HTTP server named after the laptop
-   (`laptop`), with the port's address followed by the server's path (often
-   `/mcp`), and one header: `X-Tunnel-Authorization` set to `tunnel <token>`.
-3. Enable it. Its tools show as `laptop__<tool>`, so the model always knows
-   which machine it is calling.
+That token lasts 24 hours and has to be pasted again after that; a call that
+drops is retried once, so a command could run twice; and the machine exposes a
+port through the relay. A satellite has none of these limits.
 
 ## Rough edges
 
-- **The token lasts 24 hours.** After that the server can't be reached until
-  you get a new token and paste it into the header again. The Entra ID (Azure
-  CLI) sign-in of MCP servers does not pass the tunnel's relay.
-- **An asleep laptop is an unreachable server**: the gateway handles it like
-  any other ([when a server can't be reached](/features/mcp#when-a-server-can-t-be-reached)).
-- **A dropped call is retried once.** If the tunnel drops during a call,
-  Precursor retries it on a fresh session, so a command that had already run
-  may run twice. Prefer read-only tools, and keep
-  [approvals](/features/approvals) on for anything that writes.
-- **The laptop exposes a port through the relay.** Only your account (or a
-  connect token) gets through, but limit the server to what the gateway needs.
+- **No login item for a satellite yet.** Keep `satellite run` going in a
+  terminal, or start it at login with your system's own tools.
 - **No local UI on the laptop.** Open the gateway from the laptop like from a
   phone; the tray and the [quick prompt](/features/quick-prompt) stay tied to a
-  local instance.
-
-## What comes next
-
-The satellite mode ([#701](https://github.com/lrivallain/precursor/issues/701))
-turns this around: the laptop connects out to the gateway, with no port and no
-token to renew, and decides itself what it accepts to run. The laptop's local
-UI ([#702](https://github.com/lrivallain/precursor/issues/702)), its folders in
-Files and agents run on it
-([#703](https://github.com/lrivallain/precursor/issues/703)) follow.
+  local instance ([#702](https://github.com/lrivallain/precursor/issues/702)).
+- **One code at a time.** A new pairing link voids the previous one that wasn't
+  used yet.

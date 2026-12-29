@@ -21,7 +21,22 @@ PAIR_PATH = "/api/remote/pair"
 # What a phone needs before it is paired: the pairing link itself, and what
 # lets the home-screen icon install (manifest, icons, service worker).
 # The health check is what the tunnel's own watchdog probes.
-_OPEN_PATHS = frozenset({PAIR_PATH, "/api/remote/health", "/manifest.webmanifest", "/sw.js"})
+# A satellite's pairing exchange carries its own one-time code, and its
+# connection checks its satellite session itself (ADR-0003): refused here, a
+# WebSocket gets a bare HTTP 403 instead of the 4401 that tells a signed-out
+# satellite to stop retrying.
+SATELLITE_PAIR_PATH = "/api/remote/satellites/pair"
+SATELLITE_CONNECT_PATH = "/api/remote/satellites/connect"
+_OPEN_PATHS = frozenset(
+    {
+        PAIR_PATH,
+        SATELLITE_PAIR_PATH,
+        SATELLITE_CONNECT_PATH,
+        "/api/remote/health",
+        "/manifest.webmanifest",
+        "/sw.js",
+    }
+)
 # The OpenAI-compatible endpoint checks its own bearer key: its clients are not
 # paired browsers, and must get its error shape, not a pairing 401. A phone
 # can't read that key (settings redact it), so pairing grants nothing that

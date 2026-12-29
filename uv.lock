@@ -1148,6 +1148,7 @@ dependencies = [
     { name = "sse-starlette" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
     { name = "uvicorn", extra = ["standard"] },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -1203,6 +1204,7 @@ requires-dist = [
     { name = "sse-starlette", specifier = ">=3.4" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.49" },
+    { name = "websockets", specifier = ">=14" },
 ]
 provides-extras = ["agents", "kanban", "postgres", "tray"]
 

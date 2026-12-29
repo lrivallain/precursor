@@ -44,6 +44,7 @@ import uvicorn
 
 from precursor.backend import banner, instances
 from precursor.backend.config import get_settings
+from precursor.backend.frontend_assets import frontend_is_stale as _frontend_is_stale
 from precursor.backend.logging_config import configure_logging, log_path
 
 logger = logging.getLogger(__name__)
@@ -134,36 +135,6 @@ def _port_free(host: str, port: int) -> bool:
 _BUSY_BIND_ERRNOS = frozenset(
     code for code in (errno.EADDRINUSE, getattr(errno, "WSAEACCES", None)) if code is not None
 )
-
-
-def _frontend_is_stale(frontend_dir: Path, dist_dir: Path) -> bool:
-    """Return True if the built SPA bundle is missing or out of date.
-
-    The bundle is stale when ``dist_dir`` or its ``index.html`` entry point is
-    absent, or when any frontend *source* input is newer than the newest file in
-    ``dist_dir``. Source inputs are everything under ``frontend/`` except the
-    ``node_modules/`` and ``dist/`` trees (dependencies and build outputs, which
-    say nothing about whether the app code changed).
-    """
-    if not dist_dir.is_dir() or not (dist_dir / "index.html").is_file():
-        return True
-
-    def _newest_mtime(root: Path, *, skip: frozenset[str] = frozenset()) -> float:
-        newest = 0.0
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames if d not in skip]
-            for name in filenames:
-                try:
-                    mtime = os.stat(os.path.join(dirpath, name)).st_mtime
-                except OSError:  # pragma: no cover - file vanished mid-walk
-                    continue
-                if mtime > newest:
-                    newest = mtime
-        return newest
-
-    newest_source = _newest_mtime(frontend_dir, skip=frozenset({"node_modules", "dist"}))
-    newest_dist = _newest_mtime(dist_dir)
-    return newest_source > newest_dist
 
 
 def _npm() -> str:
@@ -725,7 +696,8 @@ def _ensure_stdio() -> None:
     """
     if sys.stdout is not None and sys.stderr is not None:
         return
-    kind = sys.argv[1] if sys.argv[1:2] in (["tray"], ["manager"], ["quick"]) else "app"
+    gui = (["tray"], ["manager"], ["quick"], ["satellite"])
+    kind = sys.argv[1] if sys.argv[1:2] in gui else "app"
     try:
         logs = Path(get_settings().logs_dir)
         logs.mkdir(parents=True, exist_ok=True)
@@ -751,6 +723,7 @@ _SUBCOMMANDS = {
     "restore": "precursor.backend.restore_cli",
     "manager": "precursor.backend.manager.window",
     "quick": "precursor.backend.quick.window",
+    "satellite": "precursor.backend.satellite_cli",
 }
 
 
@@ -761,6 +734,10 @@ def main() -> None:
         raise SystemExit(importlib.import_module(module).main(sys.argv[2:]))
 
     cfg = get_settings()
+    selected = instances.find(cfg.instance or instances.DEFAULT)
+    if selected is not None and selected.role == instances.SATELLITE:
+        # A satellite has no app to serve (ADR-0003): it runs its link instead.
+        raise SystemExit(importlib.import_module(_SUBCOMMANDS["satellite"]).main(["run"]))
     parser = argparse.ArgumentParser(prog="precursor", description=__doc__)
     parser.add_argument(
         "--dev",

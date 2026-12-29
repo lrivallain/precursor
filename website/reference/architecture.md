@@ -333,6 +333,11 @@ reverse proxy in front.
   A paired device is trusted like the computer: pair only devices you would
   trust with it. Signing out every device also rotates the OpenAI-compatible
   endpoint's key.
+- A [satellite](/features/gateway) pairs the same way and keeps one WebSocket
+  open to the gateway, over which the gateway's MCP client calls its tools
+  ([ADR-0003](https://github.com/lrivallain/precursor/blob/main/docs/adr/0003-gateway-and-satellites.md)).
+  The satellite enforces its own policy (shared folders, writing, commands)
+  whatever the gateway asks, and a call sent to it is never retried.
 - Secrets live in the local DB and are **never echoed** (only `*_present`
   booleans), except the [OpenAI-compatible endpoint](/features/openai-endpoint)'s
   own key, shown in clear so it can be pasted into clients (endpoint off by

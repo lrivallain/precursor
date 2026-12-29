@@ -32,9 +32,11 @@ from precursor.backend.services.remote_access import is_remote
 from precursor.backend.services.remote_access import sessions as store
 from precursor.backend.services.remote_access.devices import sign_out_all_devices
 from precursor.backend.services.remote_access.gate import PAIR_PATH, session_cookie
-from precursor.backend.services.remote_access.pairing import pairing_codes
+from precursor.backend.services.remote_access.pairing import pairing_codes, satellite_codes
 from precursor.backend.services.remote_access.qr import qr_svg
 from precursor.backend.services.remote_access.tunnel import get_tunnel
+from precursor.backend.services.satellites.entries import sync_entries
+from precursor.backend.services.satellites.hub import get_hub
 
 router = APIRouter(prefix="/api/remote", tags=["remote"], dependencies=[Depends(require_local)])
 public_router = APIRouter(prefix="/api/remote", tags=["remote"])
@@ -52,6 +54,8 @@ def _session_read(entry: store.RemoteSession) -> RemoteSessionRead:
         label=entry.label,
         created_at=datetime.fromisoformat(entry.created_at),
         last_used_at=store.last_seen(entry),
+        kind="satellite" if entry.is_satellite else "device",
+        online=entry.is_satellite and get_hub().online(entry.label),
     )
 
 
@@ -76,6 +80,7 @@ async def update_access(body: RemoteAccessUpdate) -> RemoteAccessRead:
     state, _ = await store.update(switch)
     if not body.enabled:
         pairing_codes.cancel()
+        satellite_codes.cancel()
     return _read(state)
 
 
@@ -128,6 +133,7 @@ async def update_tunnel(body: TunnelUpdate) -> TunnelStatusRead:
     else:
         await tunnel.close()
         pairing_codes.cancel()
+        satellite_codes.cancel()
         if body.revoke_sessions:
             await sign_out_all_devices()
     return _tunnel_status()
@@ -138,6 +144,7 @@ async def revoke_session(session_id: str) -> None:
     _state, revoked = await store.update(lambda state: store.revoke(state, session_id))
     if not revoked:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found")
+    await sync_entries()
 
 
 @router.patch("/sessions/{session_id}", response_model=RemoteSessionRead)

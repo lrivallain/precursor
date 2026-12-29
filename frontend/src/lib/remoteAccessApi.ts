@@ -8,6 +8,7 @@ export type RemoteSession = Api.RemoteSessionRead;
 export type PairingCode = Api.PairingCodeRead;
 export type TunnelStatus = Api.TunnelStatusRead;
 export type RemoteLink = Api.RemoteLinkRead;
+export type SatellitePairing = Api.SatellitePairingRead;
 
 export const remoteApi = {
   access: () => call("GET /api/remote/access"),
@@ -22,4 +23,6 @@ export const remoteApi = {
   revoke: (id: string) =>
     call("DELETE /api/remote/sessions/{session_id}", { path: { session_id: id } }),
   context: () => call("GET /api/remote/context"),
+  // A pairing link for a satellite lending its tools (ADR-0003).
+  satellitePairing: (name: string) => call("POST /api/remote/satellites/pairing", { body: { name } }),
 };

@@ -16,8 +16,10 @@ async def sign_out_all_devices() -> None:
     from precursor.backend.db import SessionLocal
     from precursor.backend.services.app_settings import resolve_openai_proxy_key
     from precursor.backend.services.openai_proxy import rotate_proxy_key
+    from precursor.backend.services.satellites.entries import sync_entries
 
     await store.update(store.revoke)
+    await sync_entries()
     async with SessionLocal() as db:
         if await resolve_openai_proxy_key(db):
             await rotate_proxy_key(db)

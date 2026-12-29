@@ -26,16 +26,20 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import IO, Any
 
-from dotenv import dotenv_values
 from pydantic import ValidationError
 
 from precursor.backend import file_lock, scoped_settings
 from precursor.backend.config import Settings, get_settings, is_source_checkout, user_data_dir
+from precursor.backend.env_file import as_port as _as_port
+from precursor.backend.env_file import env_file_port as env_file_port
+from precursor.backend.env_file import env_file_value as env_file_value
 from precursor.backend.instance_colors import NAMED_COLORS as NAMED_COLORS
 from precursor.backend.instance_colors import hex_of
 from precursor.backend.instance_colors import valid_color as valid_color
 
 DEFAULT = "default"
+# What an instance runs (ADR-0003): the whole app, or a satellite lending its tools.
+FULL, SATELLITE = "full", "satellite"
 INSTANCE_ENV_VAR = "PRECURSOR_INSTANCE"
 ENV_FILE_ENV_VAR = "PRECURSOR_ENV_FILE"
 _PORT_ENV_VAR = "PRECURSOR_PORT"
@@ -70,6 +74,7 @@ class Instance:
     color: str = ""
     # Only `default` has one: the name shown for it (`default` stays its name).
     label: str = ""
+    role: str = FULL
 
     @property
     def shown_name(self) -> str:
@@ -205,6 +210,7 @@ def named() -> list[Instance]:
                     name=str(item["name"]),
                     data_dir=str(item["data_dir"]),
                     color=str(item.get("color") or ""),
+                    role=SATELLITE if item.get("role") == SATELLITE else FULL,
                 )
             )
     return out
@@ -318,7 +324,10 @@ def data_dir_in_use(data_dir: str) -> bool:
 
 def _save(items: Sequence[Instance], default: Instance | None = None) -> None:
     """Write the named instances, and ``default``'s look (else keep the saved one)."""
-    entries = [{k: v for k, v in asdict(i).items() if k != "label"} for i in items]
+    entries = [
+        {k: v for k, v in asdict(i).items() if k != "label" and (k, v) != ("role", FULL)}
+        for i in items
+    ]
     raw: dict[str, Any] = {"instances": entries}
     look = {"label": default.label, "color": default.color} if default else _default_look()
     if any(look.values()):
@@ -382,6 +391,16 @@ def default_instance() -> Instance:
     return Instance(name=DEFAULT, data_dir=str(data_dir), **_default_look())
 
 
+def refuse_satellite(name: str) -> None:
+    """Stop an app action (start, login item) on a satellite, which has no app."""
+    instance = find(name or DEFAULT)
+    if instance is not None and instance.role == SATELLITE:
+        raise InstanceError(
+            f"{instance.name!r} is a satellite: it has no app to start. "
+            f"Run `precursor --instance {instance.name} satellite run` instead."
+        )
+
+
 def all_instances() -> list[Instance]:
     return [default_instance(), *named()]
 
@@ -390,39 +409,6 @@ def find(name: str) -> Instance | None:
     if name == DEFAULT:
         return default_instance()
     return next((i for i in named() if i.name == name), None)
-
-
-def env_file_value(path: Path, name: str, *, keep_empty: bool = False) -> str | None:
-    """``name``'s value in a ``.env``, parsed as the settings parse it.
-
-    Same parser as pydantic-settings (python-dotenv: ``export``, quotes, inline
-    comments, last assignment wins) and case-insensitive like ``Settings``.
-    An empty value reads as unset, unless ``keep_empty`` (where ``""`` means
-    something, like ``PRECURSOR_UPDATE_CHANNEL=``).
-    """
-    if not path.is_file():
-        return None
-    try:
-        values = dotenv_values(path, encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    found = None
-    for key, value in values.items():
-        if key.upper() == name and (value or (keep_empty and value is not None)):
-            found = value.strip()
-    return found if keep_empty else (found or None)
-
-
-def _as_port(raw: str | None) -> int | None:
-    try:
-        return int(raw) if raw is not None else None
-    except ValueError:
-        return None
-
-
-def env_file_port(path: Path) -> int | None:
-    """The port assigned by an uncommented ``PRECURSOR_PORT`` line, if any."""
-    return _as_port(env_file_value(path, _PORT_ENV_VAR))
 
 
 def port_of(instance: Instance) -> int:
@@ -507,12 +493,16 @@ def _pick_port(taken: set[int], requested: int | None) -> int:
     raise InstanceError(f"No free port from {start} on; pass --port.")
 
 
-def add(name: str, *, port: int | None = None, color: str = "") -> tuple[Instance, int]:
+def add(
+    name: str, *, port: int | None = None, color: str = "", role: str = FULL
+) -> tuple[Instance, int]:
     """Register ``name`` with its own data directory and a port no other instance uses."""
     validate_name(name)
+    if role not in (FULL, SATELLITE):
+        raise InstanceError(f"Unknown role {role!r}: use {FULL} or {SATELLITE}.")
     color = parse_color(color) if color else ""
     with registry_lock():
-        return _add(name, port, color)
+        return _add(name, port, color, role)
 
 
 def set_color(name: str, color: str) -> Instance:
@@ -543,10 +533,11 @@ def _refuse_taken(name: str, existing: Sequence[Instance]) -> None:
         raise InstanceError(f"Instance {name!r} already exists.")
 
 
-def _add(name: str, port: int | None, color: str) -> tuple[Instance, int]:
+def _add(name: str, port: int | None, color: str, role: str) -> tuple[Instance, int]:
     existing = named()
     _refuse_taken(name, existing)
-    instance = Instance(name=name, data_dir=str(root() / "instances" / name), color=color)
+    data_dir = str(root() / "instances" / name)
+    instance = Instance(name=name, data_dir=data_dir, color=color, role=role)
     # A directory kept by an earlier `remove` brings its port back: check it too.
     kept = env_file_port(instance.env_file)
     if kept is not None and port is not None and port != kept:

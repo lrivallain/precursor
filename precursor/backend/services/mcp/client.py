@@ -28,7 +28,6 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal
 
 from mcp import ClientSession
-from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from precursor.backend.config import get_settings
 from precursor.backend.services.mcp.connect_backoff import ConnectBackoff
@@ -40,7 +39,11 @@ from precursor.backend.services.mcp.failures import (
     is_transport_failure,
 )
 from precursor.backend.services.mcp.server_worker import ServerWorker as _ServerWorker
-from precursor.backend.services.mcp.transport import streamable_http_session
+from precursor.backend.services.mcp.session_open import (
+    ExternalTransport,
+    MCPTransport,
+    transport_session,
+)
 
 if TYPE_CHECKING:
     import httpx2
@@ -136,7 +139,7 @@ HeadersProvider = Callable[[str], dict[str, str] | None]
 @dataclass(slots=True)
 class MCPServerEntry:
     name: str
-    transport: Literal["streamable_http", "stdio"]
+    transport: MCPTransport
     url: str | None = None
     command: str | None = None
     args: list[str] = field(default_factory=list)
@@ -191,7 +194,7 @@ class _BuiltinSpec:
     """
 
     name: str
-    transport: Literal["streamable_http", "stdio"]
+    transport: ExternalTransport
     url: str | None = None
     command: str | None = None
     args: tuple[str, ...] = ()
@@ -618,7 +621,7 @@ class MCPClientManager:
         self,
         *,
         name: str,
-        transport: Literal["streamable_http", "stdio"],
+        transport: ExternalTransport,
         url: str | None = None,
         command: str | None = None,
         args: list[str] | None = None,
@@ -651,7 +654,7 @@ class MCPClientManager:
         *,
         plugin_id: str,
         name: str,
-        transport: Literal["streamable_http", "stdio"],
+        transport: ExternalTransport,
         url: str | None = None,
         command: str | None = None,
         args: list[str] | None = None,
@@ -686,6 +689,29 @@ class MCPClientManager:
         )
         self._servers[name] = entry
         return entry
+
+    def register_satellite_entry(self, name: str) -> MCPServerEntry:
+        """Register a paired satellite (ADR-0003); not editable, like a built-in."""
+        existing = self._servers.get(name)
+        if existing is not None and existing.transport != "satellite":
+            raise ValueError(f"'{name}' is already the name of another MCP server")
+        if existing is None:
+            existing = MCPServerEntry(name=name, transport="satellite")
+            self._servers[name] = existing
+        return existing
+
+    def unregister_satellite_entry(self, name: str) -> bool:
+        if not self.is_satellite(name):
+            return False
+        del self._servers[name]
+        return True
+
+    def is_satellite(self, name: str) -> bool:
+        entry = self._servers.get(name)
+        return entry is not None and entry.transport == "satellite"
+
+    def satellite_names(self) -> set[str]:
+        return {name for name, e in self._servers.items() if e.transport == "satellite"}
 
     def plugin_entry_names(self) -> set[str]:
         return {name for name, e in self._servers.items() if e.plugin_id is not None}
@@ -875,52 +901,13 @@ class MCPClientManager:
         entry.error = None
         opened = False
         try:
-            if entry.transport == "streamable_http":
-                if not entry.url:
-                    from precursor.backend.services.mcp.agent365 import (
-                        TENANT_REQUIRED_MESSAGE,
-                        is_agent365_server,
-                    )
-
-                    raise RuntimeError(
-                        TENANT_REQUIRED_MESSAGE
-                        if is_agent365_server(name)
-                        else f"MCP server '{name}' has no URL configured"
-                    )
-                headers = entry.headers_provider(github_token) if entry.headers_provider else None
-                if entry.headers_provider and headers is None and entry.auth_provider is None:
-                    raise RuntimeError(
-                        f"MCP server '{name}' has no credentials; configure them in Settings"
-                    )
-                async with streamable_http_session(
-                    entry.url, headers=headers, auth=entry.auth_provider
-                ) as session:
-                    await session.initialize()
-                    tools = await self._fetch_tools(name, session)
-                    await self._adopt_tools(entry, tools)
-                    entry.state = "connected"
-                    opened = True
-                    yield session, tools
-            elif entry.transport == "stdio":
-                if not entry.command:
-                    raise RuntimeError(f"MCP server '{name}' has no command configured")
-                params = StdioServerParameters(
-                    command=entry.command, args=list(entry.args), env=entry.env
-                )
-                async with (
-                    stdio_client(params) as (read, write),
-                    ClientSession(read, write) as session,
-                ):
-                    await session.initialize()
-                    tools = await self._fetch_tools(name, session)
-                    await self._adopt_tools(entry, tools)
-                    entry.state = "connected"
-                    opened = True
-                    yield session, tools
-            else:
-                raise RuntimeError(
-                    f"MCP server '{name}' has unsupported transport {entry.transport!r}"
-                )
+            async with transport_session(entry, github_token=github_token) as session:
+                await session.initialize()
+                tools = await self._fetch_tools(name, session)
+                await self._adopt_tools(entry, tools)
+                entry.state = "connected"
+                opened = True
+                yield session, tools
         except Exception as exc:
             self._record_session_failure(entry, exc, opened=opened, token=github_token)
             raise
@@ -1277,6 +1264,10 @@ class ActiveTools:
         return worker
 
     async def call_tool(self, server: str, raw_name: str, args: dict[str, Any]) -> Any:
+        if self.manager.is_satellite(server):
+            from precursor.backend.services.satellites.calls import call_satellite
+
+            return await call_satellite(self, server, raw_name, args)
         worker = self.workers.get(server)
         if worker is None:
             worker = await self.ensure_server(server)
