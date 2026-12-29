@@ -53,6 +53,8 @@ class InstanceRow(TypedDict):
     log_file: str | None
     login_item: bool
     deletable_data: bool
+    # "satellite": lends its tools to a gateway, no app of its own (ADR-0003).
+    role: Literal["full", "satellite"]
 
 
 class Snapshot(TypedDict):
@@ -239,6 +241,7 @@ def _describe(row: tray_instances.Row) -> InstanceRow:
         "log_file": str(tray_instances.log_file(row)),
         "login_item": login_item.installed(instance.name),
         "deletable_data": instances.owns_data(instance),
+        "role": "satellite" if instance.role == instances.SATELLITE else "full",
     }
 
 

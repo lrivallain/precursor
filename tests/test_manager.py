@@ -86,6 +86,7 @@ def test_snapshot_describes_every_instance(monkeypatch: pytest.MonkeyPatch) -> N
         "log_file": str(Path(work.data_dir) / "logs" / "precursor.log"),
         "login_item": False,
         "deletable_data": True,
+        "role": "full",
     }
     assert default["is_default"] and default["state"] == "stopped"
     assert default["url"] is None and default["version"] == ""

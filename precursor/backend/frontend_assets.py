@@ -6,6 +6,7 @@ the manager page in a native window without any server of the app's.
 
 from __future__ import annotations
 
+import os
 from importlib.resources import as_file, files
 from pathlib import Path
 
@@ -44,3 +45,33 @@ def website_dist_dir() -> Path | None:
     so this static path is unused there).
     """
     return _built("website_dist", _REPO_ROOT / "website" / ".vitepress" / "dist")
+
+
+def frontend_is_stale(frontend_dir: Path, dist_dir: Path) -> bool:
+    """Return True if the built SPA bundle is missing or out of date.
+
+    The bundle is stale when ``dist_dir`` or its ``index.html`` entry point is
+    absent, or when any frontend *source* input is newer than the newest file in
+    ``dist_dir``. Source inputs are everything under ``frontend/`` except the
+    ``node_modules/`` and ``dist/`` trees (dependencies and build outputs, which
+    say nothing about whether the app code changed).
+    """
+    if not dist_dir.is_dir() or not (dist_dir / "index.html").is_file():
+        return True
+
+    def _newest_mtime(root: Path, *, skip: frozenset[str] = frozenset()) -> float:
+        newest = 0.0
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in skip]
+            for name in filenames:
+                try:
+                    mtime = os.stat(os.path.join(dirpath, name)).st_mtime
+                except OSError:  # pragma: no cover - file vanished mid-walk
+                    continue
+                if mtime > newest:
+                    newest = mtime
+        return newest
+
+    newest_source = _newest_mtime(frontend_dir, skip=frozenset({"node_modules", "dist"}))
+    newest_dist = _newest_mtime(dist_dir)
+    return newest_source > newest_dist

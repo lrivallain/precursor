@@ -167,11 +167,13 @@ async def run_in_sandbox(
     config: CmdRunnerConfig,
     timeout: int | None = None,
     stdin_data: str | None = None,
+    env: dict[str, str] | None = None,
 ) -> CommandResult:
     """Run ``inner_argv`` in the configured sandbox and capture its output.
 
     ``inner_argv`` is the command as it should run *inside* the sandbox (e.g.
     ``["bash", "-lc", cmd]`` or ``["python", "-"]`` with the program on stdin).
+    ``env`` replaces the environment of the process started (``None``: inherit).
     """
     work = Path(workdir).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -198,6 +200,7 @@ async def run_in_sandbox(
     proc = await asyncio.create_subprocess_exec(
         *argv,
         cwd=proc_cwd,
+        env=env,
         stdin=asyncio.subprocess.PIPE if interactive else None,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,

@@ -40,6 +40,7 @@ function row(name: string, port: number, color: string, extra: Partial<InstanceR
     log_file: `${dir}/logs/precursor.log`,
     login_item: false,
     deletable_data: name !== "default",
+    role: "full",
     ...extra,
   };
 }

@@ -19,6 +19,7 @@ function row(extra: Partial<InstanceRow> = {}): InstanceRow {
     log_file: null,
     login_item: false,
     deletable_data: true,
+    role: "full",
     ...extra,
   };
 }

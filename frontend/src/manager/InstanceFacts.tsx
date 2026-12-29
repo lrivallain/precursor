@@ -22,13 +22,20 @@ export function InstanceFacts({ row, manager }: { row: InstanceRow; manager: Man
   const busy = manager.isBusy(name);
   return (
     <div className="grid grid-cols-[120px_1fr] items-center gap-x-3 gap-y-2 text-[13px]">
-      <Fact label="Address">
-        {row.url ? (
-          <span className={MONO}>{row.url}</span>
-        ) : (
-          <span className="text-muted">Port {row.port}, when running</span>
-        )}
-      </Fact>
+      {row.role === "satellite" ? (
+        <Fact label="Role">
+          Satellite: lends this machine&apos;s tools to a gateway (
+          <span className={MONO}>precursor --instance {name} satellite status</span>)
+        </Fact>
+      ) : (
+        <Fact label="Address">
+          {row.url ? (
+            <span className={MONO}>{row.url}</span>
+          ) : (
+            <span className="text-muted">Port {row.port}, when running</span>
+          )}
+        </Fact>
+      )}
       <Fact label="Version">{row.version || "—"}</Fact>
       <Fact label="Data">
         <span className={MONO}>{row.data_dir}</span>

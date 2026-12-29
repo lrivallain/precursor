@@ -239,6 +239,21 @@ class TunnelManager(BackgroundPoll):
         self._token = (token, now + _TOKEN_TTL)
         return token
 
+    @property
+    def tunnel_id(self) -> str | None:
+        return self._tunnel_id
+
+    async def connect_token(self) -> tuple[str, datetime] | None:
+        """A connect token to pass this tunnel's relay, and until when it is reused.
+
+        For satellites (ADR-0003); ``None`` until the tunnel has been opened.
+        """
+        if self._tunnel_id is None:
+            return None
+        token = await self._connect_token()
+        assert self._token is not None
+        return token, self._token[1]
+
     async def probe(self) -> bool:
         """Reach this instance through the tunnel's public address."""
         url = self.url

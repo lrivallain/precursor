@@ -30,6 +30,8 @@ export interface InstanceRow {
   login_item: boolean;
   /** Removing it with its data would really delete its directory. */
   deletable_data: boolean;
+  /** "satellite": lends this machine's tools to a gateway, with no app of its own. */
+  role: "full" | "satellite";
 }
 
 export interface Snapshot {

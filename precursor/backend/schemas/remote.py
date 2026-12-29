@@ -12,6 +12,13 @@ class RemoteSessionRead(BaseModel):
     id: str
     label: str
     created_at: datetime
+    kind: Literal["device", "satellite"] = Field(
+        default="device",
+        description="A phone or browser, or a satellite lending its tools (its label is its name).",
+    )
+    online: bool = Field(
+        default=False, description="For a satellite: connected to this gateway right now."
+    )
     last_used_at: datetime = Field(
         description=(
             "The device's last request: exact while this process runs, "
@@ -89,3 +96,27 @@ class TunnelUpdate(BaseModel):
 
 class RemoteHealthRead(BaseModel):
     ok: bool = True
+
+
+_SATELLITE_NAME = r"^[a-z0-9][a-z0-9-]{0,31}$"
+
+
+class SatellitePairingCreate(BaseModel):
+    name: str = Field(pattern=_SATELLITE_NAME, description="Also its MCP server name.")
+
+
+class SatellitePairingRead(BaseModel):
+    name: str
+    link: str = Field(description="The pairing link: tunnel address, one-time code, connect token.")
+    commands: list[str] = Field(description="What to run on the satellite's machine, in order.")
+    expires_at: datetime
+
+
+class SatellitePair(BaseModel):
+    code: str = Field(min_length=1, max_length=200)
+    name: str = Field(pattern=_SATELLITE_NAME)
+
+
+class SatellitePairRead(BaseModel):
+    name: str
+    token: str = Field(description="The satellite's session token, shown once.")

@@ -30,6 +30,8 @@ precursor/backend/
                      bridge its page calls (ManagerApi)
     quick/           `precursor quick`: the quick prompt bar (pywebview), its global shortcut
                      (registered by the tray) and its settings
+    satellites/      the gateway side of satellites (ADR-0003): hub, link, entries, frames
+    satellite_node/  a satellite's own process: config, policy, tools, outbound link
     mcp/             MCP client (client.py) and built-in servers
       precursor_tools/   tools of the built-in "precursor" server, one module per group
 frontend/src/
@@ -105,6 +107,9 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | Links to topics, chats and messages | `app_base_url`, `topic_paths`, `message_path`, `message_url`; a workspace file beside its conversation: `workspace_file_url` | `services/links.py`, `services/message_links.py` |
 | A canvas's readable text (HTML, SVG, draw.io labels, Mermaid) and title; where an assistant-written canvas is now and whose it is, from its artifact row | `canvas_text`; `canvas_links.artifact_canvases`, `fence_body` | `services/canvas_text.py`, `services/canvas_links.py` |
 | References a plugin can follow (links, ids, live slugs, canvas fences), canvases it can list, search and embed, a live session's digest | `plugin_references` (`find_reference`, `conversation_canvases`, `find_canvases`, `embed_canvas`, `read_live_session`), exported by `plugin_api` | `services/plugin_references.py` |
+| Open an MCP client session for an entry, whatever its transport (HTTP, stdio, satellite) | `session_open.transport_session`; the transport types `ExternalTransport`, `MCPTransport` | `services/mcp/session_open.py` |
+| A satellite of this gateway (ADR-0003): who is online, an MCP session over its link, a call that is never replayed, its MCP entry and enable switch | `satellites.hub` (`get_hub`, `satellite_session`, `SatelliteOffline`, `SatelliteCallLost`), `calls.call_satellite`, `entries.sync_entries` / `enable` / `mark_online`; frames and MCP sessions over one socket: `frames`, `mux.McpMux` (both sides) | `services/satellites/` |
+| The satellite's own process: its pairing, its policy (shared roots, writing, commands), its tools and its outbound link | `satellite_node.config`, `policy.locate` / `load`, `tools.build_server`, `link.SatelliteLink`; the CLI is `satellite_cli` | `services/satellite_node/`, `satellite_cli.py` |
 | Spawn, drive or read a conversation programmatically (sub-sessions): limits, queue, hand-back to the parent | `sub_sessions.spawn.spawn` / `send` / `cancel`, `status.describe`, `handback` | `services/sub_sessions/` |
 | Call the app's REST API from a stdio MCP tool (work that lives in the app's event loop); the route's handler in-process when the tool runs in the app, else the route over loopback | `app_call`, `app_post`; `route_call(method, path, local, payload)` | `services/mcp/precursor_tools/_app.py` |
 | Give a plugin conversations, tools and chats of its own (owned chats, a headless assistant turn in any topic or chat heard as it streams, on a model for that turn only, the tool servers' list, a direct read-only tool call) | `plugin_api`: `create_chat` / `owned_chats`, `ask_assistant` (`on_text`, `servers`, `model`), `tool_servers`, `call_tool`; a headless turn's extras: `turn.TurnOptions` (`selection`, `attended`); a model for one turn: `resolve_turn_settings(selection=)` | `services/plugin_chats.py`, `services/plugin_conversations.py`, `services/plugin_tools.py`, `services/turn.py` |

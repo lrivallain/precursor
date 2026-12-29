@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 import precursor.backend.services.mcp.client as client_mod
+import precursor.backend.services.mcp.session_open as session_open_mod
 from precursor.backend.services.mcp.client import MCPClientManager, MCPToolDef
 from precursor.backend.services.mcp.connect_backoff import (
     FIRST_WINDOW_SECONDS,
@@ -74,7 +75,7 @@ class _Flaky:
         self.healthy = False
         self.opens = 0
         self.tokens: list[str] = []
-        monkeypatch.setattr(client_mod, "streamable_http_session", self.open)
+        monkeypatch.setattr(session_open_mod, "streamable_http_session", self.open)
         self.manager = MCPClientManager()
         self.entry = self.manager.register_user_entry(
             name="flaky", transport="streamable_http", url="http://flaky/mcp"
@@ -310,7 +311,7 @@ async def test_a_session_that_drops_after_connecting_is_not_backed_off(
     async def fake_http(url, *, headers=None, auth=None):
         yield _Session()
 
-    monkeypatch.setattr(client_mod, "streamable_http_session", fake_http)
+    monkeypatch.setattr(session_open_mod, "streamable_http_session", fake_http)
     manager = MCPClientManager()
     entry = manager.register_user_entry(name="web", transport="streamable_http", url="http://x/mcp")
     entry.backoff.record_failure("old failure")
@@ -332,7 +333,7 @@ async def test_a_sign_in_failure_is_left_to_the_auth_machinery(
         raise WorkIQAuthRequiredError("Sign in again")
         yield  # pragma: no cover
 
-    monkeypatch.setattr(client_mod, "streamable_http_session", needs_sign_in)
+    monkeypatch.setattr(session_open_mod, "streamable_http_session", needs_sign_in)
     manager = MCPClientManager()
     entry = manager.register_user_entry(name="web", transport="streamable_http", url="http://x/mcp")
     entry.backoff.record_failure("an earlier network failure")  # superseded by the sign-in

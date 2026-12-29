@@ -26,6 +26,8 @@ SESSION_TTL = timedelta(days=30)
 # streaming events doesn't turn every request into a database write.
 TOUCH_EVERY = timedelta(hours=1)
 MAX_SESSIONS = 10
+DEVICE = "device"
+SATELLITE = "satellite"
 _LABEL_MAX = 120
 
 
@@ -36,6 +38,13 @@ class RemoteSession:
     label: str
     created_at: str
     last_used_at: str
+    # A phone or browser ("device"), or a satellite lending its tools
+    # (ADR-0003), whose label is its name and stays fixed.
+    kind: str = DEVICE
+
+    @property
+    def is_satellite(self) -> bool:
+        return self.kind == SATELLITE
 
     def expired(self, now: datetime) -> bool:
         return now - datetime.fromisoformat(self.last_used_at) > SESSION_TTL
@@ -73,11 +82,19 @@ async def load(session: AsyncSession) -> RemoteAccessState:
         return RemoteAccessState()
 
 
+def _row(entry: RemoteSession) -> dict[str, str]:
+    # A device row stays as it was before satellites, so an older build can still read it.
+    row = asdict(entry)
+    if entry.kind == DEVICE:
+        del row["kind"]
+    return row
+
+
 async def _save(session: AsyncSession, state: RemoteAccessState) -> None:
     """Persist ``state``, dropping expired sessions; the caller commits."""
     now = utcnow()
     state.sessions = [s for s in state.sessions if not s.expired(now)]
-    payload = {"enabled": state.enabled, "sessions": [asdict(s) for s in state.sessions]}
+    payload = {"enabled": state.enabled, "sessions": [_row(s) for s in state.sessions]}
     await store_setting(session, SETTING_KEY, payload)
 
 
@@ -118,14 +135,24 @@ def rename(state: RemoteAccessState, session_id: str, label: str) -> RemoteSessi
     """Give a paired device a name; ``None`` when there is no such device."""
     cleaned = clean_label(label)
     for entry in state.sessions:
-        if entry.id == session_id:
+        if entry.id == session_id and not entry.is_satellite:
             if cleaned:
                 entry.label = cleaned
             return entry
     return None
 
 
-def issue(state: RemoteAccessState, label: str) -> str:
+def satellite_names(state: RemoteAccessState) -> list[str]:
+    return [s.label for s in state.sessions if s.is_satellite]
+
+
+def replace_satellite(state: RemoteAccessState, name: str) -> str:
+    """Pair satellite ``name`` again: drop its old session, issue a new one."""
+    state.sessions = [s for s in state.sessions if not (s.is_satellite and s.label == name)]
+    return issue(state, name, SATELLITE)
+
+
+def issue(state: RemoteAccessState, label: str, kind: str = DEVICE) -> str:
     """Add a session to ``state`` and return its token (shown once, never stored)."""
     now = utcnow().isoformat()
     token = secrets.token_urlsafe(32)
@@ -137,10 +164,20 @@ def issue(state: RemoteAccessState, label: str) -> str:
             label=cleaned or "Unknown device",
             created_at=now,
             last_used_at=now,
+            kind=kind,
         )
     )
     # Oldest first: past the cap, the least recently created device goes.
-    state.sessions = state.sessions[-MAX_SESSIONS:]
+    # Devices and satellites are capped apart, so a phone never evicts a satellite.
+    kept = {
+        id(s)
+        for group in (
+            [s for s in state.sessions if not s.is_satellite],
+            [s for s in state.sessions if s.is_satellite],
+        )
+        for s in group[-MAX_SESSIONS:]
+    }
+    state.sessions = [s for s in state.sessions if id(s) in kept]
     return token
 
 

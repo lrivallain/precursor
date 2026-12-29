@@ -40,6 +40,9 @@ dependencies = [
     # Dependabot.
     "opentelemetry-api<1.47,!=1.46.0",
     "uvicorn[standard]>=0.49",
+    # A satellite's outbound connection to its gateway (ADR-0003). Already
+    # installed through uvicorn[standard]; declared because it is imported directly.
+    "websockets>=14",
     "sqlalchemy[asyncio]>=2.0",
     "aiosqlite>=0.22",
     "alembic>=1.18",

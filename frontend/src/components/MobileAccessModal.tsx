@@ -1,22 +1,23 @@
-import { Check, Copy, MonitorSmartphone, Play, Plus, Square, X } from "lucide-react";
+import { MonitorSmartphone, Play, Plus, Square, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   closeMobileAccess,
   installCommands,
   SIGN_IN_COMMAND,
-  type SetupCommand,
   tunnelScene,
   tunnelSummary,
   useMobileAccessOpen,
 } from "../lib/mobileAccess";
-import { useFlash } from "../lib/useFlash";
 import { useMobileAccess, type MobileAccess } from "../lib/useMobileAccess";
+import { splitSessions } from "../lib/satellites";
 import type { PairingCode } from "../lib/remoteAccessApi";
 import { useConfirm } from "./ConfirmDialog";
 import { CopyableLink } from "./CopyableLink";
 import { MobileAccessDeviceLink } from "./MobileAccessDeviceLink";
 import { MobileAccessDevices } from "./MobileAccessDevices";
+import { MobileAccessSatellites } from "./MobileAccessSatellites";
 import { Modal } from "./Modal";
+import { SetupCommands } from "./SetupCommands";
 import { TunnelAnimation } from "./TunnelAnimation";
 
 /** Mounted once by the persona menu; shows the dialog while it is open. */
@@ -27,13 +28,14 @@ export function MobileAccessHost() {
 
 function MobileAccessModal({ onClose }: { onClose: () => void }) {
   const access = useMobileAccess();
+  const { devices, satellites } = splitSessions(access.devices);
   const confirm = useConfirm();
   const state = access.tunnel?.state;
   // The paired device whose link is shown on top of this dialog, kept current
   // by the polling (gone once the device is signed out or the tunnel stops).
   const [linkForId, setLinkForId] = useState<string | null>(null);
-  const linkFor = state === "active" ? (access.devices.find((d) => d.id === linkForId) ?? null) : null;
-  const closeLink = useCallback(() => setLinkForId(null), []);
+  const linkFor = state === "active" ? (devices.find((d) => d.id === linkForId) ?? null) : null;
+  const closeLink = useCallback(() => setLinkForId(null), [setLinkForId]);
   // Once hidden that way, it stays closed: a tunnel coming back must not
   // bring the popup back unasked.
   useEffect(() => {
@@ -74,17 +76,23 @@ function MobileAccessModal({ onClose }: { onClose: () => void }) {
             <X size={16} />
           </button>
         </div>
-        <TunnelAnimation scene={tunnelScene(state, access.devices.length)} />
-        <p className="text-sm text-muted mb-3">{tunnelSummary(access.tunnel, access.devices.length)}</p>
+        <TunnelAnimation scene={tunnelScene(state, devices.length)} />
+        <p className="text-sm text-muted mb-3">{tunnelSummary(access.tunnel, devices.length)}</p>
         <Setup state={state} />
-        {state === "active" && <PairingArea access={access} />}
+        {state === "active" && <PairingArea access={access} first={devices.length === 0} />}
         <MobileAccessDevices
-          devices={access.devices}
+          devices={devices}
           busy={access.busy}
           onRevoke={access.revoke}
           onRename={access.rename}
           onShowLink={state === "active" ? (d) => setLinkForId(d.id) : undefined}
           replacedAt={access.tunnel?.replaced_at}
+        />
+        <MobileAccessSatellites
+          satellites={satellites}
+          canAdd={state === "active"}
+          busy={access.busy}
+          onRevoke={access.revoke}
         />
         {access.error && <p className="text-sm text-red-500 mt-2">{access.error}</p>}
         <TunnelButton access={access} onStop={() => void stop()} />
@@ -95,46 +103,13 @@ function MobileAccessModal({ onClose }: { onClose: () => void }) {
 }
 
 function Setup({ state }: { state: string | undefined }) {
-  if (state === "missing_cli") return <Commands commands={installCommands(navigator.userAgent)} />;
-  if (state === "signed_out") return <Commands commands={[SIGN_IN_COMMAND]} />;
+  if (state === "missing_cli") return <SetupCommands commands={installCommands(navigator.userAgent)} />;
+  if (state === "signed_out") return <SetupCommands commands={[SIGN_IN_COMMAND]} />;
   return null;
 }
 
-/** Commands to run on this computer: the OS in the UI font, the command in mono, a copy button. */
-function Commands({ commands }: { commands: SetupCommand[] }) {
-  const [copied, flash] = useFlash<string>(1500);
-  async function copy(command: string) {
-    try {
-      await navigator.clipboard.writeText(command);
-      flash(command);
-    } catch {
-      // Clipboard unavailable (insecure context, permission): the command stays selectable.
-    }
-  }
-  return (
-    <ul className="mb-3 divide-y divide-border rounded border border-border bg-bg">
-      {commands.map(({ os, command }) => (
-        <li key={os} className="flex items-center gap-2 px-2 py-1.5">
-          <span className="w-16 shrink-0 text-xs text-muted">{os}</span>
-          <code className="min-w-0 flex-1 select-all break-all font-mono text-xs">{command}</code>
-          <button
-            type="button"
-            className="shrink-0 rounded p-1 text-muted hover:bg-surface hover:text-text"
-            aria-label={`Copy the ${os} command`}
-            data-tooltip={copied === command ? "Copied!" : "Copy"}
-            onClick={() => void copy(command)}
-          >
-            {copied === command ? <Check size={14} className="text-green-500" /> : <Copy size={14} />}
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** The QR code: on its own for the first device, then on "Add a device". */
-function PairingArea({ access }: { access: MobileAccess }) {
-  const first = access.devices.length === 0;
+function PairingArea({ access, first }: { access: MobileAccess; first: boolean }) {
   if (!first && !access.code) {
     return (
       <div className="flex justify-center mb-3">

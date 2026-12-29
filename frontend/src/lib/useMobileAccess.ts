@@ -7,6 +7,7 @@ import { singleFlight } from "./singleFlight";
 import { needsNewCode, newlyPaired, pollDelay, wantsPairingCode } from "./mobileAccess";
 import { useBusyAction } from "./useBusyAction";
 import type { PairingCode, RemoteSession, TunnelStatus } from "./remoteAccessApi";
+import { splitSessions } from "./satellites";
 
 export interface MobileAccess {
   tunnel: TunnelStatus | null;
@@ -65,7 +66,8 @@ export function useMobileAccess(): MobileAccess {
     const ticket = refreshOrder.next();
     const [t, access] = await Promise.all([remoteApi.tunnel(), remoteApi.access()]);
     if (!refreshOrder.accept(ticket)) return t;
-    const ids = access.sessions.map((s) => s.id);
+    // Phones and browsers only: a satellite pairing says nothing about the QR code.
+    const ids = splitSessions(access.sessions).devices.map((s) => s.id);
     if (newlyPaired(knownIds.current, ids)) {
       addRequested.current = false; // the device it was for has paired
       dropCode();

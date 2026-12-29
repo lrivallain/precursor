@@ -91,6 +91,10 @@ next one has a new address, and devices paired before are marked **Old
 address**: their home-screen icon opens the old one, so sign them out and
 add them again.
 
+The same dialog lists **Satellites**: other machines, such as a laptop, that
+lend this Precursor their tools while they are on. See
+[always-on gateway](/features/gateway#_2-add-the-laptop-as-a-satellite).
+
 From the phone, some features stay on the computer: Remote access itself, the
 plugin installer, MCP over HTTP and the **Open in VS Code** links (they open a
 path on the computer). Links that tools write to Precursor's own pages work on

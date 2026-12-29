@@ -428,8 +428,13 @@ access is on it needs the session cookie from pairing.
 | `GET /api/remote/context` | `{remote}`: whether this request came through a tunnel or proxy |
 | `GET`/`PUT /api/remote/tunnel` `{running, revoke_sessions?}` | the dev tunnel: `state` (`missing_cli`, `signed_out`, `stopped`, `starting`, `active`, `error`), `url`, `error`, and `replaced_at` (when a deleted tunnel was replaced by a new one, with a new address). Starting it turns remote access on. Local only |
 | `GET /api/remote/health` | `{ok}`, what the tunnel's watchdog probes through the public address |
+| `POST /api/remote/satellites/pairing` `{name}` | a one-time pairing link for a [satellite](/features/gateway) named `name` (also its MCP server name): `link` (tunnel address, code, tunnel connect token), the `commands` to run on its machine, `expires_at` (30 min). `409` while remote access is off, the tunnel is down, or the name is another MCP server's. Local only |
+| `POST /api/remote/satellites/pair` `{code, name}` | the satellite's exchange: its session `token` (shown once). Pairing a name again replaces its session. Open through the tunnel, like `/pair` |
+| `WS /api/remote/satellites/connect` | the satellite's connection, with its session cookie: JSON frames `hello`, `token`, `open`, `close`, `mcp` (ADR-0003). Closed with `4401` for no satellite session or once signed out (local or remote alike) |
 
-Local-only routes answer `404` to remote requests, paired or not.
+Local-only routes answer `404` to remote requests, paired or not. A device in
+`/api/remote/access` has a `kind` (`device` or `satellite`, whose `label` is its
+name and can't be renamed) and, for a satellite, `online`.
 
 ## Model settings
 

@@ -67,6 +67,7 @@ from precursor.backend.routers import (
     reminders,
     remote,
     roles,
+    satellites,
     search,
     sessions,
     settings,
@@ -189,6 +190,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from precursor.backend.services.mcp.user_servers import hydrate_user_entries
 
     await hydrate_user_entries()
+    from precursor.backend.services.satellites.entries import sync_entries
+
+    await sync_entries()
     # Plugins were discovered while the app was built (before the SPA
     # catch-all); their *runtime* state needs the database, so it resolves here:
     # which plugins the user switched off, and the MCP servers the enabled ones
@@ -479,6 +483,8 @@ def create_app() -> FastAPI:
         telemetry.router,
         remote.router,
         remote.public_router,
+        satellites.router,
+        satellites.public_router,
     ):
         app.include_router(r)
 

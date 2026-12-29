@@ -12,7 +12,14 @@ from precursor.backend.manager import login_item
 
 
 def _cmd_add(args: argparse.Namespace) -> int:
-    instance, port = instances.add(args.name, port=args.port, color=args.color or "")
+    instance, port = instances.add(
+        args.name, port=args.port, color=args.color or "", role=args.role
+    )
+    if instance.role == instances.SATELLITE:
+        print(f"Satellite instance {instance.name!r} added.")
+        print(f"  data directory: {instance.data_dir}")
+        print(f'  pair it with:   precursor --instance {instance.name} satellite pair "<link>"')
+        return 0
     print(f"Instance {instance.name!r} added on port {port}.")
     print(f"  data directory: {instance.data_dir}")
     print(f"  start it with:  precursor --instance {instance.name} service start")
@@ -54,6 +61,7 @@ def _row(instance: instances.Instance) -> dict[str, object]:
         "port": instances.port_of(instance),
         "data_dir": instance.data_dir,
         "color": instance.color,
+        "role": instance.role,
         "state": state,
         "running": state != "stopped",
         "url": url,
@@ -71,6 +79,10 @@ def _cmd_list(args: argparse.Namespace) -> int:
         return 0
     names = [
         f"{r['name']} ({r['label']})" if r["label"] != r["name"] else str(r["name"]) for r in rows
+    ]
+    names = [
+        f"{n} [satellite]" if r["role"] == "satellite" else n
+        for n, r in zip(names, rows, strict=True)
     ]
     width = max(len(n) for n in names)
     for name, r in zip(names, rows, strict=True):
@@ -103,6 +115,12 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--port", type=int, default=None, help="Port (default: the next free one).")
     add.add_argument(
         "--color", default=None, help="Colour shown for it: hex (#2f81f7) or a name (violet)."
+    )
+    add.add_argument(
+        "--role",
+        choices=(instances.FULL, instances.SATELLITE),
+        default=instances.FULL,
+        help="full (default): the whole app; satellite: lends this machine's tools to a gateway.",
     )
     add.set_defaults(func=_cmd_add)
 
