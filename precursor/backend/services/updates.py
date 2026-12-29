@@ -393,8 +393,8 @@ def installed_extras() -> tuple[str, ...]:
     Read from disk rather than from configuration because it is the truth: a
     configured list is a copy the user has to keep in sync by hand, and the
     failure mode is silent. Installing ``precursor-ai[tray,agents]`` and then
-    updating against a default of ``kanban`` uninstalls the menu-bar icon and
-    Agents mode without saying anything.
+    updating against a configured ``kanban`` alone would uninstall the menu-bar
+    icon and Agents mode without saying anything.
     """
     installed = uv_receipt.host()
     return installed.extras if installed else ()

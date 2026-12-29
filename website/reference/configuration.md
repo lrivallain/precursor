@@ -63,7 +63,7 @@ Used by the [background app](/features/background-app) (supervisor, tray, update
 | --- | --- | --- |
 | `PRECURSOR_UPDATE_REPO` | `lrivallain/precursor` | Repository whose releases the update check reads. |
 | `PRECURSOR_UPDATE_CHANNEL` | `stable` | `stable` or `nightly`. Empty = match the running build (dev → nightly). Read from the `default` instance's `.env`, never a named one's. Precursor Manager's **Updates** wins. |
-| `PRECURSOR_UPDATE_EXTRAS` | `kanban` | Extras kept across `precursor service update`, unioned with uv's install receipt. Add `tray` if you use the icon; `-name` drops one. |
+| `PRECURSOR_UPDATE_EXTRAS` | — | Extras to add on `precursor service update`, unioned with uv's install receipt (which already keeps what you installed); `-name` drops one. |
 | `PRECURSOR_UPDATE_CHECK_TTL_SECONDS` | `900` | Cache lifetime of an update-check result. |
 | `PRECURSOR_UPDATE_NOTIFY` | `off` | `notify` posts a system notification when a background check finds a build. Read like `PRECURSOR_UPDATE_CHANNEL`. Precursor Manager's **Updates** wins. |
 
@@ -85,7 +85,7 @@ Read by `install.sh` / `install.ps1` (see [Installation](/guide/installation)):
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `PRECURSOR_CHANNEL` | `nightly` | `stable` installs the latest tagged release from PyPI. |
-| `PRECURSOR_EXTRAS` | `kanban,tray` | Extras to install; `none` for the lean core. |
+| `PRECURSOR_EXTRAS` | `tray` | Extras to install; `none` for the lean core. Add `kanban` to opt in to the [Kanban](/features/kanban) plugin. |
 | `PRECURSOR_NO_START` | — | `1` installs the command without registering or starting anything. |
 | `PRECURSOR_WHEEL` | — | Install this wheel (path or URL) instead of a channel build. |
 | `PRECURSOR_REPO` | `lrivallain/precursor` | Repository whose nightly builds to install. |

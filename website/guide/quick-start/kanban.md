@@ -9,11 +9,12 @@ It is a [plugin](/features/plugins).
 
 ## Install and connect
 
-The default installer already includes it (`kanban` extra). Otherwise install it
-from **Settings → Plugins** or:
+It is not part of the default install. Install it from **Settings → Plugins**,
+which keeps the rest of your install, or, for a fresh install, with the `kanban`
+extra:
 
 ```bash
-uv tool install "precursor-ai[kanban]"
+uv tool install "precursor-ai[kanban,tray]"
 ```
 
 The board needs a GitHub token with Projects access (`read:project`, or a

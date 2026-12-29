@@ -23,10 +23,10 @@ irm https://raw.githubusercontent.com/lrivallain/precursor/main/scripts/install.
 
 :::
 
-The script installs the **nightly** build with the Kanban and tray extras,
-registers a login item and starts the app. Open <http://localhost:8000> (or the
-port it reports if `8000` was taken). No clone, Node.js or database setup is
-needed.
+The script installs the **nightly** build with the tray extra (the menu-bar
+icon and Precursor Manager), registers a login item and starts the app. Open
+<http://localhost:8000> (or the port it reports if `8000` was taken). No clone,
+Node.js or database setup is needed.
 
 If you're signed in with `gh`, models work immediately. Otherwise the app runs
 on a mock model until you [connect one](/guide/configuration#connecting-a-model).
@@ -40,7 +40,7 @@ Set these before running the script (`VAR=value sh -c "$(curl -fsSL …)"` or
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `PRECURSOR_CHANNEL` | `nightly` | `stable` installs the latest tagged release from PyPI. |
-| `PRECURSOR_EXTRAS` | `kanban,tray` | Extras to install; `none` for the lean core. |
+| `PRECURSOR_EXTRAS` | `tray` | Extras to install; `none` for the lean core. Plugins such as [Kanban](/features/kanban) are opt-in: add `kanban`, or install them later from **Settings → Plugins**. |
 | `PRECURSOR_NO_START` | — | `1` installs the command without registering or starting anything. |
 | `PRECURSOR_WHEEL` | — | Install this wheel (path or URL). |
 | `PRECURSOR_REPO` | `lrivallain/precursor` | Repository whose nightly builds to install. |

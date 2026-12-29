@@ -255,7 +255,7 @@ def test_an_update_does_not_silently_drop_installed_extras(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The bug this guards: installing `[tray,agents]` and then updating against
-    the default `kanban` uninstalled the menu-bar icon and Agents mode without
+    a configured `kanban` uninstalled the menu-bar icon and Agents mode without
     saying anything."""
     _write_receipt(tmp_path, ["tray", "agents"])
     monkeypatch.setattr(updates.sys, "prefix", str(tmp_path))
@@ -303,6 +303,43 @@ def test_the_setting_can_drop_an_extra_the_receipt_records(
     monkeypatch.setenv("PRECURSOR_UPDATE_EXTRAS", "-kanban")
     config.get_settings.cache_clear()
     assert updates._requirement() == "precursor-ai[tray]"
+
+
+def _default_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Settings as shipped: no variable and no `.env` (a developer's own one
+    must not decide what these tests see)."""
+    monkeypatch.delenv("PRECURSOR_UPDATE_EXTRAS", raising=False)
+    monkeypatch.setattr(updates, "get_settings", lambda: config.Settings(_env_file=None))
+
+
+def test_an_update_asks_for_no_extra_by_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Kanban is opt-in (#706): an install without it must not get it back on
+    update, or an index that doesn't carry `precursor-kanban` fails every
+    update's first attempt."""
+    _default_settings(monkeypatch)
+    _write_receipt(tmp_path, ["tray"])
+    monkeypatch.setattr(updates.sys, "prefix", str(tmp_path))
+    assert updates._requirement() == "precursor-ai[tray]"
+
+
+def test_an_install_with_kanban_keeps_it_by_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Opting in is recorded by uv's receipt, which the update follows."""
+    _default_settings(monkeypatch)
+    _write_receipt(tmp_path, ["kanban", "tray"])
+    monkeypatch.setattr(updates.sys, "prefix", str(tmp_path))
+    assert updates._requirement() == "precursor-ai[kanban,tray]"
+
+
+def test_no_receipt_and_no_setting_installs_the_lean_core(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _default_settings(monkeypatch)
+    monkeypatch.setattr(updates.sys, "prefix", str(tmp_path / "nothing-here"))
+    assert updates._requirement() == "precursor-ai"
 
 
 def test_an_extra_pulling_only_a_precursor_plugin_is_optional() -> None:

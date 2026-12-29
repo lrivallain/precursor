@@ -35,7 +35,7 @@ def available() -> bool:
 def missing_deps_message() -> str:
     return (
         "Precursor Manager needs pywebview, part of the `tray` extra.\n"
-        'Install it with:  uv tool install --force "precursor-ai[kanban,tray]"\n'
+        'Install it with:  uv tool install --force "precursor-ai[tray]"\n'
         "  (or, in a checkout:  uv sync --extra tray)"
     )
 

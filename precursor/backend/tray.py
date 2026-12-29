@@ -221,7 +221,7 @@ def _pystray() -> Any:
 def _missing_deps_message() -> str:
     return (
         "The tray needs the optional GUI dependencies.\n"
-        'Install them with:  uv tool install --force "precursor-ai[kanban,tray]"\n'
+        'Install them with:  uv tool install --force "precursor-ai[tray]"\n'
         "  (or, in a checkout:  uv sync --extra tray)"
     )
 

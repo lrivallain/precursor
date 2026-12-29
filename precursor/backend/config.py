@@ -429,9 +429,11 @@ class Settings(BaseSettings):
     # instance: a channel picked in Precursor Manager wins (services/update_prefs.py).
     update_repo: str = "lrivallain/precursor"
     update_channel: str = "stable"
-    # Extras carried across a self-update, so `precursor service update` doesn't
-    # silently drop the kanban plugin (or Agents mode) the user installed with.
-    update_extras: str = "kanban"
+    # Extras to add to (or, as `-name`, drop from) the ones uv's install receipt
+    # records when `precursor service update` reinstalls. Empty by default: an
+    # update keeps what was installed and asks for nothing more, so a plugin
+    # extra such as `kanban` is never forced on an index that can't serve it.
+    update_extras: str = ""
     update_check_ttl_seconds: int = 900
     # Whether the tray posts an OS notification when a *background* check finds
     # a new build: "off" (the default) leaves the menu to say it, anything else
