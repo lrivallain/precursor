@@ -10,7 +10,9 @@ const BUTTON =
 
 function rightsText(r: Rights): string {
   if (!r.read) return "not shared";
-  return ["read", r.write ? "write" : null, r.commands ? "commands" : null].filter(Boolean).join(", ");
+  return ["read", r.write ? "write" : null, r.commands ? "commands" : null, r.agents ? "agents" : null]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /** When Approve's wait started: on focus, and again on any click or key before it is armed. */

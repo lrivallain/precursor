@@ -3,8 +3,8 @@
 Judged by **effective** rights, not by the edit: the deepest shared folder
 decides a path's rights, so removing a read-only folder nested in a writable
 one makes its contents writable, and widens. A change narrows only when no
-path ends up readable, writable or open to commands that wasn't, and no limit
-goes up.
+path ends up readable, writable, open to commands or to agents that wasn't,
+and no limit goes up.
 
 Rights are constant between two root boundaries, so comparing the rights each
 policy gives at every root path named by either policy covers every path.
@@ -26,16 +26,24 @@ class Rights:
     read: bool = False
     write: bool = False
     commands: bool = False
+    # An agent of the gateway may run there (#703, v3d).
+    agents: bool = False
 
     def gains(self, before: Rights) -> bool:
         return (
             (self.read and not before.read)
             or (self.write and not before.write)
             or (self.commands and not before.commands)
+            or (self.agents and not before.agents)
         )
 
     def as_dict(self) -> dict[str, bool]:
-        return {"read": self.read, "write": self.write, "commands": self.commands}
+        return {
+            "read": self.read,
+            "write": self.write,
+            "commands": self.commands,
+            "agents": self.agents,
+        }
 
 
 @dataclass(frozen=True)
@@ -86,7 +94,7 @@ def rights_at(policy: Policy, path: Path) -> Rights:
     if not holding:
         return Rights()
     root = max(holding, key=lambda r: len(r.path.parts))
-    return Rights(read=True, write=root.write, commands=root.commands)
+    return Rights(read=True, write=root.write, commands=root.commands, agents=root.agents)
 
 
 def _boundaries(*policies: Policy) -> list[Root]:

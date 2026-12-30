@@ -126,6 +126,8 @@ class SatelliteShare(BaseModel):
     path: str
     write: bool
     commands: bool
+    # An agent of this gateway may run there (#703).
+    agents: bool = False
 
 
 class SatelliteSharesRead(BaseModel):

@@ -112,10 +112,12 @@ async def clear_session(
 
     await manager.teardown_session(agent_id, forget=True)
 
-    if keep_id and old_id and manager._client is not None:
-        # Best-effort: a never-connected (pending) agent has nothing on disk.
+    if keep_id and old_id and prior is not None:
+        # Best-effort: a never-connected (pending) agent has nothing on disk. On
+        # the machine it ran on: a satellite's sessions live there (#703).
         with contextlib.suppress(Exception):
-            await manager._client.delete_session(old_id)
+            client = await manager._hosts.client_for(prior)
+            await client.delete_session(old_id)
 
     # A freshened context starts from a clean blackboard too. Artifacts are
     # run-scoped, so the new run is empty by construction; the old run's

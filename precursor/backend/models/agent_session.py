@@ -193,6 +193,10 @@ class AgentSession(Base, TimestampMixin):
     # Narrows ``use_mcp`` from "the whole catalogue" to named servers, comma-
     # separated. Null = every enabled server.
     mcp_servers: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    # Where it runs (#703): null on this gateway, else a satellite's name and a
+    # folder there that the satellite's policy opens to agents.
+    satellite: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    satellite_folder: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Per-agent approval policy override gating tool calls ("manual" /
     # "balanced" / "autonomous"). ``None`` means inherit the global default

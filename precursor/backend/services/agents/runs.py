@@ -100,9 +100,14 @@ class RunStore:
                 trigger=trigger,
                 workflow_run_id=workflow_run_id,
                 workflow_run_step_id=workflow_run_step_id,
+                # Resumed only where it ran: a session lives on its machine.
                 copilot_session_id=(
-                    prior.copilot_session_id if inherit_session and prior is not None else None
+                    prior.copilot_session_id
+                    if inherit_session and prior is not None and prior.satellite == agent.satellite
+                    else None
                 ),
+                satellite=agent.satellite,
+                satellite_folder=agent.satellite_folder,
                 status="pending",
                 model=agent.model,
                 use_mcp=agent.use_mcp,
@@ -138,7 +143,13 @@ class RunStore:
                 return None
             if agent.current_run_id is not None:
                 run = await session.get(AgentRun, agent.current_run_id)
-                if run is not None:
+                # A run started on another machine than where the agent runs now
+                # (it was moved, #703) isn't continued: the next turn starts there.
+                moved = run is not None and (run.satellite, run.satellite_folder) != (
+                    agent.satellite,
+                    agent.satellite_folder,
+                )
+                if run is not None and not moved:
                     m._agent_runs[agent_id] = run.id
                     return run
         return await m._open_run(agent_id, trigger="manual")

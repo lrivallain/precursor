@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable
 from starlette.websockets import WebSocket
 
 from precursor.backend.services.remote_access import sessions as store
-from precursor.backend.services.satellites import frames
+from precursor.backend.services.satellites import frames, remote_agents
 from precursor.backend.services.satellites.entries import mark_offline, mark_online
 from precursor.backend.services.satellites.frames import (
     PROTOCOL_CLOSE_CODE,
@@ -31,6 +31,7 @@ from precursor.backend.services.satellites.online import on_back
 logger = logging.getLogger(__name__)
 
 HELLO_TIMEOUT = 15.0
+_AGENT_FRAMES = frozenset({"call", "reply", "stream_open", "stream_data", "stream_close"})
 WATCH_SECONDS = 30.0
 
 
@@ -97,6 +98,9 @@ async def serve(ws: WebSocket, token: str, session: store.RemoteSession) -> None
         link.retire()
         if await hub.detach(link):
             mark_offline(link.name)
+        # Its agents' connection to its CLI went with it, even when a newer
+        # link already replaced this one (#703, v3d).
+        await remote_agents.link_closed(link)
         logger.info("Satellite %s disconnected.", link.name)
 
 
@@ -117,6 +121,8 @@ async def _receive(ws: WebSocket, link: SatelliteLink) -> None:
             await link.mux.feed(session, message)
         elif frame["type"] == "close":
             link.mux.close(session)
+        elif frame["type"] in _AGENT_FRAMES:
+            await remote_agents.handle_frame(link, frame)
 
 
 async def _still_paired(link: SatelliteLink, token: str) -> bool:

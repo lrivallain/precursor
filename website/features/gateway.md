@@ -11,10 +11,11 @@ tools of your laptop whenever it is on.
 Satellites ([#701](https://github.com/lrivallain/precursor/issues/701),
 [#702](https://github.com/lrivallain/precursor/issues/702)) are new. Agents
 and workflow steps get their tools, conversations and workflow steps can wait
-for one that is offline, and their folders can be
-[browsed in Files](/features/workspaces#a-satellite-s-folders); agents run on
-them
-([#703](https://github.com/lrivallain/precursor/issues/703)) come later.
+for one that is offline, their folders can be
+[browsed in Files](/features/workspaces#a-satellite-s-folders), and an agent
+can [run on one](#an-agent-that-runs-on-the-laptop) (set through the API for
+now); choosing where an agent runs in its settings
+([#703](https://github.com/lrivallain/precursor/issues/703)) comes later.
 :::
 
 ## What runs where
@@ -169,6 +170,49 @@ calls to `mac`'s tools go to the laptop.
   doesn't hold up the others or your chats. Stopping an agent doesn't stop a
   command it already sent: that command runs until it ends or reaches the
   satellite's `command_timeout_seconds`.
+
+### An agent that runs on the laptop
+
+An [agent](/features/agents-mode) can also run **on** the satellite: its
+Copilot CLI is the laptop's, so its shell, its files and its own tools are
+the laptop's, in a folder you shared for that. The gateway still drives it:
+its timeline, approvals, budget, artifacts and `precursor` tools stay on the
+gateway.
+
+1. **On the laptop**, install the [Copilot CLI](https://github.com/github/copilot-cli)
+   and sign it in (`copilot` on the `PATH`, or `COPILOT_CLI_PATH`). In
+   **This satellite**, turn **Agents** on for the folder the agent works in
+   (`"agents": true` in `policy.json`).
+2. **On the gateway**, for now through the API: create the agent without
+   starting it, then
+   `PUT /api/agents/<id>/host` `{"satellite": "mac", "folder": "/Users/me/projects/x"}`,
+   then start it. Choosing this in the agent's settings and for a workflow
+   step comes next.
+
+- **What it can reach.** `agents` is like `commands`, and more: the agent's
+  shell runs anything your account can, with the agent's
+  [approval policy](/features/agents-mode/running#approval-policy-per-agent)
+  deciding what it asks first (`autonomous` asks for nothing): turning
+  **Agents** on trusts the gateway with your account's shell in that folder.
+  The satellite reads every message the gateway sends its CLI and refuses
+  (answering with an error) any method an agent doesn't use, a session whose
+  folder isn't under an `agents` folder or that sets anything else than the
+  gateway's usual settings (no extra folders, no plugins or hooks from disk),
+  and any MCP server other than its own pipe back. An approval only ever
+  answers the one request (never "always allow here"). It refuses a Copilot
+  CLI that doesn't check its connection token, and stops the CLI, with what
+  its agents started, when the link drops or is paused, or when a folder
+  loses **Agents**.
+- **Its tools.** It gets `precursor`, run on the gateway through the
+  satellite. The gateway's other MCP servers (and their sign-ins) are left out
+  for now.
+- **Its conversation lives on the laptop.** Resume continues it there; an
+  agent moved to another machine starts a new conversation. If the laptop
+  goes offline mid-turn, the run is **interrupted** at once: resume it once
+  it is back.
+- The CLI starts with the satellite's first agent and stops when the link
+  does; it logs to `logs/copilot-cli.log` in the satellite's data
+  directory, and keeps its sessions in `copilot-home/` there.
 
 ### The laptop's own window on the gateway
 

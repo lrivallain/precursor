@@ -95,7 +95,9 @@ function SharesList({ name }: { name: string }) {
               <li key={r.path} className="flex gap-2">
                 <span className="min-w-0 flex-1 break-all font-mono">{r.path}</span>
                 <span className="text-muted">
-                  {[r.write ? "writing" : null, r.commands ? "commands" : null].filter(Boolean).join(", ") || "read only"}
+                  {[r.write ? "writing" : null, r.commands ? "commands" : null, r.agents ? "agents" : null]
+                    .filter(Boolean)
+                    .join(", ") || "read only"}
                 </span>
               </li>
             ))}

@@ -74,3 +74,14 @@ def test_resuming_always_widens(tmp_path: Path) -> None:
     p = _policy(_root(tmp_path / "a"))
     change = classify(p, p, resume=True)
     assert change.widens and change.widening == ("resume",)
+
+
+def test_opening_a_folder_to_agents_widens_and_closing_it_narrows(tmp_path: Path) -> None:
+    """An agent's shell reaches anything the account can: approved on the laptop (#703)."""
+    path = (tmp_path / "work").resolve()
+    path.mkdir()
+    read_only, with_agents = Root(path=path), Root(path=path, agents=True)
+    opening = classify(_policy(read_only), _policy(with_agents))
+    assert opening.widens and opening.widening == (str(path),)
+    assert opening.as_dict()["paths"][0]["after"]["agents"] is True
+    assert not classify(_policy(with_agents), _policy(read_only)).widens

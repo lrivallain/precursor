@@ -4,6 +4,8 @@ export interface Root {
   path: string;
   write: boolean;
   commands: boolean;
+  /** An agent (the Copilot CLI) may run in this folder. */
+  agents: boolean;
 }
 
 export interface Policy {
@@ -33,7 +35,12 @@ export function toPolicy(raw: unknown): Policy {
   return {
     roots: roots
       .filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
-      .map((r) => ({ path: String(r.path ?? ""), write: r.write === true, commands: r.commands === true })),
+      .map((r) => ({
+        path: String(r.path ?? ""),
+        write: r.write === true,
+        commands: r.commands === true,
+        agents: r.agents === true,
+      })),
     command_timeout_seconds: asNumber(obj.command_timeout_seconds, "command_timeout_seconds"),
     max_read_bytes: asNumber(obj.max_read_bytes, "max_read_bytes"),
     max_write_bytes: asNumber(obj.max_write_bytes, "max_write_bytes"),
@@ -49,7 +56,7 @@ export function limitProblem(key: LimitKey, value: number): string | null {
 export function addRoot(policy: Policy, path: string): Policy {
   const clean = path.trim();
   if (!clean || policy.roots.some((r) => r.path === clean)) return policy;
-  return { ...policy, roots: [...policy.roots, { path: clean, write: false, commands: false }] };
+  return { ...policy, roots: [...policy.roots, { path: clean, write: false, commands: false, agents: false }] };
 }
 
 export function updateRoot(policy: Policy, index: number, change: Partial<Root>): Policy {

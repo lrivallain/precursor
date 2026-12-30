@@ -68,6 +68,10 @@ def valid_id(raw: str) -> bool:
     return bool(_ID_RE.match(raw))
 
 
+def _agent_roots(rules: policy.Policy) -> set[str]:
+    return {str(root.path) for root in rules.roots if root.agents}
+
+
 class SatelliteSettings:
     def __init__(self, link: SatelliteLink, data_dir: str | Path, *, ui_origin: str) -> None:
         self._link = link
@@ -110,7 +114,14 @@ class SatelliteSettings:
                 if change.widens:
                     return self._propose(policy.as_json(proposed), change, on_disk)
             policy.save(self._data_dir, raw)
+            await self._stop_lost_agents(current, proposed)
         return Outcome("applied", self.state())
+
+    async def _stop_lost_agents(self, before: policy.Policy, after: policy.Policy) -> None:
+        """A folder no longer lets agents run: its live sessions end now (the
+        Copilot CLI stops; agents elsewhere start it again on their next turn)."""
+        if _agent_roots(before) - _agent_roots(after):
+            await self._link.stop_agents()
 
     async def pause(self) -> Outcome:
         """Always narrows: from either surface."""
@@ -187,7 +198,9 @@ class SatelliteSettings:
                 raise Conflict("The policy changed since this was asked: nothing was applied.")
             if proposal.policy is not None:
                 self._check_unmoved(proposal)
+                before = self._current()[0]
                 policy.save(self._data_dir, proposal.policy)
+                await self._stop_lost_agents(before, policy.parse(proposal.policy))
             if proposal.change.resume:
                 self._resume()
             self._remember(proposal_id, "approved")

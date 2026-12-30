@@ -20,6 +20,7 @@ export interface Rights {
   read: boolean;
   write: boolean;
   commands: boolean;
+  agents?: boolean;
 }
 
 async function call<T>(method: string, path: string): Promise<T> {

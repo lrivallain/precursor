@@ -214,6 +214,8 @@ async def _open_agent_run(
         mcp_servers=agent.mcp_servers,
         approval_policy=agent.approval_policy,
         role=agent.role,
+        satellite=agent.satellite,
+        satellite_folder=agent.satellite_folder,
         started_at=utcnow(),
     )
     if step is not None:
