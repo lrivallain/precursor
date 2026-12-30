@@ -59,7 +59,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 
 from precursor.backend.clock import utcnow
 from precursor.backend.config import get_settings
@@ -434,8 +434,10 @@ class AgentManager:
     async def _load_run(self, run_id: int) -> tuple[AgentRun, AgentSession] | None:
         return await self._runs.load_run(run_id)
 
-    async def _patch_run(self, run_id: int, **values: Any) -> None:
-        await self._runs.patch_run(run_id, **values)
+    async def _patch_run(
+        self, run_id: int, *, only_if: tuple[ColumnElement[bool], ...] = (), **values: Any
+    ) -> bool:
+        return await self._runs.patch_run(run_id, only_if=only_if, **values)
 
     # ------------------------------------------------------------------ sessions
 

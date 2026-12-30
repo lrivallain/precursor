@@ -136,6 +136,10 @@ step needs.
 - An allowlisted server that is enabled but **signed out** (lapsed
   [OAuth](/features/mcp)) parks the step **Blocked**, naming the server. Sign in,
   then **Resume**. Steps on **All** aren't affected.
+- A [satellite](/features/gateway#satellites-for-agents-and-workflow-steps) is
+  a server like the others. While it is offline, a call to it fails at once
+  with "offline", and the step goes on with that answer (its `on_error` policy
+  applies if it fails).
 
 ## One voice for the whole pipeline
 

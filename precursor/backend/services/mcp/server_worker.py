@@ -110,7 +110,9 @@ class ServerWorker:
         timeout = idle_ttl if idle_ttl > 0 else None
         # Precursor's own server takes its calls side by side: its post_message
         # waits for a turn whose workspace tool calls come back through this worker.
-        concurrent = self.name == "precursor"
+        # So does a satellite: several agents and chats share one, and a long
+        # command must not hold up every other call to that machine (#703).
+        concurrent = self.name == "precursor" or self._manager.is_satellite(self.name)
         try:
             async with (
                 self._manager._open_transport(self.name, github_token=self.github_token) as (

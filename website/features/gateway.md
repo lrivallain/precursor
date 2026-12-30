@@ -9,9 +9,9 @@ tools of your laptop whenever it is on.
 
 ::: warning Experimental
 Satellites ([#701](https://github.com/lrivallain/precursor/issues/701),
-[#702](https://github.com/lrivallain/precursor/issues/702)) are new.
-Conversations and workflow steps can wait for one that is offline; their
-folders in Files and agents run on them
+[#702](https://github.com/lrivallain/precursor/issues/702)) are new. Agents
+and workflow steps get their tools, and conversations and workflow steps can
+wait for one that is offline; their folders in Files and agents run on them
 ([#703](https://github.com/lrivallain/precursor/issues/703)) come later.
 :::
 
@@ -144,6 +144,29 @@ new one), through a backup and [`precursor restore`](/features/restore).
    your [approval](/features/approvals) policy like any tool that changes
    something.
 
+### Satellites for agents and workflow steps
+
+An [agent](/features/agents-mode/running#picking-which-tool-servers-an-agent-gets-per-agent)
+or a [workflow step](/features/workflows/steps#picking-which-tool-servers-a-step-gets)
+gets a satellite's tools like any other server: pick it in its **MCP servers**
+row, or leave the row on **All**. The agent still runs on the gateway; only its
+calls to `mac`'s tools go to the laptop.
+
+- The agent's approval policy decides, from the same read-only marks:
+  `balanced` reads and searches without asking and asks before writing a file
+  or running a command, `manual` asks for everything, and **`autonomous` asks
+  for nothing**. A scheduled workflow step on `autonomous` runs commands on
+  your laptop with nobody watching, within its `policy.json`: keep `commands`
+  off where that isn't what you want.
+- The satellite's tools reach the agent through the gateway itself, on
+  `127.0.0.1`, with a key that changes at every start: no other program,
+  phone or satellite can use that way in. A gateway bound to one LAN address
+  only (not `127.0.0.1` or `0.0.0.0`) gives agents no satellite tools.
+- Calls to one satellite run side by side, so a long command of one agent
+  doesn't hold up the others or your chats. Stopping an agent doesn't stop a
+  command it already sent: that command runs until it ends or reaches the
+  satellite's `command_timeout_seconds`.
+
 ### The laptop's own window on the gateway
 
 While the satellite runs, its own address (`http://127.0.0.1:<its port>`,
@@ -163,10 +186,11 @@ and whether it is connected.
 
 ### This satellite: what it shares, managed on the laptop
 
-The satellite's own settings open at `http://[::1]:<its port>/_satellite/`:
-from **This satellite** in the persona menu or in Settings (shown only when the
-page runs through a satellite), or with **Manage sharing** on its row in
-Precursor Manager, whose window adds a **Choose…** folder picker.
+The satellite's own settings show in **Settings → This satellite** (and from
+**This satellite** in the persona menu), only when the page runs through a
+satellite. They are also at `http://[::1]:<its port>/_satellite/` (**Open in
+its own window** in that tab), and **Manage sharing** on its row in Precursor
+Manager opens them with a **Choose…** folder picker.
 
 - **Shared folders**: add a folder by its path (checked as you type), turn
   **Writing** and **Commands** on or off for each, remove it. **Save** checks
@@ -179,7 +203,10 @@ Precursor Manager, whose window adds a **Choose…** folder picker.
 This area is served by the satellite itself, on an origin of its own: the
 other loopback address (`[::1]`) on the same port, while the gateway's UI is on
 `127.0.0.1` (the other way round if the UI is bound to `::1`). A page of the
-gateway can link to it but can't change what the laptop shares. Without IPv6 on
+gateway can show it (Settings frames it) but can't change what the laptop
+shares by itself. Shown in a frame, though, a compromised gateway could try to
+trick your clicks there; to rule that out, use it in its own window or in
+Precursor Manager. Without IPv6 on
 the laptop, the satellite runs without its area (its log says so); edit
 `policy.json` by hand then. On the gateway, **Remote access** shows each
 connected satellite's folders and rights, read only.
