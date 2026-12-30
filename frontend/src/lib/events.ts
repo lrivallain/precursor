@@ -20,6 +20,8 @@ export type BusEvent =
   | { type: "stream.started"; topic_id?: number | null; chat_id?: number | null }
   | { type: "stream.ended"; topic_id?: number | null; chat_id?: number | null }
   | { type: "approval.changed"; topic_id?: number | null; chat_id?: number | null }
+  /** An MCP server's question during a tool call opened or closed (#730). */
+  | { type: "elicitation.changed"; topic_id?: number | null; chat_id?: number | null }
   | {
       type: "approval.parked";
       topic_id: number;
@@ -128,6 +130,9 @@ function connect(): void {
   );
   source.addEventListener("approval.changed", (e) =>
     dispatch("approval.changed", (e as MessageEvent).data),
+  );
+  source.addEventListener("elicitation.changed", (e) =>
+    dispatch("elicitation.changed", (e as MessageEvent).data),
   );
   source.addEventListener("approval.parked", (e) =>
     dispatch("approval.parked", (e as MessageEvent).data),

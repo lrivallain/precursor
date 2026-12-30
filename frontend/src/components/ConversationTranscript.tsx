@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentType } from "react";
 import { ApprovalCards } from "./ApprovalCards";
 import { CompactionMarker } from "./CompactContext";
+import { ElicitationCards } from "./ElicitationCards";
 import { MessageBubble } from "./MessageBubble";
 import { MessagePluginActions } from "./MessagePluginActions";
 import { QueuedMessages } from "./QueuedMessages";
@@ -312,7 +313,10 @@ function removedLabel(message: Message): string {
   return message.role === "assistant" ? "Assistant reply" : "Message";
 }
 
-/** What sits above the composer: the paused banner, the sub-sessions, the plugins' strips and the undo-delete rows. */
+/**
+ * What sits above the composer: the tool servers' questions, the paused banner, the
+ * sub-sessions, the plugins' strips and the undo-delete rows.
+ */
 export function ComposerNotices({
   deletion,
   conversation,
@@ -322,6 +326,7 @@ export function ComposerNotices({
 }) {
   return (
     <>
+      <ElicitationCards kind={conversation.kind} id={conversation.id} />
       <WakeupBanner kind={conversation.kind} id={conversation.id} />
       <SubSessionStrip publicId={conversation.publicId} />
       <ComposerPluginStrips conversation={conversation} />

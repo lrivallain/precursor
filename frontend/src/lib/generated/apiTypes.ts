@@ -1106,6 +1106,58 @@ export interface DrawioStatus {
   path: string;
 }
 
+/** The user's answer; ``content`` only with ``accept`` on a form. */
+export interface ElicitationAnswer {
+  action: "accept" | "decline" | "cancel";
+  content?: (Record<string, string | number | boolean | string[] | null>) | null;
+}
+
+export interface ElicitationAnswered {
+  id: string;
+  action: "accept" | "decline" | "cancel";
+}
+
+/** One field of a form, read from the server's flat JSON schema. */
+export interface ElicitationField {
+  name: string;
+  type: "string" | "number" | "integer" | "boolean" | "enum" | "multi_enum";
+  title: string;
+  description: string | null;
+  required: boolean;
+  default: string | number | boolean | string[] | null;
+  format: ("email" | "uri" | "date" | "date-time") | null;
+  min_length: number | null;
+  max_length: number | null;
+  minimum: number | null;
+  maximum: number | null;
+  options: ElicitationOption[];
+  min_items: number | null;
+  max_items: number | null;
+}
+
+/** One choice of an enum field. */
+export interface ElicitationOption {
+  value: string;
+  title: string;
+}
+
+/** A request waiting for the user, shown as a card in its conversation. */
+export interface ElicitationRead {
+  id: string;
+  kind: "request" | "required";
+  mode: "form" | "url";
+  topic_id: number | null;
+  chat_id: number | null;
+  server: string;
+  tool: string | null;
+  message: string;
+  fields: ElicitationField[];
+  url: string | null;
+  url_host: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
 /** Counts of the top-level conversation/work entities. */
 export interface EntityCounts {
   topics: number;
@@ -4584,6 +4636,16 @@ export interface Operations {
   };
   "GET /api/drawio/status": {
     response: DrawioStatus;
+  };
+  "GET /api/elicitations": {
+    response: ElicitationRead[];
+  };
+  "POST /api/elicitations/{elicitation_id}": {
+    path: {
+      elicitation_id: string;
+    };
+    body: ElicitationAnswer;
+    response: ElicitationAnswered;
   };
   "GET /api/events": {
     response: unknown;

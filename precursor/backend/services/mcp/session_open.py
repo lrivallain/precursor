@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Literal
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
+from precursor.backend.services.mcp.elicitation import session_kwargs
 from precursor.backend.services.mcp.transport import streamable_http_session
 from precursor.backend.services.work_dirs import stdio_cwd
 
@@ -54,7 +55,7 @@ async def transport_session(
         headers = _http_headers(entry, github_token)
         assert entry.url is not None  # checked by _http_headers
         async with streamable_http_session(
-            entry.url, headers=headers, auth=entry.auth_provider
+            entry.url, headers=headers, auth=entry.auth_provider, **session_kwargs(entry.name)
         ) as session:
             yield session
     elif entry.transport == "stdio":
@@ -66,7 +67,10 @@ async def transport_session(
             env=entry.env,
             cwd=stdio_cwd(entry.name, entry.builtin, entry.command, entry.args),
         )
-        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+        async with (
+            stdio_client(params) as (read, write),
+            ClientSession(read, write, **session_kwargs(entry.name)) as session,
+        ):
             yield session
     elif entry.transport == "satellite":
         from precursor.backend.services.satellites.hub import satellite_session

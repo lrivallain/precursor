@@ -125,6 +125,14 @@ Messages carry `kind` (`null` for ordinary rows; `step_user_request` /
 `/topics/id/{uuid}#message={message_uuid}` and `/chats/id/{uuid}#message=…`;
 `/t/{uuid}` and readable routes still work.
 
+**Elicitations** ([feature](/features/mcp#when-a-server-asks-you-something)):
+`GET /api/elicitations` lists the questions MCP servers wait on, in every
+conversation (`topic_id` / `chat_id`, `mode` `form` \| `url`, `kind` `request`
+\| `required`, the form's `fields`, `url_host`, `expires_at`); kept in memory
+only. `POST /api/elicitations/{id}` answers one with `{action: accept|decline|cancel,
+content?}` (`content` only to accept a form): `404` once it ended, `409` when
+already answered, `422` when the content doesn't fit the fields.
+
 **Approvals** ([feature](/features/approvals)): `/api/{topics|chats}/{id}/approvals`
 (`GET` open rows, `POST /{approval_id}` to answer, `POST /resume` to stream the
 rest of a parked turn; `409` while another turn holds the conversation) and `/api/approval-rules` (standing `allow` / `ask`).
@@ -508,6 +516,7 @@ when none) and never replayed to the model.
 | `sub-session.changed` | a [sub-session](/features/mcp#sub-sessions) was spawned, started, came to rest or was cancelled; carries the parent's public id as `parent_id`, and goes to every window |
 | `topic-summary.changed` | a [status brief](/features/topic-summary) changed; carries `topic_id` |
 | `approval.changed` / `approval.parked` | a tool approval was created, answered or parked |
+| `elicitation.changed` | an MCP server's [question](/features/mcp#when-a-server-asks-you-something) opened, was answered or ended; carries `topic_id` or `chat_id` |
 | `mcp.auth_required` / `mcp.auth_url` / `mcp.auth_resolved` | an [MCP server](/features/mcp) needs, opens or completed an interactive sign-in |
 | `mcp.server_state` | a server finished [warming up](/features/mcp#startup-and-the-first-prompt); carries `state` and tool count |
 

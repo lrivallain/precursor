@@ -252,6 +252,7 @@ Built-in [MCP](/features/mcp) servers are toggled in **Settings → MCP servers*
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PRECURSOR_MCP_IDLE_TTL_SECONDS` | `600` | Idle time before an MCP client session is closed (reattached on next call). |
+| `PRECURSOR_MCP_ELICITATION_TIMEOUT_SECONDS` | `240` | How long a [server's question](/features/mcp#when-a-server-asks-you-something) during a tool call waits for an answer before it is cancelled. Kept between 30 and 270, under the 300 s an HTTP stream may stay silent. |
 | `PRECURSOR_MCP_WARMUP_ENABLED` | `true` | Connect enabled servers one by one in the background after startup. Never blocks, never starts an interactive sign-in. `false` = connect on first use. |
 | `PRECURSOR_MCP_WARMUP_DELAY_SECONDS` | `5` | Delay before warm-up starts. |
 | `PRECURSOR_MCP_WARMUP_GAP_SECONDS` | `1` | Pause between servers during warm-up. |

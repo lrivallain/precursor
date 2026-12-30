@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 import anyio
 
-from precursor.backend.services import turn_steering
+from precursor.backend.services import elicitations, turn_steering
 from precursor.backend.services.events import (
     bind_client_detached,
     is_streaming,
@@ -175,7 +175,13 @@ def start_tracked[T](
     """
 
     def start() -> asyncio.Task[T]:
-        task = asyncio.create_task(turn(*args, **kwargs), name=f"turn-{kind}-{container_id}")
+        # A headless turn: nobody is there to answer a server's question (#730),
+        # and it never inherits the caller's turn as the one to ask.
+        context = contextvars.copy_context()
+        context.run(elicitations.bind_owner, kind, container_id, attended=False)
+        task = asyncio.create_task(
+            turn(*args, **kwargs), name=f"turn-{kind}-{container_id}", context=context
+        )
         # Its caller gets its error and reports it.
         track(kind, container_id, task, log_errors=False)
         return task
@@ -235,6 +241,8 @@ def lifecycle_stream(
     kind: ContainerKind,
     container_id: int,
     inner: AsyncIterator[dict[str, str]],
+    *,
+    attended: bool = True,
 ) -> AsyncIterator[dict[str, str]]:
     """Run a turn in the background and relay its events to the caller.
 
@@ -249,6 +257,9 @@ def lifecycle_stream(
     open from the moment the turn is started until it ends. The first event
     names the turn (``turn`` with its ``turn_id``), so the client addresses its
     messages to this turn and no other.
+
+    ``attended``: someone may answer a server's question during a tool call
+    (``services/elicitations.py``); ``False`` for a resume nobody watches.
     """
 
     async def run(
@@ -259,6 +270,7 @@ def lifecycle_stream(
         # The task runs in its own context copy: these bindings are the turn's own.
         bind_client_detached(listener)
         turn_steering.bind_current(steer)
+        elicitations.bind_owner(kind, container_id, attended=attended)
         if kind == "topic":
             await publish_stream_started(container_id)
         else:

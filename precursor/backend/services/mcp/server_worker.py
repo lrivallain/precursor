@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import anyio
 
 from precursor.backend.config import get_settings
+from precursor.backend.services.mcp import elicitation
 
 if TYPE_CHECKING:
     from mcp import ClientSession
@@ -26,6 +27,8 @@ class _ToolCall:
     raw_name: str
     args: dict[str, Any]
     future: asyncio.Future[Any]
+    # The caller's call, so a server's question during it finds its conversation.
+    scope: elicitation.CallScope | None = None
 
 
 @dataclass(slots=True)
@@ -83,7 +86,8 @@ class ServerWorker:
         if self._task.done():
             raise RuntimeError(f"MCP server '{self.name}' session is not running")
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        await self._queue.put(_ToolCall(raw_name=raw_name, args=args, future=future))
+        scope = elicitation.current_scope()
+        await self._queue.put(_ToolCall(raw_name=raw_name, args=args, future=future, scope=scope))
         return await future
 
     async def list_tools(self) -> list[MCPToolDef]:
@@ -113,6 +117,7 @@ class ServerWorker:
         # So does a satellite: several agents and chats share one, and a long
         # command must not hold up every other call to that machine (#703).
         concurrent = self.name == "precursor" or self._manager.is_satellite(self.name)
+        elicitation.detach()  # this task serves every conversation, not the call that started it
         try:
             async with (
                 self._manager._open_transport(self.name, github_token=self.github_token) as (
@@ -150,10 +155,10 @@ class ServerWorker:
         self._serving += 1
         try:
             if isinstance(item, _ListTools):
-                outcome: Any = self._manager._fetch_tools(self.name, session)
+                result: Any = await self._manager._fetch_tools(self.name, session)
             else:
-                outcome = session.call_tool(item.raw_name, item.args)
-            result = await outcome
+                with elicitation.serving(self.name, item.scope):
+                    result = await session.call_tool(item.raw_name, item.args)
         except Exception as exc:
             if not item.future.done():
                 item.future.set_exception(exc)

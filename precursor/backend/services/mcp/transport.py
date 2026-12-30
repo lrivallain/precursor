@@ -147,8 +147,11 @@ async def streamable_http_session(
     *,
     headers: dict[str, str] | None = None,
     auth: httpx2.Auth | None = None,
+    **session_kwargs: Any,
 ) -> AsyncIterator[ClientSession]:
     """Open an *uninitialized* ``ClientSession`` over streamable HTTP.
+
+    ``session_kwargs`` go to the ``ClientSession`` (its server-request callbacks).
 
     ``auth`` must be an ``httpx2.Auth``: the SDK's OAuth providers subclass it,
     and an ``httpx.Auth`` would be rejected by the ``httpx2`` client.
@@ -163,6 +166,8 @@ async def streamable_http_session(
             headers=headers, auth=auth, timeout=timeout, event_hooks={"response": [hook]}
         ) as http_client,
         streamable_http_client(url, http_client=http_client, **sse_cap) as (read, write),
-        _StatusTrackingSession(read, write, last_error_status=last_error_status) as session,
+        _StatusTrackingSession(
+            read, write, last_error_status=last_error_status, **session_kwargs
+        ) as session,
     ):
         yield session
