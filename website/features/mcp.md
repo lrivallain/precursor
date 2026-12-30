@@ -106,9 +106,13 @@ Set it to `1` for a server that can't take parallel requests: calls then go
 one at a time, as they do to a **local (stdio)** server. Precursor's own server
 and [satellites](/features/gateway#how-a-satellite-behaves) take calls side by side without a limit.
 
-When a session drops in the middle of a call, the calls already sent on it end
-there; only calls it hadn't sent yet are retried on a new session, so nothing
-is sent to the server twice.
+When a call finds its session dropped, that call is retried once on a new
+session (see [when a remote server drops mid-turn](#when-a-remote-server-drops-mid-turn)).
+The other calls already sent on the old session end there: they are neither
+cut nor sent again because of it. Only the calls it hadn't sent yet move to the
+new session. A server that signs you in with OAuth and answers a call with
+plain JSON rather than a stream still takes those calls one at a time: the
+sign-in holds the session until each answer arrives.
 
 ### When a server can't be reached
 

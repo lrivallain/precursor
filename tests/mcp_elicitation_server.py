@@ -85,6 +85,13 @@ async def count(tag: str) -> str:
 
 
 @server.tool()
+async def hold(seconds: float) -> str:
+    """Take a while: a call in flight for as long as a test needs."""
+    await asyncio.sleep(seconds)
+    return "held"
+
+
+@server.tool()
 async def slow(ctx: Context) -> str:
     await asyncio.sleep(0.1)
     return "slow"

@@ -232,6 +232,16 @@ async def test_the_fallback_counts_only_calls_on_the_asking_session() -> None:
     assert "couldn't tell which conversation" in mine.notes[0]
 
 
+async def test_a_question_of_a_call_no_turn_made_is_pinned_on_no_other_call() -> None:
+    mine = elicitation.CallScope(owner=None, server="s", tool="t")
+    session = object()
+    # Over HTTP the question comes back in the context of the call that asked.
+    with elicitation.serving(session, mine), elicitation.serving(session, None):
+        assert elicitation._resolve("s", session) is None
+        assert elicitation.current_scope() is None
+    assert mine.notes == []
+
+
 async def test_a_stdio_question_with_two_calls_in_flight_is_declined() -> None:
     a = elicitation.CallScope(owner=None, server="s", tool="t")
     b = elicitation.CallScope(owner=None, server="s", tool="t")

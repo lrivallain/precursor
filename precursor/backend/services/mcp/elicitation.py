@@ -70,8 +70,14 @@ _SCOPE: ContextVar[CallScope | None] = ContextVar("elicitation_call_scope", defa
 _SERVING: dict[object, list[CallScope | None]] = {}
 
 
+# What ``serving`` binds for a call no turn made (a plugin's, a ticker's): its
+# question is declined, and pinned on no other call (#735).
+_NO_TURN = CallScope(owner=None, server="", tool="")
+
+
 def current_scope() -> CallScope | None:
-    return _SCOPE.get()
+    scope = _SCOPE.get()
+    return None if scope is _NO_TURN else scope
 
 
 def detach() -> None:
@@ -83,7 +89,7 @@ def detach() -> None:
 @contextmanager
 def serving(session: object, scope: CallScope | None) -> Iterator[None]:
     """Run a call on ``session`` for ``scope`` (inside the server's worker task)."""
-    token = _SCOPE.set(scope)
+    token = _SCOPE.set(_NO_TURN if scope is None else scope)
     calls = _SERVING.setdefault(session, [])
     calls.append(scope)
     try:
@@ -102,6 +108,8 @@ def _quote(message: str) -> str:
 
 def _resolve(server: str, session: object) -> CallScope | None:
     scope = _SCOPE.get()
+    if scope is _NO_TURN:
+        return None  # the question came with a call no turn made
     if scope is not None and scope.server == server and not scope.ended.is_set():
         return scope
     # A call no turn made counts too: the question may be its own.

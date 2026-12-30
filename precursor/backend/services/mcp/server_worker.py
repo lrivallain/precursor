@@ -55,8 +55,12 @@ class _Drain:
 
 
 # Workers draining in the background: nothing else may hold them (asyncio keeps
-# only weak references to running tasks).
-_DRAINING: set[asyncio.Task[None]] = set()
+# only weak references to running tasks), and shutdown closes them.
+_DRAINING: set[ServerWorker] = set()
+
+
+def draining_workers() -> list[ServerWorker]:
+    return list(_DRAINING)
 
 
 def _closed(name: str) -> RuntimeError:
@@ -141,8 +145,8 @@ class ServerWorker:
         for wait in list(self._slot_waits):
             wait.cancel()
         self._queue.put_nowait(_Drain())
-        _DRAINING.add(self._task)
-        self._task.add_done_callback(_DRAINING.discard)
+        _DRAINING.add(self)
+        self._task.add_done_callback(lambda _task: _DRAINING.discard(self))
 
     async def aclose(self) -> None:
         if self._task.done():
@@ -230,6 +234,8 @@ class ServerWorker:
                     limiter.release()
         finally:
             self._serving -= 1
+            # However it ended (a close cancels a call waiting for its slot): never left pending.
+            _fail(item, _closed(self.name))
 
     async def _wait_for_slot(self, limiter: anyio.CapacityLimiter) -> bool:
         """Take a slot; ``False`` when a drain called the wait off."""
