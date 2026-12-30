@@ -88,6 +88,8 @@ async def serve(ws: WebSocket, token: str, session: store.RemoteSession) -> None
         close=functools.partial(close_socket, ws),
         version=str(hello.get("version") or "")[:40],
         agents_cli=_agents_cli(hello),
+        replay=hello.get("replay") is True,
+        boot_id=str(hello.get("boot_id") or "")[:64],
     )
     hub = get_hub()
     old = await hub.attach(link)

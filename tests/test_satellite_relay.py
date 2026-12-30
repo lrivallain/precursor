@@ -97,6 +97,8 @@ async def test_a_dropped_call_is_not_replayed_through_the_relay(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     started, calls = asyncio.Event(), []
+    # It doesn't come back within the wait: the outcome stays unknown (v3e).
+    monkeypatch.setattr("precursor.backend.services.satellites.calls.REPLAY_WAIT_SECONDS", 0.2)
     async with _online(monkeypatch, tmp_path, _slow_server(started, calls)):
         async with _agent() as session:
             call = asyncio.create_task(session.call_tool("slow", {}))

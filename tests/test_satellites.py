@@ -207,6 +207,8 @@ async def test_a_call_whose_connection_drops_is_never_replayed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     started, calls = asyncio.Event(), []
+    # It doesn't come back within the wait: the outcome stays unknown (v3e).
+    monkeypatch.setattr("precursor.backend.services.satellites.calls.REPLAY_WAIT_SECONDS", 0.2)
     async with _online(monkeypatch, tmp_path, _slow_server(started, calls)):
         bundle = await get_mcp_client_manager().acquire(["mac"])
         try:

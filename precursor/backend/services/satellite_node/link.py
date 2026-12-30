@@ -24,7 +24,7 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidSta
 
 from precursor import __version__
 from precursor.backend.services.remote_access.gate import COOKIE_NAME
-from precursor.backend.services.satellite_node import config, policy
+from precursor.backend.services.satellite_node import config, journal, policy
 from precursor.backend.services.satellite_node.agents_host import AgentsHost, AgentsUnavailable
 from precursor.backend.services.satellite_node.tools import build_server
 from precursor.backend.services.satellites import frames
@@ -124,6 +124,9 @@ class SatelliteLink:
     ) -> None:
         self._data_dir = data_dir
         self._server = server_factory(data_dir)
+        # Calls the gateway sends again after a drop are answered, never run twice (v3e).
+        self.journal = journal.Journal()
+        journal.install(self._server, self.journal)
         self._connect = connector
         self._sleep = sleep
         # Told when the link comes up and goes down (the runtime publishes it).
@@ -136,6 +139,8 @@ class SatelliteLink:
         self._sharing = asyncio.Event()
         if not loaded.paused:
             self._sharing.set()
+        else:
+            self.journal.close()
         self._ws: ClientConnection | None = None
         # The Copilot CLI of the gateway's agents that run here (#703, v3d).
         self.agents = AgentsHost(data_dir)
@@ -152,6 +157,7 @@ class SatelliteLink:
         be saved still holds until the process ends (``OSError`` says so).
         """
         self._sharing.clear()
+        self.journal.close()  # nothing starts now, and what runs stops
         self.config = self.config.with_paused(True)
         ws = self._ws
         if ws is not None:
@@ -163,6 +169,7 @@ class SatelliteLink:
         resumed = self.config.with_paused(False)
         config.save(self._data_dir, resumed)
         self.config = resumed
+        self.journal.reopen()
         self._sharing.set()
 
     async def run_forever(self) -> None:
@@ -205,6 +212,7 @@ class SatelliteLink:
                     self._on_connected(False)
         except ConnectionClosed as exc:
             if exc.rcvd is not None and exc.rcvd.code == REVOKED_CLOSE_CODE:
+                self.journal.close()
                 raise SignedOut("The gateway signed this satellite out: pair it again.") from exc
             logger.info("The gateway connection closed (%s); reconnecting.", exc)
             return True
@@ -276,6 +284,10 @@ class SatelliteLink:
             version=__version__,
             policy=shared,
             agents={"cli": _has_cli()},
+            # A call sent again with its id is answered from the journal, while
+            # this process (boot_id) runs.
+            replay=True,
+            boot_id=self.journal.boot_id,
         )
 
     async def _handle(

@@ -35,6 +35,8 @@ class _ToolCall:
     future: asyncio.Future[Any]
     # The caller's call, so a server's question during it finds its conversation.
     scope: elicitation.CallScope | None = None
+    # The request's ``_meta`` (a satellite call's id, #703 v3e).
+    meta: Any = None
 
 
 @dataclass(slots=True)
@@ -113,12 +115,16 @@ class ServerWorker:
         self._ready.add_done_callback(lambda ready: ready.cancelled() or ready.exception())
         return self
 
-    async def call(self, raw_name: str, args: dict[str, Any]) -> Any:
+    async def call(
+        self, raw_name: str, args: dict[str, Any], meta: dict[str, Any] | None = None
+    ) -> Any:
         if not self.alive:
             raise RuntimeError(f"MCP server '{self.name}' session is not running")
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         scope = elicitation.current_scope()
-        await self._queue.put(_ToolCall(raw_name=raw_name, args=args, future=future, scope=scope))
+        await self._queue.put(
+            _ToolCall(raw_name=raw_name, args=args, future=future, scope=scope, meta=meta)
+        )
         return await future
 
     async def list_tools(self) -> list[MCPToolDef]:
@@ -263,7 +269,9 @@ class ServerWorker:
                 result: Any = await self._manager._fetch_tools(self.name, session)
             else:
                 with elicitation.serving(session, item.scope):
-                    result = await session.call_tool(item.raw_name, item.args)
+                    # ``meta`` only when there is one: a plain call stays as it was.
+                    extra = {"meta": item.meta} if item.meta is not None else {}
+                    result = await session.call_tool(item.raw_name, item.args, **extra)
         except Exception as exc:
             if not item.future.done():
                 item.future.set_exception(exc)
