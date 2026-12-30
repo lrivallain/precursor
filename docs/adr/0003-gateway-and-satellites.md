@@ -64,7 +64,10 @@ and parked approvals.
 
    *Done in #703 (v3e):* each call carries an id (`_meta["precursor/call_id"]`)
    and the satellite keeps a journal of recent ids in memory (ten minutes, 200
-   calls, 20 MB of results). After a drop, the gateway waits up to 60 s for the
+   calls, 20 MB of results; past those caps a result gives way to the id alone,
+   which is never forgotten before its ten minutes: past 100 000 of them, new
+   calls are refused rather than any id dropped). No call starts while sharing
+   is paused, and pausing stops those running. After a drop, the gateway waits up to 60 s for the
    same satellite process (`boot_id` in `hello`) and sends the call again once,
    with that id: the satellite answers from its journal (the kept result, or
    the call still running) or runs it if the first send never arrived. A

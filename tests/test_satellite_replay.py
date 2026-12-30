@@ -282,3 +282,71 @@ async def test_pausing_sharing_stops_a_running_call(
         finally:
             await bundle.aclose()
     assert slow.runs == ["slow", "stopped"]
+
+
+async def test_while_sharing_is_paused_no_call_starts() -> None:
+    book = journal.Journal()
+
+    async def work() -> str:
+        return "ran"
+
+    book.close()
+    refused = await book.run(ID, "x", work)
+    assert refused.is_error and refused.content[0].text == journal.CLOSED
+    book.reopen()
+    assert await book.run(ID, "x", work) == "ran"
+
+
+async def test_unexpired_marks_are_kept_and_new_calls_refused_past_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(journal, "MAX_ENTRIES", 1)
+    monkeypatch.setattr(journal, "MAX_MARKS", 3)
+    book = journal.Journal(clock=lambda: 0.0)
+
+    async def done() -> str:
+        return "ran"
+
+    for n in range(3):
+        assert await book.run(f"{n:032x}", "x", done) == "ran"
+    full = await book.run(f"{9:032x}", "x", done)  # nothing forgotten early: refused
+    assert full.is_error and full.content[0].text == journal.FULL
+    first = await book.run(f"{0:032x}", "x", done)
+    assert first.is_error and first.content[0].text == journal.RAN_ALREADY
+
+
+async def test_a_replay_only_goes_to_the_process_that_knows_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[Any] = []
+
+    class _Worker:
+        alive = True
+
+        async def call(self, raw_name: str, args: dict[str, Any], **meta: Any) -> str:
+            sent.append(meta)
+            return "answered"
+
+    async def ensure(_server: str) -> _Worker:
+        return _Worker()
+
+    tools = SimpleNamespace(ensure_server=ensure)
+    back = SimpleNamespace(name="sat-y")
+    other = SimpleNamespace(name="sat-y")
+    hub = get_hub()
+    await hub.attach(other)  # type: ignore[arg-type]
+    try:
+        with pytest.raises(SatelliteCallLost):  # restarted after it was checked
+            await calls._replay(tools, back, "slow", {}, {"k": "v"})  # type: ignore[arg-type]
+        assert sent == []
+        await hub.attach(back)  # type: ignore[arg-type]
+        assert await calls._replay(tools, back, "slow", {}, {"k": "v"}) == "answered"  # type: ignore[arg-type]
+        assert sent == [{"meta": {"k": "v"}}]
+
+        async def gone(_server: str) -> None:
+            raise RuntimeError("offline again")
+
+        with pytest.raises(SatelliteCallLost):  # never "nothing was sent, try again"
+            await calls._replay(SimpleNamespace(ensure_server=gone), back, "slow", {}, None)  # type: ignore[arg-type]
+    finally:
+        await hub.detach(hub.link("sat-y"))  # type: ignore[arg-type]

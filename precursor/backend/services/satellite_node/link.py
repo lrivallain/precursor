@@ -139,6 +139,8 @@ class SatelliteLink:
         self._sharing = asyncio.Event()
         if not loaded.paused:
             self._sharing.set()
+        else:
+            self.journal.close()
         self._ws: ClientConnection | None = None
         # The Copilot CLI of the gateway's agents that run here (#703, v3d).
         self.agents = AgentsHost(data_dir)
@@ -155,7 +157,7 @@ class SatelliteLink:
         be saved still holds until the process ends (``OSError`` says so).
         """
         self._sharing.clear()
-        self.journal.cancel_running()  # a command still running stops with sharing
+        self.journal.close()  # nothing starts now, and what runs stops
         self.config = self.config.with_paused(True)
         ws = self._ws
         if ws is not None:
@@ -167,6 +169,7 @@ class SatelliteLink:
         resumed = self.config.with_paused(False)
         config.save(self._data_dir, resumed)
         self.config = resumed
+        self.journal.reopen()
         self._sharing.set()
 
     async def run_forever(self) -> None:
@@ -209,7 +212,7 @@ class SatelliteLink:
                     self._on_connected(False)
         except ConnectionClosed as exc:
             if exc.rcvd is not None and exc.rcvd.code == REVOKED_CLOSE_CODE:
-                self.journal.cancel_running()
+                self.journal.close()
                 raise SignedOut("The gateway signed this satellite out: pair it again.") from exc
             logger.info("The gateway connection closed (%s); reconnecting.", exc)
             return True

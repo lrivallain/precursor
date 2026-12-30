@@ -38,7 +38,9 @@ CALL_ID_KEY = "precursor/call_id"
 TTL_SECONDS = 600.0
 MAX_ENTRIES = 200  # with their results
 MAX_BYTES = 20 * 1024 * 1024
-MAX_MARKS = 10_000  # ids alone, until they expire
+# Ids alone, kept until they expire whatever their number: forgetting one early
+# could run its call again. Past this many, new calls are refused instead.
+MAX_MARKS = 100_000
 _CALL_ID = re.compile(r"^[0-9a-f]{32}$")
 
 RAN_ALREADY = (
@@ -46,6 +48,8 @@ RAN_ALREADY = (
     "Precursor doesn't run it again: check its outcome on the satellite."
 )
 STOPPED = "This call was stopped on the satellite (sharing was paused or signed out)."
+CLOSED = "Sharing is paused on this satellite: nothing ran."
+FULL = "This satellite ran too many calls in the last ten minutes: nothing ran, try later."
 OTHER_TOOL = "This call id was already used for another tool: nothing ran."
 
 
@@ -81,6 +85,8 @@ class Journal:
         self.boot_id = secrets.token_hex(16)  # new with each satellite process
         self._clock = clock
         self._entries: OrderedDict[str, _Entry] = OrderedDict()
+        # Closed while sharing is paused: no call starts then (``close``).
+        self._open = True
 
     def __len__(self) -> int:
         """The calls whose result it keeps (or that still run)."""
@@ -90,6 +96,10 @@ class Journal:
         """``work``'s result, run once for ``call_id`` however often it is asked."""
         self._prune()
         entry = self._entries.get(call_id)
+        if entry is None and not self._open:
+            return _error(CLOSED)
+        if entry is None and len(self._entries) >= MAX_MARKS:
+            return _error(FULL)
         if entry is None:
             # Recorded before anything awaits: a second ask finds it and waits.
             task = asyncio.ensure_future(work())
@@ -108,8 +118,16 @@ class Journal:
                 return _error(STOPPED)
             raise
 
+    def close(self) -> None:
+        """Sharing paused, or signed out: no call starts, those running stop."""
+        self._open = False
+        self.cancel_running()
+
+    def reopen(self) -> None:
+        self._open = True
+
     def cancel_running(self) -> None:
-        """Stop every call still running (sharing paused, or signed out)."""
+        """Stop every call still running."""
         for entry in self._entries.values():
             if entry.task is not None and not entry.task.done():
                 entry.task.cancel()
@@ -138,9 +156,6 @@ class Journal:
             if entry.done_at is not None:
                 count, total = count - 1, total - entry.size
                 entry.task, entry.size = None, 0
-        marks = [k for k, e in self._entries.items() if e.task is None]
-        for call_id in marks[: max(0, len(marks) - MAX_MARKS)]:
-            del self._entries[call_id]
 
 
 def install(server: Any, journal: Journal) -> None:

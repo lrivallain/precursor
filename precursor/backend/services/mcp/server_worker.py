@@ -269,7 +269,9 @@ class ServerWorker:
                 result: Any = await self._manager._fetch_tools(self.name, session)
             else:
                 with elicitation.serving(session, item.scope):
-                    result = await session.call_tool(item.raw_name, item.args, meta=item.meta)
+                    # ``meta`` only when there is one: a plain call stays as it was.
+                    extra = {"meta": item.meta} if item.meta is not None else {}
+                    result = await session.call_tool(item.raw_name, item.args, **extra)
         except Exception as exc:
             if not item.future.done():
                 item.future.set_exception(exc)

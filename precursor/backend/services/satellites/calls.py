@@ -42,12 +42,37 @@ def _lost(exc: BaseException) -> bool:
     return "connection closed" in str(exc).lower()
 
 
-async def _drop_session(tools: ActiveTools, server: str) -> None:
-    """The session went with the link: the next send opens one on the new link."""
-    worker = tools.workers.get(server)
-    if worker is not None and not worker.alive:
+async def _call(worker: Any, raw_name: str, args: dict[str, Any], meta: Any) -> Any:
+    # ``meta`` only with an id: a call to a satellite without a journal stays as it was.
+    return await worker.call(raw_name, args, **({"meta": meta} if meta is not None else {}))
+
+
+async def _drop_session(tools: ActiveTools, server: str, worker: Any) -> None:
+    """The session of the lost call went with its link (it may still look alive
+    while it tears down): never reused, the next send opens one on the new link."""
+    if tools.workers.get(server) is worker:
         tools.workers.pop(server, None)
-        await tools.manager.recycle_worker(server, worker)
+    await tools.manager.recycle_worker(server, worker)
+
+
+async def _replay(
+    tools: ActiveTools, back: SatelliteLink, raw_name: str, args: dict[str, Any], meta: Any
+) -> Any:
+    """Send the call once more, on a session of ``back`` only: the process whose
+    journal knows it. Anything else, or another drop, is "outcome unknown"."""
+    hub, server = get_hub(), back.name
+    try:
+        worker = await tools.ensure_server(server)
+    except Exception as exc:
+        raise SatelliteCallLost(server) from exc  # it may have run: never "try again"
+    if hub.link(server) is not back:
+        raise SatelliteCallLost(server)  # another process now: its journal is empty
+    try:
+        return await _call(worker, raw_name, args, meta)
+    except Exception as exc:
+        if hub.link(server) is not back or _lost(exc):
+            raise SatelliteCallLost(server) from exc  # sent once more, never a third time
+        raise
 
 
 async def _back(link: SatelliteLink) -> SatelliteLink | None:
@@ -70,7 +95,7 @@ async def call_satellite(
     # Outside the try: failing to open a session sent nothing, so it isn't a lost call.
     worker = await tools.ensure_server(server)
     try:
-        return await worker.call(raw_name, args, meta=meta)
+        return await _call(worker, raw_name, args, meta)
     except Exception as exc:
         if hub.link(server) is link and not _lost(exc):
             raise
@@ -78,12 +103,6 @@ async def call_satellite(
     back = await _back(link) if meta is not None else None
     if back is None:
         raise SatelliteCallLost(server) from lost
-    await _drop_session(tools, server)
+    await _drop_session(tools, server, worker)
     logger.info("Satellite %s is back: asking for %s again by its id.", server, raw_name)
-    worker = await tools.ensure_server(server)
-    try:
-        return await worker.call(raw_name, args, meta=meta)
-    except Exception as exc:
-        if hub.link(server) is not back or _lost(exc):
-            raise SatelliteCallLost(server) from exc  # sent once more, never a third time
-        raise
+    return await _replay(tools, back, raw_name, args, meta)
