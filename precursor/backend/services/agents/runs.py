@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import update
+from sqlalchemy import ColumnElement, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.clock import utcnow
@@ -159,7 +159,7 @@ class RunStore:
             return run, agent
 
     async def patch_run(
-        self, run_id: int, *, unless_status: tuple[str, ...] = (), **values: Any
+        self, run_id: int, *, only_if: tuple[ColumnElement[bool], ...] = (), **values: Any
     ) -> bool:
         """Write execution state to a run and mirror it onto its agent.
 
@@ -173,9 +173,9 @@ class RunStore:
         The mirror is skipped when the run is no longer the agent's current one:
         a finished workflow step must not overwrite whatever is running now.
 
-        ``unless_status`` writes nothing when the run is in one of those
-        statuses, checked in the same statement as the write so a concurrent
-        writer can't slip between them. Returns whether the patch was written.
+        ``only_if`` writes nothing unless the run row matches those conditions,
+        checked in the same statement as the write so a concurrent writer can't
+        slip between them. Returns whether the patch was written.
         """
         if not values:
             return False
@@ -187,9 +187,7 @@ class RunStore:
             if k not in _RUN_ONLY_FIELDS and k not in _MIRRORED_RUN_FIELDS
         }
         async with SessionLocal() as session:
-            if unless_status and not await _write_unless(
-                session, run_id, unless_status, {**run_only, **mirrored}
-            ):
+            if only_if and not await _write_if(session, run_id, only_if, {**run_only, **mirrored}):
                 return False
             run = await session.get(AgentRun, run_id)
             if run is None:
@@ -222,15 +220,18 @@ class RunStore:
             await session.commit()
 
 
-async def _write_unless(
-    session: AsyncSession, run_id: int, statuses: tuple[str, ...], fields: dict[str, Any]
+async def _write_if(
+    session: AsyncSession,
+    run_id: int,
+    conditions: tuple[ColumnElement[bool], ...],
+    fields: dict[str, Any],
 ) -> bool:
-    """Write ``fields`` to the run unless it is in ``statuses``; ``True`` if it was.
+    """Write ``fields`` to the run if it matches ``conditions``; ``True`` if it did.
 
     Done before anything is read in ``session``: on SQLite a transaction that
     read first can't write after another connection committed.
     """
-    stmt = update(AgentRun).where(AgentRun.id == run_id, AgentRun.status.not_in(statuses))
+    stmt = update(AgentRun).where(AgentRun.id == run_id, *conditions)
     result = await session.execute(
         stmt.values(**fields) if fields else stmt.values(status=AgentRun.status)
     )

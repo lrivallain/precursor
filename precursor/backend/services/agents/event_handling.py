@@ -332,8 +332,8 @@ class EventHandler:
         # The watchdog takes no event lock, and the goal loop awaits (reposts,
         # artifacts) between reading the run and deciding its status: an
         # interrupt that landed meanwhile wins over that stale decision.
-        guard = ("interrupted",) if "status" in patch else ()
-        if not await m._patch_run(run_id, unless_status=guard, **patch):
+        guard = (AgentRun.status != "interrupted",) if "status" in patch else ()
+        if not await m._patch_run(run_id, only_if=guard, **patch):
             return
         after = await m._run(run_id)
         # Re-read the definition: ``_patch_run`` expired it, and the notification

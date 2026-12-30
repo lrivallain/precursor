@@ -128,6 +128,46 @@ async def test_watchdog_interrupt_just_before_the_write_wins() -> None:
     assert advanced == []
 
 
+async def test_watchdog_leaves_a_run_that_settled_after_its_read() -> None:
+    """Tearing down an earlier wedged session can take a while.
+
+    A run that ended its turn meanwhile must not be flipped to ``interrupted``:
+    the label would stick and offer a Resume with nothing to resume.
+    """
+    from types import SimpleNamespace
+
+    from precursor.backend.clock import utcnow
+
+    await _ensure_schema()
+    _agent_id, run_id = await _stalled_run()
+    advanced: list[int] = []
+    mgr = _manager(advanced)
+    disconnected: list[int] = []
+
+    async def _disconnect() -> None:
+        disconnected.append(run_id)
+
+    mgr._live[run_id] = SimpleNamespace(  # type: ignore[assignment]
+        sdk_session=SimpleNamespace(disconnect=_disconnect)
+    )
+    patch_run = mgr._patch_run
+
+    async def _settled_first(rid: int, **values):
+        if values.get("status") == "interrupted":
+            # The turn ends between the sweep's read and its write.
+            await patch_run(rid, status="idle", active_prompt=None, last_activity_at=utcnow())
+        return await patch_run(rid, **values)
+
+    mgr._patch_run = _settled_first  # type: ignore[method-assign]
+    await mgr._watchdog_sweep()
+
+    run = await _run_row(run_id)
+    assert run.status == "idle"
+    assert run.error is None
+    assert disconnected == []
+    assert run_id in mgr._live
+
+
 async def test_a_resumed_run_rests_at_idle_again() -> None:
     await _ensure_schema()
     _agent_id, run_id = await _stalled_run()
