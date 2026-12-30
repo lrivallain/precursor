@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from precursor.backend.models.base import Base, TimestampMixin
@@ -53,3 +53,6 @@ class Wakeup(Base, TimestampMixin):
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     # What the model is waiting for, shown to the user while it is paused.
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # A satellite the model waits for (#703): it wakes up as soon as that one
+    # is connected, ``wake_at`` being then the most it waits.
+    satellite: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)

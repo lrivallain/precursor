@@ -147,6 +147,10 @@ class WorkflowRunStepRead(BaseModel):
     output_tokens: int = 0
     started_at: UtcDateTime | None = None
     finished_at: UtcDateTime | None = None
+    # While ``status`` is ``waiting``: the offline satellite this attempt needs,
+    # and until when it waits for it before failing (#703).
+    waiting_for: str | None = None
+    waiting_until: UtcDateTime | None = None
 
     @model_validator(mode="before")
     @classmethod

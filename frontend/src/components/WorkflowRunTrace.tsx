@@ -18,8 +18,23 @@ import {
   gateVerdictChip,
   stepElapsed,
   traceMeta,
+  waitingDetail,
   workflowRelativeTime,
 } from "../lib/workflows";
+
+/** What a waiting attempt waits for (a satellite) and until when. */
+function WaitingDetail({ step }: { step: WorkflowRunStep }) {
+  const detail = waitingDetail(step);
+  if (!detail) return null;
+  return (
+    <span
+      className="text-[10px] text-amber-500"
+      data-tooltip="Starts as soon as this satellite connects; fails through the step's failure policy at the deadline"
+    >
+      {detail}
+    </span>
+  );
+}
 
 interface Props {
   run: WorkflowRun;
@@ -172,6 +187,7 @@ export function WorkflowRunTrace({ run, workflowId, onReplay, onOpenAgent }: Pro
                 >
                   {meta.label}
                 </span>
+                <WaitingDetail step={s} />
                 {isGate && s.gate_verdict && (
                   <span
                     className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${gateVerdictChip(s.gate_verdict)}`}

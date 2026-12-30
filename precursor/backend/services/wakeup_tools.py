@@ -25,7 +25,9 @@ SCHEDULE_DESCRIPTION = (
     "you can go on. At the given time, `prompt` is sent back to you as a new message, with "
     "the conversation's history, so write it as a note to your future self: what you were "
     "waiting for and what to check or do next. Give exactly one of `delay_seconds` "
-    "(preferred) or `at` (ISO 8601; a time without an offset is UTC). After scheduling, "
+    "(preferred) or `at` (ISO 8601; a time without an offset is UTC). To wait for a "
+    "satellite that is offline, give its name as `satellite`: you are woken up as soon as "
+    "it is back, the time being then the most you wait. After scheduling, "
     "end your turn with a short note telling the user what you are waiting for. A "
     "conversation holds one wakeup; scheduling again replaces it."
 )
@@ -45,6 +47,10 @@ SCHEDULE_PARAMETERS: dict[str, Any] = {
         "reason": {
             "type": "string",
             "description": "What you are waiting for, shown to the user while paused.",
+        },
+        "satellite": {
+            "type": "string",
+            "description": "A satellite to wait for: wake up as soon as it is back online.",
         },
     },
     "required": ["prompt"],
@@ -83,6 +89,7 @@ async def run_wakeup_tool(
                 wake_at=wake_at,
                 prompt=str(arguments.get("prompt") or ""),
                 reason=str(arguments.get("reason") or "") or None,
+                satellite=str(arguments.get("satellite") or "") or None,
             )
         except (wakeups.WakeupError, TypeError, ValueError) as exc:
             return {"error": str(exc)}

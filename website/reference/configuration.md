@@ -298,6 +298,11 @@ An unknown key is an error, not ignored. The satellite's own area,
 `http://[::1]:<port>/_satellite/`, edits this file (and pauses sharing)
 without opening it by hand.
 
+On the gateway, **Settings → Workflows** sets how long a workflow step waits
+for an offline satellite it names (`workflows_satellite_wait_seconds`, default
+`3600`, `0` = it doesn't wait, at most 7 days); a conversation's own wait is
+the time it gives its [wakeup](/features/scheduler#waiting-for-a-satellite).
+
 ### Sub-sessions
 
 Set in **Settings → System → Sub-sessions**; they apply to the `sessions` capability:

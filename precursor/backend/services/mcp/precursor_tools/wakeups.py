@@ -33,6 +33,7 @@ async def schedule_wakeup(
     delay_seconds: float | None = None,
     at: str | None = None,
     reason: str | None = None,
+    satellite: str | None = None,
 ) -> dict[str, Any]:
     """Pause a conversation and wake yourself up later.
 
@@ -43,10 +44,18 @@ async def schedule_wakeup(
     ``conversation_id`` is your own id (an agent's is in its instructions).
     Give exactly one of ``delay_seconds`` (preferred, 10 s to 30 days) or ``at``
     (ISO 8601; no offset means UTC). ``reason`` is shown to the user while the
-    conversation is paused. After scheduling, end your turn. One wakeup per
+    conversation is paused. To wait for an offline satellite, name it in
+    ``satellite``: you are woken up as soon as it is back, the time being then
+    the most you wait. After scheduling, end your turn. One wakeup per
     conversation: scheduling again replaces it.
     """
-    arguments = {"prompt": prompt, "delay_seconds": delay_seconds, "at": at, "reason": reason}
+    arguments = {
+        "prompt": prompt,
+        "delay_seconds": delay_seconds,
+        "at": at,
+        "reason": reason,
+        "satellite": satellite,
+    }
     return await _run(conversation_id, wakeup_tools.SCHEDULE_WAKEUP, arguments)
 
 

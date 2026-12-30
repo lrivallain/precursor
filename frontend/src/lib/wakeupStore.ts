@@ -61,9 +61,17 @@ export function wakeupCountdown(wakeAt: string, now: number = Date.now()): strin
   return `in ${Math.round(hours / 24)} days`;
 }
 
+/** When it wakes up: "wakes up in 12 min", or "waits for mac, at most in 1 h". */
+export function wakeupWhen(wakeup: Wakeup, now: number = Date.now()): string {
+  const countdown = wakeupCountdown(wakeup.wake_at, now);
+  return wakeup.satellite
+    ? `waits for ${wakeup.satellite}, at most ${countdown}`
+    : `wakes up ${countdown}`;
+}
+
 /** The hover hint of a paused conversation. */
 export function wakeupHint(wakeup: Wakeup, now: number = Date.now()): string {
   const at = new Date(wakeup.wake_at).toLocaleString();
-  const head = `Paused: wakes up ${wakeupCountdown(wakeup.wake_at, now)} (${at})`;
+  const head = `Paused: ${wakeupWhen(wakeup, now)} (${at})`;
   return wakeup.reason ? `${head}\n${wakeup.reason}` : head;
 }

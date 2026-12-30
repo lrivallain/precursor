@@ -107,6 +107,22 @@ changed in **Settings → Workflows**). A step running longer is cancelled and p
 through its failure policy. Set one on any scheduled pipeline, or a hung step
 keeps it `running` forever.
 
+### Waiting for a satellite
+
+A step whose **Servers** row names a [satellite](/features/gateway) that is
+offline doesn't start: its trace shows **Waiting** "for mac · until 14:05",
+and it starts as soon as the satellite reconnects. If it is still offline at
+the deadline, the step fails ("mac stayed offline") through its failure
+policy; a retry waits again. How long it waits is set in **Settings →
+Workflows** (60 minutes by default, `0` = don't wait: the step runs at once
+and its calls to the satellite answer that it is offline).
+
+- Only a satellite the step names counts: a step on **All** servers never
+  waits, since it can't say which machine it will need.
+- The stall watchdog doesn't count the wait: it starts counting once the step
+  runs.
+- A paused run keeps its step waiting; cancelling the run drops it.
+
 ## Getting a stopped run moving again
 
 | The run is… | Do this |

@@ -24,7 +24,9 @@ class SatelliteOffline(RuntimeError):
     def __init__(self, name: str) -> None:
         super().__init__(
             f"Satellite '{name}' is offline: its machine is off, asleep or not connected "
-            "to this gateway. Nothing was sent to it; try again once it is back."
+            "to this gateway. Nothing was sent to it; try again once it is back. Outside a "
+            f"workflow step, to wait for it, schedule a wakeup with satellite='{name}' and "
+            "end your turn: you are woken up as soon as it reconnects."
         )
 
 

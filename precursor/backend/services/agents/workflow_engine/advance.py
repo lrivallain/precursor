@@ -267,6 +267,10 @@ async def _consume_trace(
     open_trace = await _open_run_step(session, run_id, current.position, current.agent_id)
     if open_trace is None:
         return False
+    if open_trace.status == "waiting":
+        # Not started (it waits for a satellite): no turn that ends can be its
+        # own, so none may complete it (#703).
+        return False
     return not (entered_at is not None and _started_after(open_trace, entered_at))
 
 
