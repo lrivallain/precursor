@@ -42,6 +42,11 @@ from precursor.backend.services.agents.workflow_engine.context import (
     _run_input,
 )
 from precursor.backend.services.agents.workflow_engine.output import _cap_output_summary
+from precursor.backend.services.agents.workflow_engine.satellite_wait import (
+    WAITING,
+    cancel_pending,
+    hold,
+)
 
 
 async def _begin_run(
@@ -137,6 +142,9 @@ async def _supersede_open_run_steps(session: AsyncSession, run_id: int, position
         .all()
     )
     for row in rows:
+        if row.status == WAITING and row.agent_run_id is not None:
+            # Its run never started (a paused run resumed): close it too.
+            cancel_pending(await session.get(AgentRun, row.agent_run_id))
         row.status = "superseded"
         row.finished_at = row.started_at or utcnow()
 
@@ -237,6 +245,8 @@ async def _launch_step(
         return
 
     run_id = workflow.current_run_id
+    agent = await session.get(AgentSession, agent_id)
+    previous_run_id = agent.current_run_id if agent is not None else None
     agent_run = await _open_agent_run(session, agent_id, workflow, step, workflow_run_id=run_id)
     if agent_run is None:
         return
@@ -273,6 +283,11 @@ async def _launch_step(
         session.add(run_step)
         await session.flush()
         agent_run.workflow_run_step_id = run_step.id
+        if await hold(session, run_step, agent_run, previous_run_id):
+            # A satellite it needs is offline: it starts once that one is back.
+            await session.commit()
+            await _publish(workflow)
+            return
     await session.commit()
     manager.enqueue(manager.start_task(agent_id, extra_context=context, run_id=agent_run.id))
 

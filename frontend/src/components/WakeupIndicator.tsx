@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useIsVisibleTab } from "../lib/tabContext";
 import { AlarmClockOff, PauseCircle, Play } from "lucide-react";
 import { useBusyAction } from "../lib/useBusyAction";
-import { useWakeup, wakeupCountdown, wakeupHint, wakeupStore, type WakeupKind } from "../lib/wakeupStore";
+import { useWakeup, wakeupHint, wakeupStore, wakeupWhen, type WakeupKind } from "../lib/wakeupStore";
 
 interface Target {
   kind: WakeupKind;
@@ -52,7 +52,7 @@ export function WakeupBanner({ kind, id }: Target) {
     >
       <PauseCircle size={14} className="shrink-0 text-amber-500" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate" data-tooltip={`Wake-up prompt:\n${wakeup.prompt}`}>
-        Paused · wakes up {wakeupCountdown(wakeup.wake_at, now)}
+        Paused · {wakeupWhen(wakeup, now)}
         {wakeup.reason ? ` · ${wakeup.reason}` : ""}
       </span>
       {action.error && <span className="shrink-0 text-red-500">{action.error}</span>}

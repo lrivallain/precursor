@@ -517,6 +517,10 @@ class WorkflowRunStep(Base, TimestampMixin):
 
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # While ``status`` is ``waiting`` (#703): the offline satellite this attempt
+    # needs before its agent starts, and until when it waits for it.
+    waiting_for: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    waiting_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     run: Mapped[WorkflowRun] = relationship(
         "WorkflowRun", back_populates="step_runs", foreign_keys=[run_id]

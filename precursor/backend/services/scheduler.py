@@ -190,9 +190,14 @@ class Scheduler:
         unattended pipeline can't sit in ``running`` forever behind a hung turn.
         """
         from precursor.backend.services.agents import workflow as workflow_svc
+        from precursor.backend.services.agents.workflow_engine.satellite_wait import (
+            release_waiting,
+        )
 
         async with SessionLocal() as session:
             swept = await workflow_svc.sweep_stalled_steps(session, manager)
+            # Steps waiting for a satellite: back by now, or out of time (#703).
+            await release_waiting(session, manager)
         if swept:
             logger.info("Workflow watchdog intervened in %s stalled step(s)", swept)
 

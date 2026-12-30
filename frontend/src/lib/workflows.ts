@@ -64,6 +64,8 @@ const TRACE_TO_STATE: Record<string, WorkflowStepState> = {
   skipped: "done",
   failed: "failed",
   blocked: "active",
+  // Held until a satellite it needs is back: the run sits on it.
+  waiting: "active",
   // An attempt abandoned before it ran (a duplicate entry, or a row left open by
   // a process that died mid-step). It says nothing about the step's outcome.
   superseded: "pending",
@@ -424,6 +426,12 @@ const TRACE_META: Record<string, TraceMeta> = {
     text: "text-muted",
     chip: "bg-muted/20 text-muted",
   },
+  waiting: {
+    label: "Waiting",
+    dot: "bg-amber-500",
+    text: "text-amber-500",
+    chip: "bg-amber-500/15 text-amber-500",
+  },
 };
 
 const TRACE_FALLBACK: TraceMeta = {
@@ -439,7 +447,18 @@ export function traceMeta(status: string): TraceMeta {
 
 // A step-attempt trace is "finished" (its output is final).
 export function traceIsDone(step: WorkflowRunStep): boolean {
-  return step.status !== "running";
+  return step.status !== "running" && step.status !== "waiting";
+}
+
+/** "for mac · until 14:05": what a waiting attempt waits for, and its deadline
+ *  (with its date when that isn't today: a wait may last days). */
+export function waitingDetail(step: WorkflowRunStep, now: Date = new Date()): string | null {
+  if (step.status !== "waiting" || !step.waiting_for) return null;
+  if (!step.waiting_until) return `for ${step.waiting_for}`;
+  const at = new Date(step.waiting_until);
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const day = at.toDateString() === now.toDateString() ? "" : `${at.toLocaleDateString()} `;
+  return `for ${step.waiting_for} · until ${day}${time}`;
 }
 
 // Run-level badge (reuses the workflow status palette where names align, adds a

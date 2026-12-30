@@ -135,3 +135,12 @@ marked **⏰ Self wake-up**, and the model carries on with the whole history.
   run again.
 - A woken-up turn runs unattended, like a scheduled one: tool calls your
   [approval policy](/features/approvals) holds back are parked for you.
+
+### Waiting for a satellite
+
+A call to a [satellite](/features/gateway) that is offline answers so at once,
+and tells the model it can wait for it. Given `satellite` (its name), a
+wakeup fires **as soon as that satellite reconnects**, and at its time at the
+latest: the time is then the most it waits. The wake-up message says which:
+the satellite is back, or the wait ran out with it still offline. The banner
+reads "waits for mac, at most in 2 h". Only paired satellites can be named.

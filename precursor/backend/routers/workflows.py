@@ -81,7 +81,7 @@ def _cap_default(enabled: bool) -> bool | None:
 # and the ones that mean "the run is sitting here right now". Mirrors the
 # frontend's `runProgress` so the gallery bar and the board agree.
 _RUN_STEP_DONE_STATUSES = frozenset({"completed", "passed"})
-_RUN_STEP_ACTIVE_STATUSES = frozenset({"running", "awaiting_approval", "blocked"})
+_RUN_STEP_ACTIVE_STATUSES = frozenset({"running", "awaiting_approval", "blocked", "waiting"})
 
 
 async def _webhook_input(request: Request) -> str | None:

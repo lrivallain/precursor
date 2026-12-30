@@ -546,22 +546,17 @@ export interface WorkflowRunStep {
   kind: WorkflowStepKind;
   label: string | null;
   agent_id: number | null;
-  /**
-   * The specific execution of that agent this attempt drove. Agents are shared,
-   * so the attempt's status, spend and artifacts belong to the run, not the
-   * agent row — this is the handle that ties the trace to them.
-   */
+  /** The execution of that agent this attempt drove (agents are shared: its spend is the run's). */
   agent_run_id: number | null;
   /** True when that agent is private to its step, so it isn't in the Agents list. */
   agent_inline: boolean;
   attempt: number;
-  /**
-   * True when an operator re-ran this step on its own, out of band, on the same
-   * input a previous attempt saw. Not a turn the pipeline drove — nothing
-   * advanced when it ended.
-   */
+  /** An operator's out-of-band re-run on a previous attempt's input: nothing advanced after it. */
   replay: boolean;
   status: string;
+  /** While ``status`` is "waiting": the offline satellite it needs, and until when it waits. */
+  waiting_for: string | null;
+  waiting_until: string | null;
   input_context: string | null;
   output_summary: string | null;
   gate_verdict: string | null;
@@ -1128,6 +1123,7 @@ export interface Settings extends Pick<Api.SettingsRead, PickedFields | "stt_azu
   workflows_default_use_skills: boolean;
   workflows_default_use_memory: boolean;
   workflows_default_step_timeout_seconds: number;
+  workflows_satellite_wait_seconds: number; // a step's wait for an offline satellite (0 = none)
   // Folder backup (DB + blobs) into a user-picked directory, e.g. a
   // OneDrive-synced folder. Last-run fields are read-only status.
   backup_enabled: boolean;
@@ -1211,6 +1207,7 @@ export interface SettingsUpdate extends Partial<Pick<Api.SettingsRead, PickedFie
   workflows_default_use_skills?: boolean;
   workflows_default_use_memory?: boolean;
   workflows_default_step_timeout_seconds?: number;
+  workflows_satellite_wait_seconds?: number;
   backup_enabled?: boolean;
   backup_dir?: string;
   backup_retention?: number;

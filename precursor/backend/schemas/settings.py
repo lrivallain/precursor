@@ -168,6 +168,8 @@ class SettingsPayload(BaseModel):
     workflows_default_use_skills: bool | None = None
     workflows_default_use_memory: bool | None = None
     workflows_default_step_timeout_seconds: int | None = None
+    # How long a step waits for an offline satellite it needs (0 = it doesn't).
+    workflows_satellite_wait_seconds: int | None = Field(default=None, ge=0, le=7 * 24 * 3600)
     # Folder backup (services/backup.py) — copy the DB + blob store into a
     # user-picked directory (e.g. a OneDrive-synced folder) on a daily cadence.
     backup_enabled: bool | None = None
@@ -331,6 +333,8 @@ class SettingsRead(BaseModel):
     workflows_default_use_skills: bool = True
     workflows_default_use_memory: bool = True
     workflows_default_step_timeout_seconds: int = 0
+    # How long a step waits for an offline satellite it needs (0 = it doesn't).
+    workflows_satellite_wait_seconds: int = 3600
     # Folder backup (services/backup.py): the enabled preference, target folder,
     # snapshot retention, and read-only last-run state for the UI.
     backup_enabled: bool = False

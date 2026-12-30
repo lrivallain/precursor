@@ -37,12 +37,52 @@ function clampDays(raw: string): number {
   return Math.min(3650, Math.max(0, Math.round(Number(raw) || 0)));
 }
 
+type MinutesKey = "workflows_default_step_timeout_seconds" | "workflows_satellite_wait_seconds";
+
+/** A duration setting edited in whole minutes, saved in seconds on blur. */
+function MinutesInput({
+  settingKey,
+  seconds,
+  busy,
+  onSave,
+  max,
+}: {
+  settingKey: MinutesKey;
+  seconds: number;
+  busy: boolean;
+  onSave: (update: Record<string, number>) => Promise<void>;
+  max?: number;
+}) {
+  const settings = useSettings();
+  const minutesOf = (raw: string) =>
+    Math.min(max ?? Infinity, Math.max(0, Math.round(Number(raw) || 0)));
+  return (
+    <div className="flex items-center gap-2">
+      <input
+        type="number"
+        min={0}
+        max={max}
+        step={1}
+        disabled={busy}
+        value={Math.max(0, Math.round(seconds / 60))}
+        onChange={(e) => {
+          if (settings) settingsStore.set({ ...settings, [settingKey]: minutesOf(e.target.value) * 60 });
+        }}
+        onBlur={(e) => void onSave({ [settingKey]: minutesOf(e.target.value) * 60 })}
+        className="w-20 rounded border border-border bg-surface px-2 py-1 text-[12px]"
+      />
+      <span className="text-[12px] text-muted">minutes</span>
+    </div>
+  );
+}
+
 export function WorkflowsSettings({ onOpenMigration }: { onOpenMigration?: () => void } = {}) {
   const settings = useSettings();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const timeoutSeconds = settings?.workflows_default_step_timeout_seconds ?? 0;
+  const satelliteWaitSeconds = settings?.workflows_satellite_wait_seconds ?? 3600;
   const agentsEnabled = settings?.agents_enabled ?? false;
   const stepRetentionDays = settings?.workflow_step_retention_days ?? 30;
 
@@ -63,9 +103,9 @@ export function WorkflowsSettings({ onOpenMigration }: { onOpenMigration?: () =>
       <div className="flex items-start gap-2">
         <WorkflowIcon size={16} className="mt-0.5 text-accent" />
         <p className="text-[12px] text-muted">
-          Defaults for new workflows and their steps. Every one of these can be
-          overridden on an individual workflow or step — this only sets the
-          starting point.
+          Defaults for new workflows and their steps, which can be overridden on
+          an individual workflow or step, and how long a step waits for an
+          offline satellite.
         </p>
       </div>
 
@@ -106,33 +146,37 @@ export function WorkflowsSettings({ onOpenMigration }: { onOpenMigration?: () =>
       <section className="space-y-2">
         <h3 className="text-sm font-medium">Stall watchdog</h3>
         <label className="block space-y-1">
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min={0}
-              step={1}
-              disabled={busy}
-              value={Math.max(0, Math.round(timeoutSeconds / 60))}
-              onChange={(e) => {
-                const minutes = Math.max(0, Number(e.target.value) || 0);
-                settingsStore.set({
-                  ...settings!,
-                  workflows_default_step_timeout_seconds: minutes * 60,
-                });
-              }}
-              onBlur={(e) => {
-                const minutes = Math.max(0, Number(e.target.value) || 0);
-                void patch({ workflows_default_step_timeout_seconds: minutes * 60 });
-              }}
-              className="w-20 rounded border border-border bg-surface px-2 py-1 text-[12px]"
-            />
-            <span className="text-[12px] text-muted">minutes</span>
-          </div>
+          <MinutesInput
+            settingKey="workflows_default_step_timeout_seconds"
+            seconds={timeoutSeconds}
+            busy={busy}
+            onSave={patch}
+          />
           <span className="block text-[11px] text-muted">
             How long a step in a new workflow may run before it&apos;s declared
             stuck: its agent is stopped and the step&apos;s failure policy applies.
             <strong className="text-fg/80"> 0 disables it</strong>, which is the
             safe default — a long-running step is not necessarily a wedged one.
+          </span>
+        </label>
+      </section>
+
+      <section className="space-y-2">
+        <h3 className="text-sm font-medium">Waiting for a satellite</h3>
+        <label className="block space-y-1">
+          <MinutesInput
+            settingKey="workflows_satellite_wait_seconds"
+            seconds={satelliteWaitSeconds}
+            busy={busy}
+            onSave={patch}
+            max={7 * 24 * 60}
+          />
+          <span className="block text-[11px] text-muted">
+            How long a step whose tools name a satellite waits for it while it is
+            offline. The step starts as soon as the satellite connects, and fails
+            through its failure policy once this time is up.
+            <strong className="text-fg/80"> 0 runs it at once</strong>: its calls to
+            that satellite then answer that it is offline.
           </span>
         </label>
       </section>

@@ -22,4 +22,6 @@ class WakeupRead(BaseModel):
     wake_at: UtcDateTime
     prompt: str
     reason: str | None = None
+    # The satellite it waits for (it wakes up as soon as that one is back).
+    satellite: str | None = None
     created_at: UtcDateTime

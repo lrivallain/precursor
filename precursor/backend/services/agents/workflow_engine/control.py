@@ -31,6 +31,7 @@ from precursor.backend.services.agents.workflow_engine.common import (
     _prev_runnable_idx,
     _publish,
     _step_label,
+    _workflow_lock,
 )
 from precursor.backend.services.agents.workflow_engine.steps import (
     _advance_from,
@@ -44,14 +45,18 @@ from precursor.backend.services.agents.workflow_engine.steps import (
 async def pause_workflow(session: AsyncSession, workflow_id: int) -> Workflow | None:
     """Hold a running workflow between steps (the active agent keeps its turn;
     advancement is suppressed while paused)."""
-    workflow = await _load_workflow(session, workflow_id)
-    if workflow is None:
-        return None
-    if workflow.status == "running":
-        workflow.status = "paused"
-        await session.commit()
-        await _publish(workflow)
-    return workflow
+    # Under the advance lock: a satellite coming back must not start a step
+    # the user is pausing (``satellite_wait``).
+    async with _workflow_lock(workflow_id):
+        session.expire_all()
+        workflow = await _load_workflow(session, workflow_id)
+        if workflow is None:
+            return None
+        if workflow.status == "running":
+            workflow.status = "paused"
+            await session.commit()
+            await _publish(workflow)
+        return workflow
 
 
 async def resume_workflow(
@@ -69,6 +74,16 @@ async def resume_workflow(
     question. Supplying guidance injects the answer into the step's kickoff so
     the retry can actually get past it.
     """
+    # Under the advance lock, like ``pause_workflow``: a satellite coming back
+    # must not start the step's waiting attempt while resume re-drives it.
+    async with _workflow_lock(workflow_id):
+        session.expire_all()
+        return await _resume_locked(session, manager, workflow_id, guidance)
+
+
+async def _resume_locked(
+    session: AsyncSession, manager: AgentManager, workflow_id: int, guidance: str | None
+) -> Workflow | None:
     workflow = await _load_workflow(session, workflow_id)
     if workflow is None:
         return None
@@ -465,6 +480,15 @@ async def cancel_workflow(
     session: AsyncSession, manager: AgentManager, workflow_id: int
 ) -> Workflow | None:
     """Stop a workflow and cancel its in-flight step agent."""
+    # Under the advance lock, like ``pause_workflow``.
+    async with _workflow_lock(workflow_id):
+        session.expire_all()
+        return await _cancel_locked(session, manager, workflow_id)
+
+
+async def _cancel_locked(
+    session: AsyncSession, manager: AgentManager, workflow_id: int
+) -> Workflow | None:
     workflow = await _load_workflow(session, workflow_id)
     if workflow is None:
         return None

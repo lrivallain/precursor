@@ -15,6 +15,7 @@ from precursor.backend.schemas.model_fallback import normalize_stored_categories
 from precursor.backend.services import cmd_runner
 from precursor.backend.services.agents import runtime as agents_runtime
 from precursor.backend.services.agents.manager import get_agent_manager
+from precursor.backend.services.agents.workflow_engine import satellite_wait
 from precursor.backend.services.app_settings import (
     DEFAULT_CHAT_AUTONAME_ENABLED,
     DEFAULT_GITHUB_REPO,
@@ -244,6 +245,7 @@ async def _agents_block(session: AsyncSession) -> dict[str, Any]:
         "workflows_default_step_timeout_seconds": await resolve_workflows_default_step_timeout(
             session
         ),
+        "workflows_satellite_wait_seconds": await satellite_wait.wait_seconds(session),
     }
 
 
