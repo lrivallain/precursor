@@ -2419,6 +2419,7 @@ export interface SettingsPayload {
   workflows_default_use_skills?: boolean | null;
   workflows_default_use_memory?: boolean | null;
   workflows_default_step_timeout_seconds?: number | null;
+  workflows_satellite_wait_seconds?: number | null;
   backup_enabled?: boolean | null;
   backup_dir?: string | null;
   backup_retention?: number | null;
@@ -2529,6 +2530,7 @@ export interface SettingsRead {
   workflows_default_use_skills: boolean;
   workflows_default_use_memory: boolean;
   workflows_default_step_timeout_seconds: number;
+  workflows_satellite_wait_seconds: number;
   backup_enabled: boolean;
   backup_dir: string;
   backup_retention: number;
@@ -3386,6 +3388,7 @@ export interface WakeupRead {
   wake_at: string;
   prompt: string;
   reason: string | null;
+  satellite: string | null;
   created_at: string;
 }
 
@@ -3582,6 +3585,8 @@ export interface WorkflowRunStepRead {
   output_tokens: number;
   started_at: string | null;
   finished_at: string | null;
+  waiting_for: string | null;
+  waiting_until: string | null;
 }
 
 export interface WorkflowScheduleUpdate {

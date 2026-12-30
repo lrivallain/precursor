@@ -26,6 +26,7 @@ from precursor.backend.services.satellites.frames import (
     REVOKED_CLOSE_CODE,
 )
 from precursor.backend.services.satellites.hub import SatelliteLink, get_hub
+from precursor.backend.services.satellites.online import on_back
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,7 @@ async def serve(ws: WebSocket, token: str, session: store.RemoteSession) -> None
         await old.close(REPLACED_CLOSE_CODE, "replaced by a newer connection")
     mark_online(link.name)
     logger.info("Satellite %s connected (version %s).", link.name, link.version or "?")
+    on_back(link.name)
     watcher = asyncio.create_task(_watch(link, token))
     try:
         await _receive(ws, link)

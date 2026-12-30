@@ -13,10 +13,11 @@ Everything here is keyed by a ``(kind, target_id)`` pair, kind being
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -110,8 +111,13 @@ async def schedule(
     wake_at: datetime,
     prompt: str,
     reason: str | None = None,
+    satellite: str | None = None,
 ) -> Wakeup:
-    """Pause a conversation until ``wake_at``, replacing any wakeup it had."""
+    """Pause a conversation until ``wake_at``, replacing any wakeup it had.
+
+    With ``satellite``, it wakes up as soon as that satellite is connected,
+    and at ``wake_at`` at the latest.
+    """
     prompt = prompt.strip()
     if not prompt:
         raise WakeupError("`prompt` must not be empty: it is what you will be woken up with.")
@@ -120,6 +126,7 @@ async def schedule(
     target = await session.get(_MODELS[kind], target_id)
     if target is None:
         raise WakeupError(f"No {kind} with id {target_id}.")
+    satellite = await _paired_satellite(session, satellite)
     run_id = await _pausable_run(session, target) if kind == "agent" else None
     wakeup = await get_wakeup(session, kind, target_id)
     if wakeup is None:
@@ -129,10 +136,48 @@ async def schedule(
     wakeup.wake_at = wake_at
     wakeup.prompt = prompt
     wakeup.reason = (reason or "").strip() or None
+    wakeup.satellite = satellite
     await session.commit()
     await session.refresh(wakeup)
     await publish_wakeup_changed()
     return wakeup
+
+
+async def _paired_satellite(session: AsyncSession, name: str | None) -> str | None:
+    """``name`` if it is a paired satellite; read from the database, so it holds
+    in the stdio server agents reach these tools through too."""
+    name = (name or "").strip()
+    if not name:
+        return None
+    from precursor.backend.services.remote_access import sessions as remote_sessions
+
+    paired = remote_sessions.satellite_names(await remote_sessions.load(session))
+    if name not in paired:
+        known = ", ".join(sorted(paired)) or "none"
+        raise WakeupError(f"No satellite named {name!r} (paired satellites: {known}).")
+    return name
+
+
+async def wake_returned(session: AsyncSession, online: Callable[[str], bool]) -> int:
+    """Make due the wakeups waiting for a satellite that is now connected."""
+    waiting = await session.execute(
+        select(Wakeup.satellite)
+        .where(Wakeup.satellite.is_not(None), Wakeup.wake_at > utcnow())
+        .distinct()
+    )
+    back = [name for name in waiting.scalars().all() if name and online(name)]
+    if not back:
+        return 0
+    result = await session.execute(
+        update(Wakeup)
+        .where(Wakeup.satellite.in_(back), Wakeup.wake_at > utcnow())
+        .values(wake_at=utcnow())
+        # Not evaluated in Python: SQLite hands back naive times to compare.
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    await publish_wakeup_changed()
+    return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
 
 async def _pausable_run(session: AsyncSession, agent: AgentSession) -> int:
@@ -188,6 +233,7 @@ async def list_pending(session: AsyncSession) -> list[WakeupRead]:
                 wake_at=wakeup.wake_at,
                 prompt=wakeup.prompt,
                 reason=wakeup.reason,
+                satellite=wakeup.satellite,
                 created_at=wakeup.created_at,
             )
         )
@@ -206,10 +252,22 @@ async def resolve_public_id(session: AsyncSession, public_id: str) -> tuple[Wake
     return None
 
 
-def wake_message(wakeup: Wakeup) -> str:
-    """The user turn a wakeup sends: marked, so nobody mistakes it for the user."""
+def wake_message(wakeup: Wakeup, satellite_online: bool | None = None) -> str:
+    """The user turn a wakeup sends: marked, so nobody mistakes it for the user.
+
+    A wakeup waiting for a satellite says whether it is back or the wait ran out.
+    """
     paused = _aware(wakeup.updated_at).strftime("%Y-%m-%d %H:%M UTC")
-    return f"⏰ Self wake-up (scheduled at {paused}): {wakeup.prompt}"
+    head = f"⏰ Self wake-up (scheduled at {paused})"
+    if wakeup.satellite:
+        name = wakeup.satellite
+        why = (
+            f"satellite '{name}' is back"
+            if satellite_online
+            else f"satellite '{name}' is still offline, the wait ran out"
+        )
+        head = f"{head}, {why}"
+    return f"{head}: {wakeup.prompt}"
 
 
 def as_dict(wakeup: Wakeup) -> dict[str, Any]:
@@ -223,6 +281,8 @@ def as_dict(wakeup: Wakeup) -> dict[str, Any]:
         "now": utcnow().isoformat(),
         "prompt": wakeup.prompt,
         "reason": wakeup.reason,
+        "satellite": wakeup.satellite,
         "note": "The conversation is paused. End your turn now; you will be woken up "
-        "with the prompt above.",
+        "with the prompt above"
+        + (f" as soon as '{wakeup.satellite}' is back." if wakeup.satellite else "."),
     }

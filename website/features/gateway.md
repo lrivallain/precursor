@@ -9,7 +9,8 @@ tools of your laptop whenever it is on.
 
 ::: warning Experimental
 Satellites ([#701](https://github.com/lrivallain/precursor/issues/701),
-[#702](https://github.com/lrivallain/precursor/issues/702)) are new. Their
+[#702](https://github.com/lrivallain/precursor/issues/702)) are new.
+Conversations and workflow steps can wait for one that is offline; their
 folders in Files and agents run on them
 ([#703](https://github.com/lrivallain/precursor/issues/703)) come later.
 :::
@@ -173,8 +174,13 @@ prompt sent from the laptop starts a chat or an agent on the gateway.
   anything your account can, so turn `commands` on only where you would run
   what the gateway's model asks.
 - **Offline, its tools stay listed.** A call then answers that the satellite
-  is offline, at once: nothing was sent, so nothing ran. A background turn or
-  a workflow step gets the same answer.
+  is offline, at once: nothing was sent, so nothing ran.
+- **Work can wait for it to come back.** A topic, chat or agent that gets
+  "offline" can [pause and wake up](/features/scheduler#waiting-for-a-satellite)
+  as soon as the satellite reconnects, rather than give up. A
+  [workflow step](/features/workflows/running#waiting-for-a-satellite) whose
+  tools name the satellite doesn't start until it is back, for up to an hour
+  by default.
 - **A call is never sent twice.** If the connection drops while a call runs,
   the answer is "outcome unknown": the command may have run, and Precursor
   doesn't retry it.

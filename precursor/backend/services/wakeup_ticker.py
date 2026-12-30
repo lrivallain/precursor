@@ -100,7 +100,11 @@ class WakeupTicker(BackgroundPoll):
         return current.scalar_one_or_none() is not None
 
     async def _scan_due(self, held: contextlib.ExitStack) -> None:
+        from precursor.backend.services.satellites.hub import get_hub
+
         async with SessionLocal() as session:
+            # A wakeup waiting for a satellite that is back is due now.
+            await wakeups.wake_returned(session, get_hub().online)
             due = await wakeups.due(session)
             woken: list[tuple[str, int, str, int | None]] = []
             consumed = False
@@ -223,8 +227,11 @@ get_wakeup_ticker = WakeupTicker.instance
 
 async def _stage(session: AsyncSession, wakeup: Wakeup) -> tuple[str, int, str, int | None]:
     """The turn a due wakeup sends; a topic's or chat's is stored with its pending turn."""
+    from precursor.backend.services.satellites.hub import get_hub
+
     kind, target_id = wakeups.target_of(wakeup)
-    message = wakeups.wake_message(wakeup)
+    back = get_hub().online(wakeup.satellite) if wakeup.satellite else None
+    message = wakeups.wake_message(wakeup, back)
     if kind == "agent":
         return kind, target_id, message, None
     row = await durable_turns.stage(

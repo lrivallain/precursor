@@ -184,7 +184,7 @@ audio is never stored.
 | **Skills** / **Roles** / **Memory** | [Skills, roles & memory](/features/skills-memory). |
 | **Collections** | [Collections](/features/collections). |
 | **Agents** | [Agents mode](/features/agents-mode) on/off and runtime, global [approval policy](/features/agents-mode/running#approval-policy-per-agent), [blueprints](/features/agents-mode/orchestration#blueprints-reusable-templates), [file-change tracking for rewind](/features/rewind#restoring-files), [timeline retention](/features/storage#why-agent-timelines-have-two-levers). |
-| **Workflows** | [Defaults for new pipelines](/features/workflows/building), step-input retention. |
+| **Workflows** | [Defaults for new pipelines](/features/workflows/building), [waiting for a satellite](/features/workflows/running#waiting-for-a-satellite), step-input retention. |
 | **Definition files** | [Definition files](/features/definitions) (WIP). |
 | **Plugins** | Installed [plugins](/features/plugins); plugins can add their own tabs. |
 | **Usage stats** | Issue counts over time and database size per table. |

@@ -295,6 +295,11 @@ the link is up, for Manager), `runtime.json` while it runs (its local URL), and
 
 An unknown key is an error, not ignored.
 
+On the gateway, **Settings → Workflows** sets how long a workflow step waits
+for an offline satellite it names (`workflows_satellite_wait_seconds`, default
+`3600`, `0` = it doesn't wait, at most 7 days); a conversation's own wait is
+the time it gives its [wakeup](/features/scheduler#waiting-for-a-satellite).
+
 ### Sub-sessions
 
 Set in **Settings → System → Sub-sessions**; they apply to the `sessions` capability:
