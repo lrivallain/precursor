@@ -98,8 +98,9 @@ async def serve(ws: WebSocket, token: str, session: store.RemoteSession) -> None
         link.retire()
         if await hub.detach(link):
             mark_offline(link.name)
-            # Its agents' connection to its CLI went with it (#703, v3d).
-            await remote_agents.link_closed(link.name)
+        # Its agents' connection to its CLI went with it, even when a newer
+        # link already replaced this one (#703, v3d).
+        await remote_agents.link_closed(link)
         logger.info("Satellite %s disconnected.", link.name)
 
 

@@ -28,8 +28,9 @@ LOST_REASON = "Satellite '{name}' went offline: its agent stopped there. Resume 
 class AgentHosts:
     def __init__(self, manager: AgentManager) -> None:
         self._manager = manager
-        # run id -> the satellite its live session is on
-        self._remote: dict[int, str] = {}
+        # run id -> the satellite its live session is on, and the client it was
+        # created with (a rebuilt client makes it stale)
+        self._remote: dict[int, tuple[str, Any]] = {}
 
     async def client_for(self, run: AgentRun) -> Any:
         """The SDK client that creates this run's session."""
@@ -70,15 +71,26 @@ class AgentHosts:
         else:
             kwargs.pop("mcp", None)
 
-    def track(self, run: AgentRun) -> None:
+    def track(self, run: AgentRun, client: Any) -> None:
         if run.satellite:
-            self._remote[run.id] = run.satellite
+            self._remote[run.id] = (run.satellite, client)
 
     def forget(self, run_id: int) -> None:
         self._remote.pop(run_id, None)
 
     def satellite_of(self, run_id: int) -> str | None:
-        return self._remote.get(run_id)
+        found = self._remote.get(run_id)
+        return found[0] if found else None
+
+    def is_stale(self, run_id: int) -> bool:
+        """A remote run whose session was made by a client that is no longer live."""
+        found = self._remote.get(run_id)
+        if found is None:
+            return False
+        from precursor.backend.services.satellites.remote_agents import runtime_of
+
+        satellite, client = found
+        return not runtime_of(satellite).serves(client)
 
     async def satellite_lost(self, name: str) -> None:
         """Its link dropped: its runs' sessions are gone. Interrupt the busy ones."""
@@ -86,7 +98,7 @@ class AgentHosts:
         from precursor.backend.services.events import publish_agent_changed
 
         m = self._manager
-        for run_id in [r for r, sat in self._remote.items() if sat == name]:
+        for run_id in [r for r, (sat, _client) in self._remote.items() if sat == name]:
             busy = (AgentRun.status.in_(("running", "needs_approval")),)
             interrupted = await m._patch_run(
                 run_id, only_if=busy, status="interrupted", error=LOST_REASON.format(name=name)

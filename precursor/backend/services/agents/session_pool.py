@@ -93,6 +93,10 @@ class SessionPool:
         live = m._live.get(run.id)
         if live is None:
             return None
+        if m._hosts.is_stale(run.id):
+            # Its satellite's CLI connection is gone: that session is dead.
+            await m._teardown_run(run.id, forget=False)
+            return None
         live.last_used = time.monotonic()
         oauth_stale = m._oauth_stale(live)
         catalog_changed = (
@@ -262,7 +266,7 @@ class SessionPool:
             model_attempts=attempted_models,
         )
         m._live[run.id] = live
-        m._hosts.track(run)
+        m._hosts.track(run, client)
         # Synchronous index so ``live_activity`` (no ``await`` available) can find
         # the run driving an agent without a DB round-trip.
         m._agent_runs[agent.id] = run.id

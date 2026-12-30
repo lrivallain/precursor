@@ -190,9 +190,15 @@ gateway.
 - **What it can reach.** `agents` is like `commands`, and more: the agent's
   shell runs anything your account can, with the agent's
   [approval policy](/features/agents-mode/running#approval-policy-per-agent)
-  deciding what it asks first (`autonomous` asks for nothing). The satellite
-  refuses a session whose folder isn't under an `agents` folder, and any MCP
-  server the gateway would make it start other than its own pipe back.
+  deciding what it asks first (`autonomous` asks for nothing): turning
+  **Agents** on trusts the gateway with your account's shell in that folder.
+  The satellite reads every message the gateway sends its CLI and refuses
+  (answering with an error) any method an agent doesn't use, a session whose
+  folder isn't under an `agents` folder or that sets anything else than the
+  gateway's usual settings (no extra folders, no plugins or hooks from disk),
+  and any MCP server other than its own pipe back. It refuses a Copilot CLI
+  that doesn't check its connection token, and stops the CLI when the link
+  drops or is paused.
 - **Its tools.** It gets `precursor`, run on the gateway through the
   satellite. The gateway's other MCP servers (and their sign-ins) are left out
   for now.
@@ -200,8 +206,8 @@ gateway.
   agent moved to another machine starts a new conversation. If the laptop
   goes offline mid-turn, the run is **interrupted** at once: resume it once
   it is back.
-- The CLI starts with the satellite's first agent and stops with the
-  satellite; it logs to `logs/copilot-cli.log` in the satellite's data
+- The CLI starts with the satellite's first agent and stops when the link
+  does; it logs to `logs/copilot-cli.log` in the satellite's data
   directory, and keeps its sessions in `copilot-home/` there.
 
 ### The laptop's own window on the gateway

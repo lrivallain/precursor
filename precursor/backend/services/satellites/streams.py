@@ -91,10 +91,19 @@ class CallMux:
                 future.set_exception(CallFailed("The link closed."))
 
 
+# What a stream's check returns: what to pass on, and what to answer the sender.
+Check = Callable[[bytes], tuple[bytes, bytes]]
+# Bytes a stream may hold for its writer before it is ended (a peer that sends
+# faster than the other end reads can't fill this process's memory).
+MAX_QUEUED_BYTES = 64 * 1024 * 1024
+
+
 @dataclass
 class _Stream:
     inbound: asyncio.Queue[bytes | None] = field(default_factory=asyncio.Queue)
     tasks: list[asyncio.Task[None]] = field(default_factory=list)
+    queued: int = 0
+    on_end: Callable[[], None] | None = None
 
 
 class StreamMux:
@@ -130,17 +139,20 @@ class StreamMux:
         stream_id: str,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
-        check: Callable[[bytes], bytes] | None = None,
+        check: Check | None = None,
+        on_end: Callable[[], None] | None = None,
     ) -> None:
         """Pump the stream both ways until either end closes.
 
-        ``check`` sees what arrives from the other side before it is written,
-        and may refuse it (raise) or hold part of it back.
+        ``check`` sees what arrives from the other side before it is written:
+        it returns what to pass on and what to answer back, or raises to end
+        the stream. ``on_end`` is told once the stream is over.
         """
         stream = self._streams.get(stream_id)
         if stream is None:
             writer.close()
             return
+        stream.on_end = on_end
         stream.tasks = [
             asyncio.create_task(self._outbound(stream_id, reader)),
             asyncio.create_task(self._inbound(stream_id, stream, writer, check)),
@@ -162,11 +174,16 @@ class StreamMux:
         stream_id: str,
         stream: _Stream,
         writer: asyncio.StreamWriter,
-        check: Callable[[bytes], bytes] | None,
+        check: Check | None,
     ) -> None:
         try:
             while (data := await stream.inbound.get()) is not None:
-                writer.write(check(data) if check is not None else data)
+                stream.queued -= len(data)
+                passed, answer = check(data) if check is not None else (data, b"")
+                if answer:
+                    encoded = base64.b64encode(answer).decode("ascii")
+                    await self._send(frames.encode("stream_data", stream=stream_id, data=encoded))
+                writer.write(passed)
                 await writer.drain()
         except Exception as exc:
             logger.info("Stream %s refused or failed: %s", stream_id, exc)
@@ -179,9 +196,15 @@ class StreamMux:
         if stream is None:
             return
         try:
-            stream.inbound.put_nowait(base64.b64decode(frame["data"], validate=True))
+            data = base64.b64decode(frame["data"], validate=True)
         except (binascii.Error, ValueError) as exc:
             raise frames.FrameError("Stream data is not base64") from exc
+        stream.queued += len(data)
+        if stream.queued > MAX_QUEUED_BYTES:
+            logger.warning("Stream %s fell too far behind; ended.", frame["stream"])
+            await self._end(str(frame["stream"]), "too much data waiting")
+            return
+        stream.inbound.put_nowait(data)
 
     def ended(self, frame: dict[str, Any]) -> None:
         """The other side closed the stream: end it here, once the data is written."""
@@ -196,6 +219,7 @@ class StreamMux:
         if stream is None:
             return
         stream.inbound.put_nowait(None)
+        _told(stream)
         with contextlib.suppress(Exception):
             fields: dict[str, Any] = {"error": error} if error else {}
             await self._send(frames.encode("stream_close", stream=stream_id, **fields))
@@ -216,3 +240,12 @@ class StreamMux:
             for task in stream.tasks:
                 task.cancel()
             self._streams.pop(stream_id, None)
+            _told(stream)
+
+
+def _told(stream: _Stream) -> None:
+    """Tell the stream's owner it is over, once."""
+    on_end, stream.on_end = stream.on_end, None
+    if on_end is not None:
+        with contextlib.suppress(Exception):
+            on_end()

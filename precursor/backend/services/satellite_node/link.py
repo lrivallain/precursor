@@ -248,6 +248,9 @@ class SatelliteLink:
             mux.close_all()
             streams.close_all()
             calls.close_all()
+            # The gateway is gone (or sharing paused): its agents stop here too,
+            # a running command with them. Their sessions stay on disk to resume.
+            await self.agents.stop()
             for task in sessions.values():
                 task.cancel()
 

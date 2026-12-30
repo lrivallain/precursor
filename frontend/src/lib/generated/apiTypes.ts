@@ -2273,6 +2273,7 @@ export interface SatelliteShare {
   path: string;
   write: boolean;
   commands: boolean;
+  agents: boolean;
 }
 
 /** What a satellite shares, as it says itself; changed only on the satellite. */

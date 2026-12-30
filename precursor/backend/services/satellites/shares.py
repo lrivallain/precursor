@@ -24,6 +24,7 @@ class Share:
     path: str
     write: bool
     commands: bool
+    agents: bool = False
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,12 @@ def _roots(payload: Any) -> tuple[Share, ...]:
     if not isinstance(payload, dict) or not isinstance(payload.get("roots"), list):
         raise ValueError("The satellite's answer has no roots.")
     return tuple(
-        Share(path=str(r["path"]), write=r.get("write") is True, commands=r.get("commands") is True)
+        Share(
+            path=str(r["path"]),
+            write=r.get("write") is True,
+            commands=r.get("commands") is True,
+            agents=r.get("agents") is True,
+        )
         for r in payload["roots"]
         if isinstance(r, dict) and isinstance(r.get("path"), str)
     )

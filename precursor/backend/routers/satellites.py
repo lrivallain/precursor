@@ -95,7 +95,8 @@ async def satellite_shares(
     return SatelliteSharesRead(
         online=shares.online,
         roots=[
-            SatelliteShare(path=r.path, write=r.write, commands=r.commands) for r in shares.roots
+            SatelliteShare(path=r.path, write=r.write, commands=r.commands, agents=r.agents)
+            for r in shares.roots
         ],
         error=shares.error,
     )

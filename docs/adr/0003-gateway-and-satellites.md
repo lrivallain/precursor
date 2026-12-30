@@ -73,6 +73,12 @@ and parked approvals.
    outside it, whatever the gateway asks. The gateway's approvals come on top
    of that policy, never instead of it. A compromised gateway gets what the
    satellites allow, not the machines.
+   A folder where the satellite lets the gateway's agents run (`agents`,
+   #703) is the one exception in degree: the satellite still checks every
+   message sent to its Copilot CLI (the methods an agent uses, a session in
+   that folder, no MCP server but its pipe back), but what the agent's shell
+   then runs there is gated by the agent's approval policy, on the gateway.
+   Allowing agents in a folder trusts the gateway with that account's shell.
 7. **A satellite is a paired device.** It pairs like a phone (one-time code
    minted by a local request on the gateway) and is trusted like one
    (ADR-0002, §7): its session also opens the gateway's UI. It is listed and

@@ -46,6 +46,8 @@ class _Pipe:
 
 
 _pipes: dict[str, _Pipe] = {}
+# The MCP servers running for each satellite's agents, stopped with its runtime.
+_servers: dict[str, set[asyncio.subprocess.Process]] = {}
 
 
 class RemoteRuntime:
@@ -76,24 +78,50 @@ class RemoteRuntime:
             self._link = link
             self._server = await asyncio.start_server(self._on_local, "127.0.0.1", 0)
             port = self._server.sockets[0].getsockname()[1]
-            self._client = _build_client(port, str(info["token"]))
-            await asyncio.wait_for(self._client.start(), START_TIMEOUT_SECONDS)
+            client = self._client = _build_client(port, str(info["token"]))
+            try:
+                await asyncio.wait_for(client.start(), START_TIMEOUT_SECONDS)
+            except Exception as exc:
+                await self._reset()  # never cache a client that didn't start
+                raise RemoteAgentsError(
+                    f"Couldn't reach satellite '{self.name}''s Copilot CLI: {exc}"
+                ) from exc
             logger.info("Connected to satellite %s's Copilot CLI.", self.name)
-            return self._client
+            return client
+
+    def serves(self, client: Any) -> bool:
+        """Whether ``client`` is this runtime's current, live client."""
+        return client is self._client and _alive(client)
 
     async def _on_local(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """The SDK connected: carry the connection to the satellite's CLI."""
-        link = self._link
+        link, client, server = self._link, self._client, self._server
+        if server is not None:
+            # The SDK's one connection: nothing else on this machine connects after it.
+            server.close()
         if link is None or get_hub().link(self.name) is not link:
             writer.close()
             return
         stream_id = new_id()
         try:
             await link.streams.open(stream_id, "cli")
-        except (ConnectionError, ValueError):
+        except Exception:
             writer.close()
             return
-        link.streams.bridge(stream_id, reader, writer)
+        link.streams.bridge(
+            stream_id, reader, writer, on_end=lambda: link.spawn(self._connection_lost(client))
+        )
+
+    async def _connection_lost(self, client: Any) -> None:
+        """The CLI connection of ``client`` ended (the CLI stopped, a refusal ended it):
+        its sessions are gone, and its busy runs are interrupted."""
+        async with self._lock:
+            if client is None or client is not self._client:
+                return  # an older client, already replaced
+            await self._reset()
+        from precursor.backend.services.agents.manager import get_agent_manager
+
+        await get_agent_manager().satellite_lost(self.name)
 
     def pipe_config(
         self, argv: list[str], env: dict[str, str] | None, cwd: str | None
@@ -122,6 +150,12 @@ class RemoteRuntime:
         self._link = None
         for token in [t for t, p in _pipes.items() if p.satellite == self.name]:
             _pipes.pop(token, None)
+        for process in _servers.pop(self.name, set()):
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+
+    def runs_on(self, link: SatelliteLink) -> bool:
+        return self._link is link
 
     async def close(self) -> None:
         async with self._lock:
@@ -171,24 +205,29 @@ async def open_pipe(link: SatelliteLink, frame: dict[str, Any]) -> None:
         await link.streams.refuse(stream_id, f"Couldn't start the MCP server: {exc}")
         return
     assert process.stdout is not None and process.stdin is not None
+    _servers.setdefault(link.name, set()).add(process)
     link.streams.bridge(stream_id, process.stdout, process.stdin)
-    link.spawn(_reap(process))
+    link.spawn(_reap(link.name, process))
 
 
-async def _reap(process: asyncio.subprocess.Process) -> None:
-    """The server ends when its stdin closes; one that lingers is stopped."""
+async def _reap(name: str, process: asyncio.subprocess.Process) -> None:
+    """The server ends when its stdin closes (or its runtime stops it)."""
     with contextlib.suppress(Exception):
         await process.wait()
+    _servers.get(name, set()).discard(process)
 
 
-async def link_closed(name: str) -> None:
-    """Satellite ``name`` went away: its CLI connection is gone, and its runs with it."""
-    runtime = _runtimes.get(name)
-    if runtime is not None:
-        await runtime.close()
+async def link_closed(link: SatelliteLink) -> None:
+    """A satellite's link closed: if its agents' CLI connection ran on it, that
+    is gone, and their busy runs are interrupted. Whether or not a newer link
+    already replaced it: a replaced link's streams end too."""
+    runtime = _runtimes.get(link.name)
+    if runtime is None or not runtime.runs_on(link):
+        return
+    await runtime.close()
     from precursor.backend.services.agents.manager import get_agent_manager
 
-    await get_agent_manager().satellite_lost(name)
+    await get_agent_manager().satellite_lost(link.name)
 
 
 async def handle_frame(link: SatelliteLink, frame: dict[str, Any]) -> None:
