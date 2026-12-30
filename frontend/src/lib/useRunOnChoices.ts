@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { agentFolders } from "./runOn";
+import { useTabInterval } from "./useTabInterval";
 import {
   satelliteFilesApi,
   satelliteListStore,
@@ -26,6 +27,8 @@ export function useRunOnChoices(satellite: string | null): RunOnChoices {
   } | null>(null);
 
   useEffect(() => void satelliteListStore.load(), []);
+  // Satellites come and go while a form stays open: keep the list current.
+  useTabInterval(() => void satelliteListStore.load(), 30_000);
 
   useEffect(() => {
     if (!satellite) return;

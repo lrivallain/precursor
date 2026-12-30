@@ -28,9 +28,12 @@ async def set_agent_host(
     agent = await _get_or_404(session, agent_id)
     if agent.status in _BUSY:
         raise HTTPException(status.HTTP_409_CONFLICT, "Stop the agent before moving it.")
-    agent.satellite, agent.satellite_folder = await checked_host(
-        session, payload.satellite, payload.folder
-    )
+    host = await checked_host(session, payload.satellite, payload.folder)
+    if host != (agent.satellite, agent.satellite_folder):
+        # Its next turn opens a run where it runs now, even after a workflow step
+        # ran it elsewhere (a step's run is not taken for a moved agent's).
+        agent.current_run_id = None
+    agent.satellite, agent.satellite_folder = host
     # Files mode: a linked agent's file says where it runs, as for its other settings.
     await definition_writer.save_agent(session, agent)
     await session.commit()

@@ -201,3 +201,48 @@ async def test_a_step_s_run_on_a_satellite_stays_its_agent_s_current_run(
         store = RunStore(SimpleNamespace(_agent_runs={}, _open_run=open_run))  # type: ignore[arg-type]
         resolved = await store.resolve_run(agent.id)
         assert resolved is not None and resolved.id == run.id
+
+
+async def test_a_large_tool_result_crosses_the_bridge() -> None:
+    """One SSE event past httpx2's 1 MiB default: the bridge uses the app's cap."""
+    from mcp.client.session import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+
+    from tests.test_mcp_sdk_v2 import _serve_sse_tool_result
+
+    text = "x" * (3 * 1024 * 1024)
+    async with _serve_sse_tool_result(text) as url:
+        argv, env = http_bridge.command(url, {})
+        server = StdioServerParameters(command=argv[0], args=argv[1:], env=env)
+        async with stdio_client(server) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            result = await session.call_tool("big", {})
+    assert result.content[0].text == text  # type: ignore[union-attr]
+
+
+async def test_moving_an_agent_leaves_its_last_run_behind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Even a workflow step's run: the next turn starts where it runs now."""
+    from precursor.backend.models import AgentRun
+
+    async with _online(monkeypatch, tmp_path) as origin:
+        agent = await _spawn()
+        async with SessionLocal() as db:
+            run = AgentRun(agent_id=agent.id, trigger="manual", status="idle")
+            db.add(run)
+            await db.flush()
+            row = await db.get(AgentSession, agent.id)
+            assert row is not None
+            row.current_run_id = run.id
+            await db.commit()
+        url = f"/api/agents/{agent.id}/host"
+        async with httpx.AsyncClient(base_url=origin) as client:
+            same = await client.put(url, json={"satellite": None})
+            assert same.status_code == 200
+            async with SessionLocal() as db:
+                assert (await db.get(AgentSession, agent.id)).current_run_id == run.id  # type: ignore[union-attr]
+            moved = await client.put(url, json={"satellite": "mac", "folder": WORK})
+            assert moved.status_code == 200
+        async with SessionLocal() as db:
+            assert (await db.get(AgentSession, agent.id)).current_run_id is None  # type: ignore[union-attr]

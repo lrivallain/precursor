@@ -42,13 +42,20 @@ async def _pump(source: Any, sink: Any, done: anyio.CancelScope) -> None:
 
 
 async def bridge(url: str, headers: dict[str, str]) -> None:
+    import httpx2
     from mcp.client.streamable_http import streamable_http_client
     from mcp.server.stdio import stdio_server
-    from mcp.shared._httpx_utils import create_mcp_http_client
+
+    # The app's own transport settings: its timeouts, and its SSE event cap (a
+    # large tool result is one event; mcp 2.2 gets the cap patched in on import).
+    from precursor.backend.services.mcp import transport
 
     async with (
-        create_mcp_http_client(headers=headers) as http,
-        streamable_http_client(url, http_client=http) as (server_read, server_write),
+        httpx2.AsyncClient(headers=headers, timeout=transport.http_timeout()) as http,
+        streamable_http_client(url, http_client=http, **transport.sse_cap()) as (
+            server_read,
+            server_write,
+        ),
         stdio_server() as (agent_read, agent_write),
         anyio.create_task_group() as tasks,
     ):

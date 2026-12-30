@@ -156,6 +156,8 @@ export function AgentSettingsPanel({
     setError(null);
     try {
       runOn.check(); // before anything is saved
+      // Moved first: a refusal (409 while it runs) then saves nothing else.
+      await runOn.persist();
       const patch: {
         title?: string;
         task?: string;
@@ -196,7 +198,6 @@ export function AgentSettingsPanel({
         await api.agents.link(agent.id, { topic_id: topicId, chat_id: null });
       }
       await persistSchedule();
-      await runOn.persist(); // a 409 while it runs: shown as the save's error
       // "Save & run" launches the (freshly saved) objective. `start` clears the
       // prior run's artifacts and replays the task, so it doubles as the "run it
       // now" action whether or not the instructions changed.

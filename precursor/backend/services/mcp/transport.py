@@ -141,6 +141,16 @@ def _post_status_recorder() -> tuple[
     return hook, lambda: last[0]
 
 
+def http_timeout() -> httpx2.Timeout:
+    """A streamable-HTTP client's timeouts: a response stream may stay open long."""
+    return httpx2.Timeout(HTTP_TIMEOUT_SECONDS, read=HTTP_SSE_READ_TIMEOUT_SECONDS)
+
+
+def sse_cap() -> dict[str, Any]:
+    """``streamable_http_client`` kwargs for our SSE event cap (mcp 2.3+; patched in on 2.2)."""
+    return {"max_sse_event_size": MCP_SSE_MAX_EVENT_BYTES} if SDK_HAS_SSE_EVENT_SIZE else {}
+
+
 @asynccontextmanager
 async def streamable_http_session(
     url: str,
@@ -156,16 +166,12 @@ async def streamable_http_session(
     ``auth`` must be an ``httpx2.Auth``: the SDK's OAuth providers subclass it,
     and an ``httpx.Auth`` would be rejected by the ``httpx2`` client.
     """
-    timeout = httpx2.Timeout(HTTP_TIMEOUT_SECONDS, read=HTTP_SSE_READ_TIMEOUT_SECONDS)
     hook, last_error_status = _post_status_recorder()
-    sse_cap: dict[str, Any] = (
-        {"max_sse_event_size": MCP_SSE_MAX_EVENT_BYTES} if SDK_HAS_SSE_EVENT_SIZE else {}
-    )
     async with (
         httpx2.AsyncClient(
-            headers=headers, auth=auth, timeout=timeout, event_hooks={"response": [hook]}
+            headers=headers, auth=auth, timeout=http_timeout(), event_hooks={"response": [hook]}
         ) as http_client,
-        streamable_http_client(url, http_client=http_client, **sse_cap) as (read, write),
+        streamable_http_client(url, http_client=http_client, **sse_cap()) as (read, write),
         _StatusTrackingSession(
             read, write, last_error_status=last_error_status, **session_kwargs
         ) as session,
