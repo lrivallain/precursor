@@ -90,8 +90,9 @@ the provider:
      (`client_id`, `redirect_uri`, `response_type`, `scope`, `state`,
      `resource` and the PKCE parameters are the flow's own and can't be
      overridden).
-   - **Authorization server**, only for a server that doesn't advertise one in
-     its OAuth metadata.
+   - **Authorization server**, optional: for a server that advertises none in
+     its OAuth metadata, or to pin the sign-in to one server. Once set, sign-in
+     and renewal only ever go there, whatever the MCP server advertises.
 3. Save, enable, then use **Sign in** on the server's card. A browser window
    opens on the provider's sign-in page; once you approve, the tokens are stored
    and renewed in the background before they expire.

@@ -43,7 +43,7 @@ export interface MCPServerStatus {
   auth_resource: string | null;
   // "oauth" only (else null/empty): the client the user registered, whether a
   // secret is stored (never the secret itself), the scopes, the extra
-  // authorization parameters and the authorization server to fall back to.
+  // authorization parameters and the authorization server it is pinned to.
   oauth_client_id: string | null;
   oauth_client_secret_set: boolean;
   oauth_scopes: string | null;

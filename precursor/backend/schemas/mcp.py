@@ -81,7 +81,7 @@ class _OAuthFields(BaseModel):
     oauth_scopes: str | None = Field(default=None, max_length=2048)
     # Added to the authorization URL (e.g. ``access_type=offline``).
     oauth_auth_params: dict[str, str] | None = None
-    # Used when the MCP server advertises no authorization server.
+    # Pins sign-in and renewal to this authorization server (empty: discovered).
     oauth_authorization_server: str | None = Field(default=None, max_length=2048)
 
     @field_validator("oauth_scopes")

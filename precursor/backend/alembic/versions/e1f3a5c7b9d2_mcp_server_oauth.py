@@ -6,7 +6,7 @@ secret), the scopes and extra authorization parameters it needs, and an
 authorization server to use when the server advertises none.
 
 Revision ID: e1f3a5c7b9d2
-Revises: e8b3d5a1c9f2
+Revises: f3c9a7e1d5b2
 Create Date: 2026-12-30 15:00:00.000000
 
 """
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "e1f3a5c7b9d2"
-down_revision: str | None = "e8b3d5a1c9f2"
+down_revision: str | None = "f3c9a7e1d5b2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

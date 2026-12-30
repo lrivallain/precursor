@@ -292,6 +292,8 @@ def test_sign_in_route_resolves_and_reinstalls_a_user_server(client: TestClient)
     manager = get_mcp_client_manager()
     before = manager.get(data["name"]).auth_provider  # type: ignore[union-attr]
 
+    manager.mark_auth_required(data["name"])  # the lapse that called for the sign-in
+
     async def _run() -> Any:
         profile = await _signin_profile(data["name"])
         async with SessionLocal() as session:
@@ -302,6 +304,7 @@ def test_sign_in_route_resolves_and_reinstalls_a_user_server(client: TestClient)
     assert profile == user_oauth.profile_of(data["name"])
     after = manager.get(data["name"]).auth_provider  # type: ignore[union-attr]
     assert after is not None and after is not before  # reads the tokens just stored
+    assert not manager.is_auth_short_circuited(data["name"])  # the probe connects for real
     client.delete(f"/api/mcp/servers/user/{data['id']}")
 
 

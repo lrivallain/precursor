@@ -42,8 +42,8 @@ def redirect_uri() -> str:
     return f"http://localhost:{get_settings().mcp_oauth_redirect_port}{DEFAULT_REDIRECT_PATH}"
 
 
-def credential_keys(row: MCPServer) -> tuple[str, str, str]:
-    """The tokens, issued-at and login-hint rows of a user server's sign-in.
+def credential_keys(row: MCPServer) -> tuple[str, str, str, str]:
+    """The tokens, issued-at, login-hint and issuer rows of a user server's sign-in.
 
     Named after what the tokens belong to, not only the server's id: SQLite hands
     a deleted server's id to the next one, and a sign-in still running when a
@@ -55,7 +55,7 @@ def credential_keys(row: MCPServer) -> tuple[str, str, str]:
         (created, row.oauth_client_id or "", row.url or "", row.oauth_authorization_server or "")
     )
     base = f"{KEY_PREFIX}{row.id}:{hashlib.sha256(identity.encode()).hexdigest()[:12]}"
-    return f"{base}:tokens", f"{base}:issued_at", f"{base}:login_hint"
+    return f"{base}:tokens", f"{base}:issued_at", f"{base}:login_hint", f"{base}:issuer"
 
 
 def normalize_scopes(raw: str | None) -> str | None:
@@ -80,7 +80,7 @@ def profile_from_row(row: MCPServer) -> OAuthProfile | None:
         return None
     if not row.oauth_client_id:
         return None
-    tokens_key, issued_at_key, login_hint_key = credential_keys(row)
+    tokens_key, issued_at_key, login_hint_key, issuer_key = credential_keys(row)
     return OAuthProfile(
         server=row.name,
         label=row.name,
@@ -91,6 +91,7 @@ def profile_from_row(row: MCPServer) -> OAuthProfile | None:
         tokens_key=tokens_key,
         issued_at_key=issued_at_key,
         login_hint_key=login_hint_key,
+        issuer_key=issuer_key,
         client_secret=row.oauth_client_secret or None,
         scopes=normalize_scopes(row.oauth_scopes),
         auth_params=tuple(sorted(decode_auth_params(row.oauth_auth_params_json).items())),
@@ -129,5 +130,7 @@ async def forget_credential(session: AsyncSession, profile: OAuthProfile) -> Non
 
     Runs in the caller's transaction, so it goes (or stays) with the server row.
     """
-    keys = (profile.tokens_key, profile.issued_at_key, profile.login_hint_key)
+    keys = [profile.tokens_key, profile.issued_at_key, profile.login_hint_key]
+    if profile.issuer_key:
+        keys.append(profile.issuer_key)
     await session.execute(delete(AppSetting).where(AppSetting.key.in_(keys)))

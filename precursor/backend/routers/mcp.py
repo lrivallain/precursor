@@ -411,6 +411,8 @@ async def _install_fresh_provider(manager: Any, profile: Any, session: AsyncSess
         manager.configure_workiq_preview(True, auth_provider=build_oauth_provider())
     elif (row := await get_row_by_name(session, name)) is not None:
         apply_to_manager(row, manager)
+        # As configure_agent365 does: the new provider may connect for real.
+        manager.clear_auth_required(name)
     await manager.retire_worker(name)
 
 

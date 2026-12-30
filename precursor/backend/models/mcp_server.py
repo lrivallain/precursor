@@ -38,8 +38,8 @@ class MCPServer(Base, TimestampMixin):
     # oauth only: the client registered with the provider (its secret is never
     # returned by the API), the scopes to request (space-separated; empty = what
     # the server advertises), extra authorization-URL parameters as a JSON
-    # dict[str, str], and the authorization server used when the MCP server
-    # advertises none.
+    # dict[str, str], and the authorization server sign-in is pinned to (empty:
+    # the one the MCP server advertises).
     oauth_client_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     oauth_client_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     oauth_scopes: Mapped[str | None] = mapped_column(Text, nullable=True)

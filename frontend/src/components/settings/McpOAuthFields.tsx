@@ -128,7 +128,7 @@ export function OAuthFields({ form, update }: { form: McpServerForm; update: Upd
           type="text"
           value={form.oauthAuthorizationServer}
           onChange={(e) => update({ oauthAuthorizationServer: e.target.value })}
-          placeholder="Only if the server doesn't advertise one"
+          placeholder="Optional: pins the sign-in to this server"
           className={INPUT}
         />
       </Field>

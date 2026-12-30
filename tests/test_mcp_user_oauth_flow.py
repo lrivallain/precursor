@@ -10,6 +10,7 @@ The browser is played by a task answering the loopback redirect.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import logging
@@ -18,7 +19,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import parse_qs, parse_qsl, urlsplit
+from urllib.parse import parse_qs, parse_qsl, unquote, urlsplit
 
 import pytest
 from mcp.shared.auth import OAuthToken
@@ -52,6 +53,9 @@ class _Provider:
     no_prm: bool = False
     as_path: str = ""
     paths: list[str] = field(default_factory=list)
+    # How the token endpoint takes the secret, and what the resource advertises.
+    auth_methods: tuple[str, ...] = ("client_secret_post",)
+    advertised: str | None = None
 
     @property
     def issuer(self) -> str:
@@ -85,21 +89,32 @@ def _metadata(provider: _Provider, path: str) -> Any:
     """Google's shapes: the resource lists its issuer with a trailing slash, and
     the issuer publishes OpenID discovery only, with a token endpoint of its own."""
     if path.startswith("/.well-known/oauth-protected-resource") and not provider.no_prm:
-        return {"resource": provider.url, "authorization_servers": [f"{provider.issuer}/"]}
+        advertised = provider.advertised or f"{provider.issuer}/"
+        return {"resource": provider.url, "authorization_servers": [advertised]}
     if path == f"/.well-known/openid-configuration{provider.as_path}":
         return {
             "issuer": provider.issuer,
             "authorization_endpoint": f"{provider.origin}/o/oauth2/v2/auth",
             "token_endpoint": f"{provider.origin}/oauth/token",
             "response_types_supported": ["code"],
-            "token_endpoint_auth_methods_supported": ["client_secret_post"],
+            "token_endpoint_auth_methods_supported": list(provider.auth_methods),
         }
     return None
 
 
-def _token(provider: _Provider, form: dict[str, str]) -> tuple[int, Any]:
+def _secret_of(provider: _Provider, form: dict[str, str], basic: bytes) -> str | None:
+    """The client secret, sent the one way this server accepts."""
+    if "client_secret_post" in provider.auth_methods:
+        return form.get("client_secret")
+    if form.get("client_secret") or not basic.startswith(b"Basic "):
+        return None
+    _client, _, secret = base64.b64decode(basic[6:]).decode().partition(":")
+    return unquote(secret)
+
+
+def _token(provider: _Provider, form: dict[str, str], basic: bytes = b"") -> tuple[int, Any]:
     provider.token_requests.append(form)
-    if form.get("client_secret") != SECRET:
+    if _secret_of(provider, form, basic) != SECRET:
         return 401, {"error": "invalid_client"}
     if form["grant_type"] == "refresh_token" and provider.rotate:
         if form["refresh_token"] != provider.refresh_token:
@@ -143,7 +158,8 @@ def _app(provider: _Provider) -> Any:
         if (metadata := _metadata(provider, path)) is not None:
             await _respond(send, 200, metadata)
         elif path == "/oauth/token":
-            await _respond(send, *_token(provider, dict(parse_qsl(body.decode()))))
+            basic = dict(scope["headers"]).get(b"authorization", b"")
+            await _respond(send, *_token(provider, dict(parse_qsl(body.decode())), basic))
         elif path == "/mcp/v1" and scope["method"] == "POST":
             auth = dict(scope["headers"]).get(b"authorization", b"")
             await _mcp(provider, send, json.loads(body or b"{}"), auth)
@@ -359,7 +375,10 @@ def test_a_secret_goes_in_basic_auth_only_when_the_server_requires_it() -> None:
 
     basic = with_supported_auth_method(client, meta(["client_secret_basic"]))
     assert basic is not None and basic.token_endpoint_auth_method == "client_secret_basic"
-    for methods in (None, ["client_secret_post", "client_secret_basic"], ["private_key_jwt"]):
+    # RFC 8414: an omitted list means client_secret_basic.
+    omitted = with_supported_auth_method(client, meta(None))
+    assert omitted is not None and omitted.token_endpoint_auth_method == "client_secret_basic"
+    for methods in (["client_secret_post", "client_secret_basic"], ["private_key_jwt"]):
         same = with_supported_auth_method(client, meta(methods))
         assert same is not None and same.token_endpoint_auth_method == "client_secret_post"
     public = client.model_copy(update={"client_secret": None})
@@ -590,3 +609,107 @@ async def test_a_second_user_sign_in_takes_the_port_over(
             for task in (abandoned, taking_over):
                 with contextlib.suppress(BaseException):
                     await task
+
+
+async def test_overlapping_renewals_present_a_rotating_token_once(
+    clean_profiles: list[Any],
+) -> None:
+    import httpx2
+
+    call = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "search"}}
+    async with _serve() as provider:
+        provider.rotate = True
+        provider.refresh_token = "refresh-0"
+        profile = _profile(provider, 9013)
+        clean_profiles.append(profile)
+        await _store_expired(profile, "refresh-0")
+        holders = [wp.build_oauth_provider(profile=profile) for _ in range(3)]
+
+        async def _use(holder: Any) -> int:
+            async with httpx2.AsyncClient(auth=holder) as client:
+                return (await client.post(provider.url, json=call)).status_code
+
+        assert await asyncio.gather(*(_use(h) for h in holders)) == [200, 200, 200]
+
+    refreshes = [r for r in provider.token_requests if r["grant_type"] == "refresh_token"]
+    assert [r["refresh_token"] for r in refreshes] == ["refresh-0"]
+
+
+async def test_a_refresh_never_goes_to_another_issuer(clean_profiles: list[Any]) -> None:
+    import httpx2
+
+    from precursor.backend.services.mcp.oauth_refresh import AuthorizationServerUnknownError
+
+    call = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "search"}}
+    async with _serve() as provider:
+        profile = _profile(provider, 9014)
+        clean_profiles.append(profile)
+        await _store_expired(profile, "refresh-1")
+        # Signed in with another server; this resource now advertises a new one.
+        async with SessionLocal() as session:
+            session.add(AppSetting(key=profile.issuer_key, value='"https://elsewhere.example"'))
+            await session.commit()
+        with pytest.raises(AuthorizationServerUnknownError):
+            async with httpx2.AsyncClient(auth=wp.build_oauth_provider(profile=profile)) as c:
+                await c.post(provider.url, json=call)
+
+    assert provider.token_requests == []
+
+
+async def test_an_entered_authorization_server_is_pinned(
+    clean_profiles: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _serve() as provider:
+        provider.as_path = "/realms/work"
+        provider.advertised = "https://unreachable.invalid/"  # what the resource says
+        profile = replace(_profile(provider, 9015), authorization_server=provider.issuer)
+        clean_profiles.append(profile)
+        urls = await _sign_in(profile, monkeypatch)
+
+    assert urlsplit(urls[0]).netloc == urlsplit(provider.origin).netloc
+    tokens = await wp.DbTokenStorage(profile).get_tokens()
+    assert tokens is not None and tokens.access_token == "good-1"
+    async with SessionLocal() as session:
+        recorded = await session.get(AppSetting, profile.issuer_key)
+    assert recorded is not None and json.loads(recorded.value) == provider.issuer
+
+
+async def test_a_basic_only_server_found_by_the_challenge_gets_basic_auth(
+    clean_profiles: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _down(*_args: Any) -> None:
+        return None  # metadata only comes from the 401 branch
+
+    monkeypatch.setattr(wp, "_discover_authorization_server", _down)
+    async with _serve() as provider:
+        provider.auth_methods = ("client_secret_basic",)
+        profile = _profile(provider, 9016)
+        clean_profiles.append(profile)
+        await _sign_in(profile, monkeypatch)
+
+    exchange = provider.token_requests[0]
+    assert "client_secret" not in exchange
+    tokens = await wp.DbTokenStorage(profile).get_tokens()
+    assert tokens is not None and tokens.access_token == "good-1"
+
+
+async def test_agents_get_no_expired_token_that_cannot_be_renewed(
+    clean_profiles: list[Any],
+) -> None:
+    from precursor.backend.services.agents.mcp_config import oauth_bearer_header
+
+    async with _serve() as provider:
+        profile = _profile(provider, 9017)
+        clean_profiles.append(profile)
+        user_oauth.register(profile.server, profile)
+        storage = wp.DbTokenStorage(profile)
+        await storage.set_tokens(
+            OAuthToken(access_token="stale", token_type="Bearer", expires_in=3600)
+        )
+        async with SessionLocal() as session:
+            row = await session.get(AppSetting, profile.issued_at_key)
+            assert row is not None
+            row.value = json.dumps((datetime.now(UTC) - timedelta(hours=2)).isoformat())
+            await session.commit()
+
+        assert await oauth_bearer_header(profile.server) is None

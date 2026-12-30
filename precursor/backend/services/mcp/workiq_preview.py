@@ -1362,8 +1362,8 @@ async def _discover_authorization_server(
     resource metadata to find the authorization server, then RFC 8414 / OpenID
     discovery to describe it — using the SDK's URL builders and parsers so the
     fallback ordering stays identical. Returns ``None`` on any failure, which
-    leaves the SDK's existing behaviour untouched. ``authorization_server`` is
-    used when the resource advertises none (a user server's own setting).
+    leaves the SDK's existing behaviour untouched. ``authorization_server`` pins
+    the server (a user server's own setting): the resource's metadata is skipped.
     """
     key = f"{server_url} {authorization_server}" if authorization_server else server_url
     async with _ASM_CACHE_LOCK:
@@ -1380,6 +1380,8 @@ async def _discover_authorization_server(
             ):
                 auth_server_url = authorization_server
                 for url in build_protected_resource_metadata_discovery_urls(None, server_url):
+                    if authorization_server:
+                        break  # pinned: what the resource advertises doesn't count
                     response = await client.send(create_oauth_metadata_request(url))
                     prm = await handle_protected_resource_response(response)
                     if prm and prm.authorization_servers:
@@ -1551,8 +1553,8 @@ class _WorkIQOAuthClientProvider(StoredTokenAdoption, OAuthClientProvider):
 
     async def _initialize(self) -> None:
         await super()._initialize()
-        if self._profile.authorization_server and self.context.auth_server_url is None:
-            # Used unless the server's own metadata names one (the SDK's 401 branch).
+        if self._profile.authorization_server and not self._profile.entra:
+            # Pinned: the SDK's 401 branch keeps it too (_select_authorization_server).
             self.context.auth_server_url = self._profile.authorization_server
         await self._seed_authorization_server()
         self.context.client_info = with_supported_auth_method(
@@ -1879,6 +1881,10 @@ async def resolve_workiq_bearer_token(
         )
         return None
     expiry = await _stored_token_expiry(tokens, profile)
+    if not profile.entra and expiry is not None and expiry <= datetime.now(UTC):
+        # Expired and not renewable, yet the server let the session in anyway.
+        auth_trace.record(profile.server, "only an expired token is left", caller=caller)
+        return None
     auth_trace.record(
         profile.server,
         "silent renewal produced a usable token",

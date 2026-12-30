@@ -80,8 +80,12 @@ class OAuthProfile:
     # ``access_type=offline``); they win over every other value but the
     # :data:`RESERVED_AUTH_PARAMS`.
     auth_params: tuple[tuple[str, str], ...] = ()
-    # The authorization server to use when the MCP server advertises none.
+    # The authorization server this credential is pinned to: discovery, sign-in
+    # and renewal use it whatever the MCP server advertises.
     authorization_server: str | None = None
+    # Where the issuer of the current tokens is recorded at sign-in, so a refresh
+    # only ever goes back to it (user servers; ``None`` for the built-ins).
+    issuer_key: str | None = None
     # Entra's conventions: ask for ``offline_access`` (Entra's refresh token) and
     # drop the ``prompt=consent`` the SDK adds for it. Other providers get the
     # authorization URL as the SDK and the profile build it.
@@ -123,7 +127,10 @@ def with_supported_auth_method(
     """
     if client is None or not client.client_secret or metadata is None:
         return client
-    supported = metadata.token_endpoint_auth_methods_supported or []
+    # RFC 8414 §2: an omitted list means ``client_secret_basic``.
+    supported = metadata.token_endpoint_auth_methods_supported
+    if supported is None:
+        supported = ["client_secret_basic"]
     if "client_secret_post" in supported or "client_secret_basic" not in supported:
         return client
     return client.model_copy(update={"token_endpoint_auth_method": "client_secret_basic"})
