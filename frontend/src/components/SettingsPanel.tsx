@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { SidebarTabs } from "./SidebarTabs";
 import { SkillsTab } from "./SkillsTab";
@@ -39,7 +39,7 @@ import { useSystemSettings } from "./settings/useSystemSettings";
 import { usePrivacySettings } from "./settings/usePrivacySettings";
 import { PluginSettingsPage } from "./settings/PluginSettingsPage";
 import { SatelliteTab } from "./settings/SatelliteTab";
-import { useSatelliteDirty, useSatelliteHere } from "../lib/satelliteProbe";
+import { useSatelliteHere } from "../lib/satelliteProbe";
 
 // Every tab's state lives here, above the tab components: only the active tab
 // is mounted, but its edits must survive switching tabs and one Save sends all.
@@ -126,7 +126,7 @@ const TAB_CONTENT: Record<CoreCategory, (ctx: TabContext) => ReactNode> = {
   privacy: ({ tabs }) => <PrivacyTab s={tabs.privacy} />,
   system: ({ tabs: { system } }) =>
     system.sys && <SystemTab sys={system.sys} setSys={system.setSys} dockerAvailable={system.dockerAvailable} />,
-  // Rendered apart (kept mounted across tabs, so its frame keeps its draft).
+  // Rendered apart (kept mounted across tabs, so it keeps its draft).
   satellite: () => null,
 };
 
@@ -139,7 +139,7 @@ export function SettingsPanel({ onClose: closeNow, initialCategory, onCollection
   const loaded = useLoadedSettings();
   const tabs = useSettingsTabs(loaded);
   const satellite = useSatelliteHere();
-  const satelliteDirty = useSatelliteDirty(satellite);
+  const [satelliteDirty, setSatelliteDirty] = useState(false);
   const form = useSettingsForm({
     loaded,
     sections: Object.values(tabs).map((tab) => tab.section),
@@ -187,8 +187,8 @@ export function SettingsPanel({ onClose: closeNow, initialCategory, onCollection
           <div className="flex-1 overflow-y-auto p-6 space-y-6 min-w-0">
             {tabContent(category, { tabs, loaded, setCategory, onCollectionsChanged })}
             {satellite && (
-              <div hidden={category !== "satellite"} className="h-full">
-                <SatelliteTab />
+              <div hidden={category !== "satellite"}>
+                <SatelliteTab onDirty={setSatelliteDirty} />
               </div>
             )}
             {activePluginPage && (
