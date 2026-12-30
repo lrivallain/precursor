@@ -200,21 +200,35 @@ function Limits({ area, policy }: { area: SatelliteArea; policy: Policy }) {
 }
 
 function SaveBar({ area }: { area: SatelliteArea }) {
+  // Asked on the page: in a frame (Settings), browsers block window.confirm.
+  const [confirming, setConfirming] = useState(false);
   const invalid = (Object.keys(LIMITS) as LimitKey[]).some((k) => limitProblem(k, area.draft![k]));
   const save = () => {
-    if (area.wouldRemoveAll && !window.confirm("Stop sharing every folder with the gateway?")) return;
+    if (area.wouldRemoveAll && !confirming) return setConfirming(true);
+    setConfirming(false);
     area.save();
   };
   return (
-    <footer className="flex items-center justify-end gap-3 border-t border-border pt-4">
-      {area.error && <p className="flex-1 text-xs text-red-500">{area.error}</p>}
-      <span className="text-xs text-muted break-all">{area.state!.policy_file}</span>
-      <button type="button" className="text-xs underline" disabled={!area.changed || area.busy} onClick={area.discard}>
-        Discard
-      </button>
-      <button type="button" className={BUTTON} disabled={!area.savable || invalid || area.busy} onClick={save}>
-        Save
-      </button>
+    <footer className="space-y-2 border-t border-border pt-4">
+      {confirming && (
+        <p role="alert" className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+          <TriangleAlert size={12} className="shrink-0" />
+          This stops sharing every folder with the gateway. Save again to confirm.
+          <button type="button" className="underline" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+        </p>
+      )}
+      <div className="flex items-center justify-end gap-3">
+        {area.error && <p className="flex-1 text-xs text-red-500">{area.error}</p>}
+        <span className="text-xs text-muted break-all">{area.state!.policy_file}</span>
+        <button type="button" className="text-xs underline" disabled={!area.changed || area.busy} onClick={area.discard}>
+          Discard
+        </button>
+        <button type="button" className={BUTTON} disabled={!area.savable || invalid || area.busy} onClick={save}>
+          {confirming ? "Stop sharing everything" : "Save"}
+        </button>
+      </div>
     </footer>
   );
 }

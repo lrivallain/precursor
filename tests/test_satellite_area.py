@@ -246,3 +246,11 @@ def test_with_the_ui_on_ipv6_the_area_is_not_framed() -> None:
 
     # CSP can't name an IPv6 literal: refuse framing rather than allow everyone.
     assert frame_policy("http://[::1]:9002") == b"frame-ancestors 'self'"
+
+
+async def test_a_page_opened_by_another_name_is_not_offered_the_frame(tmp_path: Path) -> None:
+    client, _gateway, _link = _setup(tmp_path)
+    async with client:
+        named = await client.get(_on(UI, PROBE_PATH), headers={"Host": f"localhost:{PORT}"})
+    # The area lets only the UI's own origin frame it: this page gets the link.
+    assert named.json()["embeddable"] is False

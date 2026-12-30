@@ -1,7 +1,7 @@
 // Whether this page runs through a satellite (ADR-0003 §16), and where its own
 // area is. Only a satellite's proxy answers the probe; the gateway itself has
 // no such path. One request per window.
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Emitter } from "./externalStore";
 
 export interface SatelliteHere {
@@ -13,6 +13,31 @@ export interface SatelliteHere {
 }
 
 export const PROBE_PATH = "/_satellite-probe";
+/** The message the area, framed in Settings, sends about its unsaved edits. */
+export const SATELLITE_DIRTY = "precursor:satellite-dirty";
+
+/** Whether `event` is the area's own word on its unsaved edits; null if it isn't. */
+export function dirtyFromMessage(event: { origin: string; data: unknown }, area: string): boolean | null {
+  if (event.origin !== new URL(area).origin) return null;
+  const data = event.data as { type?: unknown; dirty?: unknown } | null;
+  if (!data || data.type !== SATELLITE_DIRTY || typeof data.dirty !== "boolean") return null;
+  return data.dirty;
+}
+
+/** The satellite area's unsaved edits, as the framed area reports them. */
+export function useSatelliteDirty(here: SatelliteHere | null): boolean {
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!here) return;
+    const onMessage = (event: MessageEvent) => {
+      const said = dirtyFromMessage(event, here.area);
+      if (said !== null) setDirty(said);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [here]);
+  return dirty;
+}
 
 /** The probe's answer if it is one; anything else (an SPA page, an error) is null. */
 export function parseProbe(raw: unknown): SatelliteHere | null {

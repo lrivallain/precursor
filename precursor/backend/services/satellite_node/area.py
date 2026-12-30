@@ -147,6 +147,10 @@ class SatelliteArea:
         self._saving = LoopLock()
 
     @property
+    def ui_origin(self) -> str:
+        return self._ui_origin
+
+    @property
     def embeddable(self) -> bool:
         """Whether the gateway's UI here may show the area in a frame (its Settings)."""
         return b"'self' http" in frame_policy(self._ui_origin)

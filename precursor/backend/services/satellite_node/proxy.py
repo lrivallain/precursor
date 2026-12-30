@@ -276,7 +276,10 @@ class SatelliteProxy:
                 {
                     "satellite": self._config().name,
                     "area": self._area_url,
-                    "embeddable": self._area.embeddable,
+                    # Only the UI's own origin may frame the area: a page opened
+                    # by another name (localhost) gets the link instead.
+                    "embeddable": self._area.embeddable
+                    and f"http://{_header(scope, b'host')}" == self._area.ui_origin,
                 }
             )
             await send(

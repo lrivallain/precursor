@@ -32,10 +32,13 @@ export function useSettingsForm({
   loaded,
   sections,
   onClose: closeNow,
+  elsewhereDirty = false,
 }: {
   loaded: LoadedSettings;
   sections: readonly SettingsSection[];
   onClose: () => void;
+  /** Unsaved edits the form doesn't hold (the satellite's area, in its frame). */
+  elsewhereDirty?: boolean;
 }) {
   const { settings, setSettings } = loaded;
   const [saving, setSaving] = useState(false);
@@ -94,7 +97,7 @@ export function useSettingsForm({
     setSaving(false);
   }
 
-  const onClose = useCloseGuard(baseline, snapshot, pluginsDirty, closeNow);
+  const onClose = useCloseGuard(baseline, snapshot, pluginsDirty || elsewhereDirty, closeNow);
 
   return {
     saving,

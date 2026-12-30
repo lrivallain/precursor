@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage, watchPywebview } from "../lib/pywebviewBridge";
 import { useBusyAction } from "../lib/useBusyAction";
 import { areaApi, type AreaState, type NativeBridge } from "./areaApi";
+import { SATELLITE_DIRTY } from "../lib/satelliteProbe";
 import { removesEverything, samePolicy, toPolicy, type Policy } from "./policyForm";
 
 const POLL_MS = 5_000;
@@ -51,6 +52,13 @@ export function useSatelliteArea() {
   useEffect(() => {
     editing.current = changed || busy;
   }, [changed, busy]);
+  const gatewayUi = state?.gateway_ui;
+  useEffect(() => {
+    // In Settings (a frame), its close guard asks before losing these edits.
+    // Only a boolean, and only to the gateway UI's origin.
+    if (window.parent === window || !gatewayUi) return;
+    window.parent.postMessage({ type: SATELLITE_DIRTY, dirty: changed }, new URL(gatewayUi).origin);
+  }, [changed, gatewayUi]);
   return {
     state,
     loadError,
