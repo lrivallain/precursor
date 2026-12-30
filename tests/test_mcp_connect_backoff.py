@@ -82,7 +82,7 @@ class _Flaky:
         )
 
     @asynccontextmanager
-    async def open(self, url, *, headers=None, auth=None):
+    async def open(self, url, *, headers=None, auth=None, **_session_kwargs):
         self.opens += 1
         if not self.healthy:
             raise ConnectionRefusedError("connection refused")
@@ -308,7 +308,7 @@ async def test_a_session_that_drops_after_connecting_is_not_backed_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     @asynccontextmanager
-    async def fake_http(url, *, headers=None, auth=None):
+    async def fake_http(url, *, headers=None, auth=None, **_session_kwargs):
         yield _Session()
 
     monkeypatch.setattr(session_open_mod, "streamable_http_session", fake_http)
@@ -329,7 +329,7 @@ async def test_a_sign_in_failure_is_left_to_the_auth_machinery(
     from precursor.backend.services.mcp.workiq_preview import WorkIQAuthRequiredError
 
     @asynccontextmanager
-    async def needs_sign_in(url, *, headers=None, auth=None):
+    async def needs_sign_in(url, *, headers=None, auth=None, **_session_kwargs):
         raise WorkIQAuthRequiredError("Sign in again")
         yield  # pragma: no cover
 

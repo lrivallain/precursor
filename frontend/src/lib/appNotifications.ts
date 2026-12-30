@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { agentListStore } from "./agentListStore";
+import { elicitationListStore, type Elicitation } from "./elicitationStore";
 import { eventBus, type BusEvent } from "./events";
 import { notifyIfUnfocused, notifyNow } from "./notifications";
 import { reminderListStore } from "./reminderListStore";
@@ -84,6 +85,8 @@ export function createAppNotifier() {
   const workflowNotices = new Map<number, string>();
   // Reminder ids already seen as fired, so only newly fired ones notify.
   let seenFired = new Set<number>();
+  // Questions from tool servers already seen, so each notifies once.
+  let seenQuestions = new Set<string>();
 
   function agentsChanged(list: AgentSession[]): void {
     const selected = workspaceRegistry.dispatch((ws) => ws.selectedAgentId()) ?? null;
@@ -127,6 +130,21 @@ export function createAppNotifier() {
     seenFired = new Set(items.map((i) => i.id));
   }
 
+  function elicitationsLoaded(items: Elicitation[]): void {
+    if (enabled()) {
+      for (const item of items) {
+        if (seenQuestions.has(item.id)) continue;
+        // Like an approval: the server holds its call open until someone answers.
+        notifyIfUnfocused({
+          title: `${item.server} asks`,
+          body: item.message.length > 240 ? `${item.message.slice(0, 239)}…` : item.message,
+          tag: `precursor-elicitation-${item.id}`,
+        });
+      }
+    }
+    seenQuestions = new Set(items.map((i) => i.id));
+  }
+
   function busEvent(event: BusEvent): void {
     if (event.type === "approval.parked") {
       notifyParked(event);
@@ -143,7 +161,7 @@ export function createAppNotifier() {
     }
   }
 
-  return { agentsChanged, workflowChanged, remindersLoaded, busEvent };
+  return { agentsChanged, workflowChanged, remindersLoaded, elicitationsLoaded, busEvent };
 }
 
 // Sessions whose unread grew since the last load (a background or scheduled
@@ -183,10 +201,16 @@ export function useAppNotifications(): void {
     // Every load of the shared lists, whichever view asked for it.
     const offAgents = agentListStore.onLoaded((list) => notifier.agentsChanged(list));
     const offReminders = reminderListStore.onLoaded((items) => notifier.remindersLoaded(items));
+    const offQuestions = elicitationListStore.onLoaded((items) => notifier.elicitationsLoaded(items));
+    // Read for the whole app's life, so the store follows the bus for the tab dots too.
+    const offQuestionsRead = elicitationListStore.subscribe(() => {});
+    void elicitationListStore.loadShared().catch(() => {});
     return () => {
       offBus();
       offAgents();
       offReminders();
+      offQuestions();
+      offQuestionsRead();
     };
   }, []);
 }

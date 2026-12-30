@@ -502,6 +502,23 @@ async def publish_approval_changed(
     await _bus.publish({"type": "approval.changed", "topic_id": topic_id, "chat_id": chat_id})
 
 
+async def publish_elicitation_changed(
+    *, topic_id: int | None = None, chat_id: int | None = None, broadcast: bool = False
+) -> None:
+    """Signal that the MCP elicitations waiting in a conversation changed.
+
+    A refresh signal only: the request itself is read from ``GET /api/elicitations``.
+    ``broadcast`` reaches every window, for a change no window made (a server
+    asked, a request timed out or its call ended).
+    """
+    event: Event = {"type": "elicitation.changed", "topic_id": topic_id, "chat_id": chat_id}
+    if broadcast:
+        with broadcast_events():
+            await _bus.publish(event)
+        return
+    await _bus.publish(event)
+
+
 async def publish_approval_parked(
     *, topic_id: int, title: str, count: int, expires_at: datetime | None
 ) -> None:

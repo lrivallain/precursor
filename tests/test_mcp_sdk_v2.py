@@ -46,6 +46,7 @@ from precursor.backend.services.mcp.failures import (
     is_transport_failure,
 )
 from precursor.backend.services.mcp.transport import MCPHTTPStatusError, streamable_http_session
+from tests.support import serve_asgi
 
 
 def test_installed_sdk_is_mcp_2() -> None:
@@ -308,18 +309,8 @@ async def _serve_jsonrpc_error(status: int, code: int, message: str) -> AsyncIte
         )
         await send({"type": "http.response.body", "body": json.dumps(payload).encode()})
 
-    port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    task = asyncio.create_task(server.serve())
-    try:
-        while not server.started:
-            if task.done():
-                task.result()
-            await asyncio.sleep(0.05)
-        yield f"http://127.0.0.1:{port}/mcp"
-    finally:
-        server.should_exit = True
-        await asyncio.wait_for(task, timeout=15)
+    async with serve_asgi(app) as origin:
+        yield f"{origin}/mcp"
 
 
 @pytest.mark.parametrize(
@@ -404,18 +395,8 @@ async def _serve_sse_tool_result(text: str) -> AsyncIterator[str]:
             {"type": "http.response.body", "body": f"event: message\ndata: {payload}\n\n".encode()}
         )
 
-    port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    task = asyncio.create_task(server.serve())
-    try:
-        while not server.started:
-            if task.done():
-                task.result()
-            await asyncio.sleep(0.05)
-        yield f"http://127.0.0.1:{port}/mcp"
-    finally:
-        server.should_exit = True
-        await asyncio.wait_for(task, timeout=15)
+    async with serve_asgi(app) as origin:
+        yield f"{origin}/mcp"
 
 
 async def test_a_tool_result_larger_than_httpx2s_sse_cap_is_received() -> None:

@@ -339,6 +339,11 @@ class Settings(BaseSettings):
     # after this many seconds with no tool calls; set to 0 to disable pooling
     # and open a fresh session per turn.
     mcp_idle_ttl_seconds: int = 600
+    # How long a server's question during a tool call (MCP elicitation) waits for
+    # the user before it is cancelled. The server holds the call open meanwhile,
+    # so it is kept between 30 and 270 s: under the 300 s an HTTP stream may stay
+    # silent before it is dropped (services/elicitations.py).
+    mcp_elicitation_timeout_seconds: int = 240
     # MCP warm-up (services/mcp/warmup.py) — a background task that connects the
     # enabled servers shortly after startup so the first prompt doesn't pay
     # connect + initialize + list_tools for all of them at once. It runs one
