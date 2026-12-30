@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Check, ExternalLink, Loader2, MessageCircleQuestion, X } from "lucide-react";
 import { apiErrorMessage } from "../lib/api";
 import { formErrors, initialValues, toContent, type FormValue, type FormValues } from "../lib/elicitationForm";
@@ -28,12 +28,12 @@ export function ElicitationCards({ kind, id }: { kind: "topic" | "chat"; id: num
     const handle = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(handle);
   }, [open]);
-  const newest = items[items.length - 1];
+  const announced = useAnnouncement(items[items.length - 1]);
   return (
     <>
       {/* Always mounted: screen readers skip a live region inserted with its text. */}
       <span className="sr-only" role="status">
-        {newest ? `${newest.server} asks: ${newest.message}` : ""}
+        {announced}
       </span>
       {open && (
         <div className="flex flex-col gap-2" role="group" aria-label="Questions from tool servers">
@@ -44,6 +44,18 @@ export function ElicitationCards({ kind, id }: { kind: "topic" | "chat"; id: num
       )}
     </>
   );
+}
+
+/** What the live region says: each new question once, never an older one again. */
+function useAnnouncement(newest: Elicitation | undefined): string {
+  const seen = useRef(new Set<string>());
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (!newest || seen.current.has(newest.id)) return;
+    seen.current.add(newest.id);
+    setText(`${newest.server} asks: ${newest.message}`);
+  }, [newest]);
+  return text;
 }
 
 function remaining(item: Elicitation, now: number): string {
