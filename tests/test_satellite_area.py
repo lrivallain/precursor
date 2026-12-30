@@ -113,8 +113,7 @@ async def test_only_the_areas_own_page_may_change_it(
 
 async def test_the_policy_is_saved_checked_and_shown_back(tmp_path: Path) -> None:
     client, _gateway, _link = _setup(tmp_path)
-    shared = tmp_path / "shared"
-    shared.mkdir()
+    shared = _shared(tmp_path)
     raw: dict[str, Any] = {"roots": [{"path": str(shared), "write": True, "commands": False}]}
     async with client:
         start = (await client.get(_on(AREA, "/_satellite/api/state"))).json()
@@ -258,10 +257,23 @@ async def _put(client: httpx.AsyncClient, raw: dict[str, Any], version: str) -> 
     )
 
 
-async def test_the_ui_narrows_at_once_and_only_proposes_widening(tmp_path: Path) -> None:
-    client, gateway, _link = _setup(tmp_path)
+def _shared(tmp_path: Path) -> Path:
     shared = tmp_path / "shared"
     shared.mkdir()
+    return shared
+
+
+async def _propose_share(
+    client: httpx.AsyncClient, shared: Path, version: str, **rights: bool
+) -> str:
+    """Asks, from the UI, to share ``shared``: a widening, so it waits as a proposal."""
+    raw = {"roots": [{"path": str(shared), **rights}]}
+    return str((await _put(client, raw, version)).json()["proposal"])
+
+
+async def test_the_ui_narrows_at_once_and_only_proposes_widening(tmp_path: Path) -> None:
+    client, gateway, _link = _setup(tmp_path)
+    shared = _shared(tmp_path)
     policy.save(tmp_path, {"roots": [{"path": str(shared), "write": True}]})
     async with client:
         start = await _state(client)
@@ -286,8 +298,7 @@ async def test_the_ui_narrows_at_once_and_only_proposes_widening(tmp_path: Path)
 
 async def test_only_the_area_approves_a_proposal(tmp_path: Path) -> None:
     client, _gateway, _link = _setup(tmp_path)
-    shared = tmp_path / "shared"
-    shared.mkdir()
+    shared = _shared(tmp_path)
     async with client:
         start = await _state(client)
         proposed = (
@@ -317,18 +328,15 @@ async def test_only_the_area_approves_a_proposal(tmp_path: Path) -> None:
 
 async def test_a_rejected_or_stale_proposal_applies_nothing(tmp_path: Path) -> None:
     client, _gateway, _link = _setup(tmp_path)
-    shared = tmp_path / "shared"
-    shared.mkdir()
+    shared = _shared(tmp_path)
     async with client:
         version = (await _state(client))["policy_version"]
-        first = (await _put(client, {"roots": [{"path": str(shared)}]}, version)).json()["proposal"]
+        first = await _propose_share(client, shared, version)
         rejected = await client.post(
             _on(AREA, f"/_satellite/api/proposals/{first}/reject"), headers=OWN
         )
         assert rejected.status_code == 200
-        second = (await _put(client, {"roots": [{"path": str(shared)}]}, version)).json()[
-            "proposal"
-        ]
+        second = await _propose_share(client, shared, version)
         policy.path_in(tmp_path).write_text(json.dumps({"roots": []}))  # changed meanwhile
         stale = await client.post(
             _on(AREA, f"/_satellite/api/proposals/{second}/approve"), headers=OWN
@@ -339,12 +347,11 @@ async def test_a_rejected_or_stale_proposal_applies_nothing(tmp_path: Path) -> N
 
 async def test_a_new_proposal_replaces_the_one_waiting(tmp_path: Path) -> None:
     client, _gateway, _link = _setup(tmp_path)
-    shared = tmp_path / "shared"
-    shared.mkdir()
+    shared = _shared(tmp_path)
     async with client:
         version = (await _state(client))["policy_version"]
-        first = (await _put(client, {"roots": [{"path": str(shared)}]}, version)).json()["proposal"]
-        await _put(client, {"roots": [{"path": str(shared), "write": True}]}, version)
+        first = await _propose_share(client, shared, version)
+        await _propose_share(client, shared, version, write=True)
         gone = await client.get(_on(UI, f"/_satellite-api/proposals/{first}/status"))
     assert gone.json()["status"] == "gone"
 
@@ -379,8 +386,7 @@ async def test_another_site_cannot_narrow_or_pause(tmp_path: Path, headers: dict
 
 async def test_without_its_own_page_a_satellite_refuses_to_widen(tmp_path: Path) -> None:
     client, _gateway, link = _setup(tmp_path)
-    shared = tmp_path / "shared"
-    shared.mkdir()
+    shared = _shared(tmp_path)
     settings = SatelliteSettings(link, tmp_path, ui_origin=UI)
     settings.approvals = False
     proxy = SatelliteProxy(
@@ -397,8 +403,7 @@ async def test_without_its_own_page_a_satellite_refuses_to_widen(tmp_path: Path)
 
 async def test_approving_saves_what_the_window_showed(tmp_path: Path) -> None:
     client, _gateway, _link = _setup(tmp_path)
-    shared = tmp_path / "shared"
-    shared.mkdir()
+    shared = _shared(tmp_path)
     async with client:
         version = (await _state(client))["policy_version"]
         raw = {"roots": [{"path": str(shared / ".." / "shared")}]}
