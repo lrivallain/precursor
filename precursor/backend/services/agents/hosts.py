@@ -4,8 +4,9 @@ A run whose ``satellite`` is set has its session created by that satellite's
 Copilot CLI (``satellites.remote_agents``), in ``satellite_folder`` there.
 Everything else about it is as for a local run: its events, approvals and
 timeline are handled here. Its MCP servers run here too, reached through the
-satellite's pipe: only ``precursor`` for now, the gateway's other servers
-(with their credentials) being left out until they can be bridged.
+satellite's pipe: a stdio server as its command here, an HTTP one through
+``http_bridge`` here, so their credentials (a GitHub token, an OAuth bearer)
+never leave the gateway.
 """
 
 from __future__ import annotations
@@ -13,8 +14,6 @@ from __future__ import annotations
 import contextlib
 import logging
 from typing import TYPE_CHECKING, Any
-
-from precursor.backend.services.agents.mcp_scope import _PRECURSOR_SERVER
 
 if TYPE_CHECKING:
     from precursor.backend.models import AgentRun
@@ -44,32 +43,49 @@ class AgentHosts:
     def adapt(self, run: AgentRun, kwargs: dict[str, Any]) -> None:
         """Turn a local session's settings into the satellite's.
 
-        The folder is the satellite's; the ``precursor`` server, a command of
-        this machine, becomes the satellite's pipe back to it (run here).
+        The folder is the satellite's; each MCP server becomes the satellite's
+        pipe back to this machine, which runs it.
         """
         if not run.satellite:
             return
-        from precursor.backend.services.satellites.remote_agents import runtime_of
-
         if not run.satellite_folder:
             raise ValueError(f"Agent run {run.id} runs on '{run.satellite}' but has no folder.")
         kwargs["working_directory"] = run.satellite_folder
         servers = (kwargs.get("mcp") or {}).get("servers") or {}
         bridged: dict[str, Any] = {}
         for name, config in servers.items():
-            if name != _PRECURSOR_SERVER:
+            piped = self._piped(run, config)
+            if piped is None:
                 logger.info(
-                    "Agent run %s on %s: MCP server %s left out.", run.id, run.satellite, name
+                    "Agent run %s on %s: MCP server %s can't be bridged; left out.",
+                    run.id,
+                    run.satellite,
+                    name,
                 )
                 continue
-            argv = [config["command"], *config.get("args", [])]
-            bridged[name] = runtime_of(run.satellite).pipe_config(
-                argv, config.get("env"), config.get("working_directory"), owner=run.id
-            )
+            bridged[name] = piped
         if bridged:
             kwargs["mcp"] = {"servers": bridged}
         else:
             kwargs.pop("mcp", None)
+
+    @staticmethod
+    def _piped(run: AgentRun, config: Any) -> dict[str, Any] | None:
+        """``config`` run here, as the satellite's pipe reaches it; ``None`` if it can't be."""
+        from precursor.backend.services.satellites import http_bridge
+        from precursor.backend.services.satellites.remote_agents import runtime_of
+
+        assert run.satellite is not None
+        kind = config.get("type") or "stdio"
+        if kind == "stdio" and config.get("command"):
+            argv = [config["command"], *config.get("args", [])]
+            env, cwd = config.get("env"), config.get("working_directory")
+        elif kind == "http" and config.get("url"):
+            argv, env = http_bridge.command(config["url"], dict(config.get("headers") or {}))
+            cwd = None
+        else:
+            return None
+        return runtime_of(run.satellite).pipe_config(argv, env, cwd, owner=run.id)
 
     def track(self, run: AgentRun, client: Any) -> None:
         if run.satellite:

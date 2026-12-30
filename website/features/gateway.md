@@ -13,9 +13,8 @@ Satellites ([#701](https://github.com/lrivallain/precursor/issues/701),
 and workflow steps get their tools, conversations and workflow steps can wait
 for one that is offline, their folders can be
 [browsed in Files](/features/workspaces#a-satellite-s-folders), and an agent
-can [run on one](#an-agent-that-runs-on-the-laptop) (set through the API for
-now); choosing where an agent runs in its settings
-([#703](https://github.com/lrivallain/precursor/issues/703)) comes later.
+or a workflow step can [run on one](#an-agent-that-runs-on-the-laptop)
+([#703](https://github.com/lrivallain/precursor/issues/703)).
 :::
 
 ## What runs where
@@ -183,11 +182,16 @@ gateway.
    and sign it in (`copilot` on the `PATH`, or `COPILOT_CLI_PATH`). In
    **This satellite**, turn **Agents** on for the folder the agent works in
    (`"agents": true` in `policy.json`).
-2. **On the gateway**, for now through the API: create the agent without
-   starting it, then
-   `PUT /api/agents/<id>/host` `{"satellite": "mac", "folder": "/Users/me/projects/x"}`,
-   then start it. Choosing this in the agent's settings and for a workflow
-   step comes next.
+2. **On the gateway**, choose **Run on** in the agent's start form or its
+   settings, or for one step in the workflow step editor: the satellite, then
+   the folder (the satellite's **Agents** folders are suggested; a folder
+   inside one works too). Only satellites that are online with a Copilot CLI,
+   and whose tools are on, are offered (a CLI installed later shows once the
+   satellite reconnects). The agent's header then reads "on mac · /Users/me/projects/x".
+   A [definition file](/features/definitions) says it with
+   `runs_on: {satellite: mac, folder: /Users/me/projects/x}`, and a file that
+   moves an agent or a step to a satellite is held for review like any other
+   widening.
 
 - **What it can reach.** `agents` is like `commands`, and more: the agent's
   shell runs anything your account can, with the agent's
@@ -203,9 +207,15 @@ gateway.
   CLI that doesn't check its connection token, and stops the CLI, with what
   its agents started, when the link drops or is paused, or when a folder
   loses **Agents**.
-- **Its tools.** It gets `precursor`, run on the gateway through the
-  satellite. The gateway's other MCP servers (and their sign-ins) are left out
-  for now.
+- **Its tools.** Its MCP servers run on the gateway, reached through the
+  satellite: `precursor`, the other servers it is scoped to (a command, run on
+  the gateway), and those the gateway reaches over HTTP (GitHub, a signed-in
+  server, another satellite's tools), bridged by a small process on the
+  gateway. Their credentials (your GitHub token, OAuth sign-ins) never reach
+  the laptop.
+- **A workflow step on it** runs its agent there for that step only. If the
+  satellite is offline, the step [waits for it](#how-a-satellite-behaves)
+  like a step that needs its tools.
 - **Its conversation lives on the laptop.** Resume continues it there; an
   agent moved to another machine starts a new conversation. If the laptop
   goes offline mid-turn, the run is **interrupted** at once: resume it once

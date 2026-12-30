@@ -93,8 +93,7 @@ ROLES_FILED_SETTING_KEY = "definitions_roles_filed"
 @dataclass
 class _Planned:
     item: MigrationItem
-    # The document the database says, when the row has a file to compare it
-    # with (``regenerate`` / ``unchanged``).
+    # What the database says, if the row has a file to compare (``regenerate`` / ``unchanged``).
     doc: dict[str, Any] | None = None
 
 
@@ -803,9 +802,8 @@ async def revert(session: AsyncSession) -> RevertResult:
 
 # --- Cleanup (the last, irreversible step) ---------------------------------
 
-# What a cleaned-up row holds in its declaration columns: the model defaults.
-# Names are kept — search, ordering and name matching run on them in SQL, and
-# they are re-synced from the files (``anchors.sync_names``).
+# What a cleaned-up row holds in its declaration columns: the model defaults. Names
+# are kept: SQL searches, orders and matches on them (``anchors.sync_names``).
 _BLANK_AGENT: dict[str, Any] = {
     "task_prompt": "",
     "model": None,
@@ -819,6 +817,7 @@ _BLANK_AGENT: dict[str, Any] = {
     "mcp_servers": None,
     "token_budget": None,
     "max_retries": 0,
+    **overlay.host_columns(None),
 }
 _BLANK_WORKFLOW: dict[str, Any] = {
     "description": None,
@@ -844,6 +843,7 @@ _BLANK_STEP: dict[str, Any] = {
     "use_skills": None,
     "use_memory": None,
     "mcp_servers": None,
+    **overlay.host_columns(None),
 }
 
 

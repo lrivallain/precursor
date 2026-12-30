@@ -222,14 +222,37 @@ async def test_a_stopped_stdio_call_is_not_asked_for() -> None:
 async def test_the_fallback_counts_only_calls_on_the_asking_session() -> None:
     mine = elicitation.CallScope(owner=None, server="s", tool="t")
     asking, other = object(), object()
-    elicitation.detach()
+    # Each check runs as a stdio callback does: in a context with no call's scope.
     # A call no turn made, on another worker of the same server, isn't a candidate.
     with elicitation.serving(asking, mine), elicitation.serving(other, None):
+        elicitation.detach()
         assert elicitation._resolve("s", asking) is mine
     # On the asking session, it is: the question may be its own, so nobody is asked.
     with elicitation.serving(asking, mine), elicitation.serving(asking, None):
+        elicitation.detach()
         assert elicitation._resolve("s", asking) is None
     assert "couldn't tell which conversation" in mine.notes[0]
+
+
+async def test_a_stopped_calls_question_never_goes_to_the_live_call_beside_it() -> None:
+    stopped = elicitation.CallScope(owner=None, server="s", tool="t")
+    live = elicitation.CallScope(owner=None, server="s", tool="t")
+    stopped.ended.set()
+    session = object()
+    # Over HTTP the question comes back in the stopped call's own context.
+    with elicitation.serving(session, live), elicitation.serving(session, stopped):
+        assert elicitation._resolve("s", session) is None
+    assert live.notes == []
+
+
+async def test_a_question_of_a_call_no_turn_made_is_pinned_on_no_other_call() -> None:
+    mine = elicitation.CallScope(owner=None, server="s", tool="t")
+    session = object()
+    # Over HTTP the question comes back in the context of the call that asked.
+    with elicitation.serving(session, mine), elicitation.serving(session, None):
+        assert elicitation._resolve("s", session) is None
+        assert elicitation.current_scope() is None
+    assert mine.notes == []
 
 
 async def test_a_stdio_question_with_two_calls_in_flight_is_declined() -> None:

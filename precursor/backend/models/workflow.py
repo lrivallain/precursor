@@ -348,6 +348,11 @@ class WorkflowStep(Base, TimestampMixin):
     # exactly ``use_mcp=False``.
     mcp_servers: Mapped[str | None] = mapped_column(String(400), nullable=True)
 
+    # Where this step's agent runs (#703): a satellite and a folder there; null
+    # runs it where the agent itself runs.
+    satellite: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    satellite_folder: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     # Optional per-step display label overriding the agent's title in the strip.
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)
 

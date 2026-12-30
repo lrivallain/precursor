@@ -58,15 +58,15 @@ async def wait_seconds(session: AsyncSession) -> int:
 
 
 def needed(agent_run: AgentRun) -> list[str]:
-    """The paired satellites this step's run is scoped to."""
-    if not agent_run.use_mcp:
-        return []
-    scope = parse_mcp_scope(agent_run.mcp_servers)
-    if not scope:
-        return []
-    from precursor.backend.services.mcp.client import get_mcp_client_manager
+    """The paired satellites this step's run needs: the one it runs on, and
+    those it is scoped to."""
+    names = {agent_run.satellite} if agent_run.satellite else set()
+    scope = parse_mcp_scope(agent_run.mcp_servers) if agent_run.use_mcp else None
+    if scope:
+        from precursor.backend.services.mcp.client import get_mcp_client_manager
 
-    return sorted(scope & get_mcp_client_manager().satellite_names())
+        names |= scope & get_mcp_client_manager().satellite_names()
+    return sorted(names)
 
 
 def _offline(names: list[str]) -> str | None:

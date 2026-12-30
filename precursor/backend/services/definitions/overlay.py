@@ -38,6 +38,7 @@ from precursor.backend.config import get_settings
 from precursor.backend.models import AgentSession, AppSetting, Workflow, WorkflowStep
 from precursor.backend.schemas.definitions import (
     AgentDefinition,
+    RunsOn,
     WorkflowDefinition,
     WorkflowStepDefinition,
 )
@@ -186,6 +187,14 @@ def agent_columns(defn: AgentDefinition) -> dict[str, Any]:
         "mcp_servers": _scope(caps.mcp_servers),
         "token_budget": defn.limits.token_budget,
         "max_retries": defn.limits.max_retries,
+        **host_columns(defn.runs_on),
+    }
+
+
+def host_columns(runs_on: RunsOn | None) -> dict[str, Any]:
+    return {
+        "satellite": runs_on.satellite if runs_on else None,
+        "satellite_folder": runs_on.folder if runs_on else None,
     }
 
 
@@ -211,6 +220,7 @@ def vessel_columns(step: WorkflowStepDefinition) -> dict[str, Any]:
         "mcp_servers": None,
         "token_budget": None,
         "max_retries": 0,
+        **host_columns(None),  # the step says where it runs
     }
 
 
@@ -249,6 +259,7 @@ def step_columns(defn: WorkflowDefinition, index: int) -> dict[str, Any]:
         "use_skills": caps.skills,
         "use_memory": caps.memory,
         "mcp_servers": _scope(caps.mcp_servers),
+        **host_columns(step.runs_on),
     }
 
 

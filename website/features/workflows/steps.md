@@ -113,6 +113,15 @@ New steps start from the defaults in **Settings → Workflows**. Overrides apply
 to that step's [agent run](/features/agents-mode/orchestration#an-agent-is-a-definition-each-start-is-a-run)
 only and are never written back to the shared agent.
 
+### Running a step on a satellite
+
+**Run on**, under **Context & tools**, runs the step's agent on a
+[satellite](/features/gateway#an-agent-that-runs-on-the-laptop), in a folder
+there, for that step only; **Where its agent runs** (the default) leaves it
+where the agent runs. If the satellite is offline when the step starts, the
+step waits for it, as a step that needs its tools does. In a definition file:
+`runs_on: {satellite: mac, folder: /Users/me/projects/x}`.
+
 ### Picking which tool servers a step gets
 
 With tools on, the **Servers** row (listing each server enabled in **Settings →

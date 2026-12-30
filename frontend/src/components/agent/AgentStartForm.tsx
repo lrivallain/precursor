@@ -9,6 +9,7 @@ import { Composer } from "../Composer";
 import { ComposerModelControls } from "../ComposerModelControls";
 import { RoleSelector } from "../RoleSelector";
 import { Select } from "../Select";
+import { RunOnPicker } from "./RunOnPicker";
 import { TopicPicker } from "../TopicPicker";
 
 // Agents support only the system-handled slash commands, which apply to an
@@ -176,6 +177,7 @@ export function AgentStartForm({
       </label>
       <AutonomyToggle form={form} disabled={disabled} />
       <ApprovalPolicyPicker form={form} disabled={disabled} />
+      <RunOnPicker value={form.runOn} onChange={form.setRunOn} disabled={disabled} />
       <ParkedToggle form={form} disabled={disabled} />
       {error && <p className="text-[11px] text-red-500">{error}</p>}
       <Composer

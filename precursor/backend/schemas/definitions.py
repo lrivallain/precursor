@@ -26,7 +26,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.json_schema import GenerateJsonSchema
 
-from precursor.backend.schemas.agent import AgentApprovalPolicy
+from precursor.backend.schemas.agent import ABSOLUTE_PATH, AgentApprovalPolicy
 from precursor.backend.schemas.definitions_api import DefinitionFileKind
 from precursor.backend.schemas.workflow import (
     WorkflowStepContextMode,
@@ -138,6 +138,22 @@ class AgentLimits(_Strict):
     max_retries: int = Field(default=0, ge=0, le=10, description="Automatic re-runs on failure.")
 
 
+class RunsOn(_Strict):
+    """A paired satellite, and a folder there whose root lets agents run (#703)."""
+
+    satellite: str = Field(min_length=1, max_length=32, description="The satellite's name.")
+    folder: str = Field(
+        min_length=1, max_length=4096, description="An absolute path on the satellite."
+    )
+
+    @field_validator("folder")
+    @classmethod
+    def _absolute(cls, value: str) -> str:
+        if not ABSOLUTE_PATH.match(value):
+            raise ValueError("the folder must be an absolute path on the satellite")
+        return value
+
+
 class AgentDefinition(_Strict):
     """``agents/<slug>.agent.yaml``."""
 
@@ -159,6 +175,9 @@ class AgentDefinition(_Strict):
     autonomy: AgentAutonomy = Field(default_factory=AgentAutonomy)
     capabilities: AgentCapabilities = Field(default_factory=AgentCapabilities)
     limits: AgentLimits = Field(default_factory=AgentLimits)
+    runs_on: RunsOn | None = Field(
+        default=None, description="Run on a satellite, in this folder. Omit to run on the gateway."
+    )
 
     @field_validator("format", mode="before")
     @classmethod
@@ -242,6 +261,10 @@ class WorkflowStepDefinition(_Strict):
         default=None, description="A one-off objective owned by this step (no agent file)."
     )
     model: str | None = Field(default=None, max_length=100, description="Model for `prompt`.")
+    runs_on: RunsOn | None = Field(
+        default=None,
+        description="Run this step on a satellite, in this folder. Omit for where its agent runs.",
+    )
     instructions: str | None = Field(
         default=None,
         max_length=8000,

@@ -567,10 +567,8 @@ async def create_agent(
 
     # A blueprint seeds the defaults; explicit payload fields still win over it.
     blueprint: AgentBlueprint | None = None
-    if payload.blueprint_id is not None:
-        blueprint = await get_or_404(
-            session, AgentBlueprint, payload.blueprint_id, "Blueprint not found"
-        )
+    if (blueprint_id := payload.blueprint_id) is not None:
+        blueprint = await get_or_404(session, AgentBlueprint, blueprint_id, "Blueprint not found")
 
     task_prompt = payload.task or (blueprint.task_prompt if blueprint else "")
     if not task_prompt.strip():
@@ -599,6 +597,7 @@ async def create_agent(
         max_retries=payload.max_retries or (blueprint.max_retries if blueprint else 0),
         blueprint_id=payload.blueprint_id,
         start=payload.start,
+        **payload.host(),
     )
     return agent
 

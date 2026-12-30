@@ -345,6 +345,10 @@ class Settings(BaseSettings):
     # after this many seconds with no tool calls; set to 0 to disable pooling
     # and open a fresh session per turn.
     mcp_idle_ttl_seconds: int = 600
+    # Calls from different conversations to one streamable-HTTP server run side
+    # by side up to this many (1 to 16; 1 = one at a time, as stdio servers are),
+    # so a slow call or one waiting on the user doesn't hold up the others (#735).
+    mcp_http_max_concurrent_calls: int = 4
     # How long a server's question during a tool call (MCP elicitation) waits for
     # the user before it is cancelled. The server holds the call open meanwhile,
     # so it is kept between 30 and 270 s: under the 300 s an HTTP stream may stay

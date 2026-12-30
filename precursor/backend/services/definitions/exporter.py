@@ -219,7 +219,13 @@ def _agent_document(ctx: _Context, agent: AgentSession, ident: str, path: str) -
         limits["max_retries"] = max_retries
     if limits:
         doc["limits"] = limits
+    if runs_on := _runs_on(agent.satellite, agent.satellite_folder):
+        doc["runs_on"] = runs_on
     return doc
+
+
+def _runs_on(satellite: str | None, folder: str | None) -> dict[str, str] | None:
+    return {"satellite": satellite, "folder": folder} if satellite and folder else None
 
 
 def _step_keys(steps: list[WorkflowStep], preferred: list[str | None] | None = None) -> list[str]:
@@ -382,6 +388,8 @@ def _step_document(
         caps["mcp_servers"] = servers
     if caps:
         doc["capabilities"] = caps
+    if runs_on := _runs_on(step.satellite, step.satellite_folder):
+        doc["runs_on"] = runs_on
     return doc
 
 
