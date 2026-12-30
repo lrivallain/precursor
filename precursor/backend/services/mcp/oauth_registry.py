@@ -25,6 +25,10 @@ place that knows:
 ``credential_key`` mirrors ``OAUTH_AUTH_FAMILIES`` in ``frontend/src/lib/
 mcpServers.ts``; the two must stay in step or the SPA and the backend will
 disagree about how many prompts a lapse is worth.
+
+User-added servers with ``auth = "oauth"`` are answered from the profiles
+:mod:`~precursor.backend.services.mcp.user_oauth` keeps in memory, so these
+lookups stay sync for them too. Each has a credential of its own.
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from precursor.backend.services.mcp import agent365, workiq_preview
+from precursor.backend.services.mcp import agent365, user_oauth, workiq_preview
 from precursor.backend.services.mcp.agent365 import (
     AGENT365_SERVERS,
     AGENT365_TOKENS_KEY,
@@ -75,7 +79,7 @@ def is_oauth_server(name: str) -> bool:
     :func:`profile_for_server` when you need to know whether a sign-in is
     actually possible right now.
     """
-    return name in _LABELS
+    return name in _LABELS or user_oauth.profile_of(name) is not None
 
 
 def server_label(name: str) -> str:
@@ -91,7 +95,10 @@ def credential_key(name: str) -> str:
     their own name back, which makes this safe to fold over a mixed list without
     accidentally merging unrelated servers.
     """
-    return _CREDENTIALS.get(name, name)
+    if name in _CREDENTIALS:
+        return _CREDENTIALS[name]
+    profile = user_oauth.profile_of(name)
+    return profile.auth_family if profile is not None else name
 
 
 def collapse_by_credential(names: list[str]) -> list[str]:
@@ -125,7 +132,7 @@ async def profile_for_server(name: str) -> WorkIQOAuthProfile | None:
         return PREVIEW_PROFILE if await workiq_preview.resolve_workiq_preview() else None
     if agent365.is_agent365_server(name):
         return await agent365.profile_for(name)
-    return None
+    return user_oauth.profile_of(name)
 
 
 async def active_profiles() -> list[WorkIQOAuthProfile]:
@@ -147,7 +154,7 @@ async def active_profiles() -> list[WorkIQOAuthProfile]:
             continue
         if profile is not None:
             out.append(profile)
-    return out
+    return [*out, *user_oauth.profiles()]
 
 
 async def unique_credentials() -> list[WorkIQOAuthProfile]:

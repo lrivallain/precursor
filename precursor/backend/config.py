@@ -295,6 +295,12 @@ class Settings(BaseSettings):
     # off to keep the strict "port busy" failure.
     workiq_loopback_port_fallback: bool = True
 
+    # Loopback port of the redirect URI that user-added MCP servers with OAuth
+    # sign-in use (services/mcp/user_oauth.py): ``http://localhost:<port>/callback``,
+    # which must be registered with the provider as is. No fallback to another
+    # port, since most providers match it exactly. 12798-12803 are WorkIQ's.
+    mcp_oauth_redirect_port: int = Field(default=12810, ge=1024, le=65535)
+
     # WorkIQ cross-credential renewal (routers/mcp.py). Precursor's WorkIQ servers
     # authenticate as two different Entra clients (the preview app and the Agent
     # 365 one), so each needs its own sign-in. Right after any one of them

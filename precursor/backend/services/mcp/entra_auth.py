@@ -189,7 +189,7 @@ def detection_from_metadata(metadata: ProtectedResourceMetadata) -> MCPAuthDetec
             auth="none",
             message=(
                 f"This server signs in with {servers[0]}, which isn't Entra ID. "
-                "Add an Authorization header instead."
+                "Pick OAuth sign-in with a client registered there, or add an Authorization header."
             ),
         )
     resource = resource_from_scopes(metadata.scopes_supported)
@@ -249,7 +249,7 @@ async def detect_server_auth(url: str) -> MCPAuthDetection:
             auth="none",
             message=(
                 f"The server requires a sign-in (HTTP {status}) but doesn't say which one. "
-                "Add an Authorization header, or pick Entra ID and fill in the resource."
+                "Pick OAuth sign-in, Entra ID, or add an Authorization header."
             ),
         )
     return detection_from_metadata(metadata)

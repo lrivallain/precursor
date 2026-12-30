@@ -110,7 +110,7 @@ function SignInControl({ server, onReauthenticate, sharedSignInWith }: McpServer
         type="button"
         onClick={onReauthenticate}
         disabled={server.state === "connecting"}
-        data-tooltip="Open the WorkIQ browser sign-in to refresh expired credentials"
+        data-tooltip="Open the browser sign-in to refresh expired credentials"
         className={`flex items-center gap-1 px-2 py-1 rounded text-xs whitespace-nowrap disabled:opacity-50 ${
           needsAuth ? "bg-accent text-white" : "border border-border text-muted hover:text-text"
         }`}
@@ -174,7 +174,7 @@ function CardButtons({ server, onReload, onEdit, onDelete }: McpServerCardProps)
 }
 
 function emptyToolsHint(server: MCPServerStatus): string {
-  if (server.state === "needs_auth") return "WorkIQ sign-in expired — select Sign in to re-authenticate.";
+  if (server.state === "needs_auth") return "Sign-in expired — select Sign in to re-authenticate.";
   return server.enabled
     ? "Use the reload button to refresh the tool catalogue."
     : "Enable the server to discover its tools.";

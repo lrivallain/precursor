@@ -1054,7 +1054,6 @@ export const api = {
   },
 
   mcp: {
-    // MCP
     list: (probe = true) =>
       untyped<MCPServerStatus[]>(call("GET /api/mcp/servers", { query: { probe } })),
     probe: (name: string) =>
@@ -1095,6 +1094,7 @@ export const api = {
     authDiagnostics: (limit = 300) =>
       untyped<McpAuthDiagnostics>(call("GET /api/mcp/auth/diagnostics", { query: { limit } })),
     detectAuth: (url: string) => call("POST /api/mcp/servers/detect-auth", { body: { url } }),
+    oauthRedirectUri: () => call("GET /api/mcp/oauth/redirect-uri"),
     create: (data: MCPServerCreate) =>
       untyped<MCPServerStatus>(call("POST /api/mcp/servers/user", { body: data })),
     update: (id: number, data: MCPServerUpdate) =>

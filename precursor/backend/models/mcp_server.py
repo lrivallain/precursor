@@ -26,7 +26,8 @@ class MCPServer(Base, TimestampMixin):
     # JSON-encoded dict[str, str] of HTTP headers (e.g. Authorization).
     headers_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     # How Precursor authenticates to a streamable_http server: "none" (static
-    # headers only) or "azure_cli" (an Entra token from the user's `az login`).
+    # headers only), "azure_cli" (an Entra token from the user's `az login`) or
+    # "oauth" (Precursor's browser sign-in, services/mcp/user_oauth.py).
     auth: Mapped[str] = mapped_column(
         String(20), nullable=False, default="none", server_default="none"
     )
@@ -34,3 +35,15 @@ class MCPServer(Base, TimestampMixin):
     # CLI's default tenant) and the resource (application ID URI) it is for.
     auth_tenant: Mapped[str | None] = mapped_column(String(255), nullable=True)
     auth_resource: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # oauth only: the client registered with the provider (its secret is never
+    # returned by the API), the scopes to request (space-separated; empty = what
+    # the server advertises), extra authorization-URL parameters as a JSON
+    # dict[str, str], and the authorization server used when the MCP server
+    # advertises none.
+    oauth_client_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    oauth_client_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_scopes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_auth_params_json: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default="{}"
+    )
+    oauth_authorization_server: Mapped[str | None] = mapped_column(Text, nullable=True)

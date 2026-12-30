@@ -33,7 +33,7 @@ import time
 import uuid
 import webbrowser
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, cast
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
@@ -60,6 +60,18 @@ from precursor.backend.db import SessionLocal
 from precursor.backend.models import AppSetting
 from precursor.backend.services.events import publish_mcp_auth_url
 from precursor.backend.services.mcp import auth_trace
+from precursor.backend.services.mcp.oauth_challenge import force_authorization
+from precursor.backend.services.mcp.oauth_profile import (
+    DEFAULT_REDIRECT_PATH,
+    RESERVED_AUTH_PARAMS,
+    OAuthProfile,
+    with_supported_auth_method,
+)
+from precursor.backend.services.mcp.oauth_refresh import StoredTokenAdoption
+from precursor.backend.services.mcp.signin_locks import lock_for as _lock_for
+from precursor.backend.services.mcp.signin_locks import lock_holders as _lock_holders
+from precursor.backend.services.mcp.signin_locks import lock_key as _lock_key
+from precursor.backend.services.mcp.signin_locks import wait_lock_free as _wait_lock_free
 from precursor.backend.services.mcp.transport import streamable_http_session
 
 logger = logging.getLogger(__name__)
@@ -180,7 +192,7 @@ WORKIQ_PREVIEW_URL = "https://workiq.svc.cloud.microsoft/mcp"
 WORKIQ_OAUTH_CLIENT_ID = "ba081686-5d24-4bc6-a0d6-d034ecffed87"
 # Loopback redirect; the port matches the plugin's ``auth.redirectPort``.
 WORKIQ_OAUTH_REDIRECT_PORT = 12798
-WORKIQ_OAUTH_REDIRECT_PATH = "/callback"
+WORKIQ_OAUTH_REDIRECT_PATH = DEFAULT_REDIRECT_PATH
 WORKIQ_OAUTH_REDIRECT_URI = (
     f"http://localhost:{WORKIQ_OAUTH_REDIRECT_PORT}{WORKIQ_OAUTH_REDIRECT_PATH}"
 )
@@ -204,59 +216,8 @@ OAUTH_ISSUED_AT_KEY = "workiq_oauth_issued_at"
 OAUTH_LOGIN_HINT_KEY = "workiq_oauth_login_hint"
 
 
-@dataclass(frozen=True, slots=True)
-class WorkIQOAuthProfile:
-    """Everything that distinguishes one OAuth-protected WorkIQ endpoint.
-
-    The sign-in machinery below (token storage, loopback callback, silent and
-    interactive re-auth) is identical for every WorkIQ server; only the endpoint,
-    the Entra client it authenticates as, the loopback port it redirects to and
-    the ``AppSetting`` keys it persists under differ.
-
-    Profiles that authenticate as the same Entra client against the same resource
-    deliberately **share** ``tokens_key``: one token is valid for all of them, so
-    sharing spares the user a redundant sign-in per server (see
-    :mod:`~precursor.backend.services.mcp.agent365`). :attr:`auth_family` names
-    that group, and single-flight sign-in is serialized on it.
-    """
-
-    # MCP server name — the identity used on the event bus and in log lines.
-    server: str
-    # Human-facing name shown in the sign-in page and error messages.
-    label: str
-    # The MCP endpoint whose 401 drives the OAuth discovery.
-    url: str
-    client_id: str
-    redirect_port: int
-    client_name: str
-    tokens_key: str
-    issued_at_key: str
-    login_hint_key: str
-    # Loopback host and path of the redirect URI. Entra ignores the *port* of a
-    # public client's loopback redirect, but the host and path must match the
-    # registration character for character — and the two WorkIQ client apps were
-    # registered differently (the preview client with ``localhost``/``/callback``,
-    # the Agent 365 one with ``localhost``/``/``). ``localhost`` and ``127.0.0.1``
-    # are *not* interchangeable to Entra. The callback listener binds 127.0.0.1
-    # and ignores the path either way.
-    redirect_host: str = "localhost"
-    redirect_path: str = WORKIQ_OAUTH_REDIRECT_PATH
-    # Re-send the granted scope on refresh (see _WorkIQOAuthClientProvider).
-    refresh_with_granted_scope: bool = False
-
-    @property
-    def redirect_uri(self) -> str:
-        return f"http://{self.redirect_host}:{self.redirect_port}{self.redirect_path}"
-
-    @property
-    def auth_family(self) -> str:
-        """Identity of the credential this profile shares with its siblings.
-
-        Profiles storing tokens under the same key are one sign-in: they must not
-        run competing browser flows, so locks and cancellations key on this
-        rather than on :attr:`server`.
-        """
-        return self.tokens_key
+# The profile moved to ``oauth_profile``; the old name stays for its importers.
+WorkIQOAuthProfile = OAuthProfile
 
 
 PREVIEW_PROFILE = WorkIQOAuthProfile(
@@ -306,12 +267,6 @@ _SILENT_REAUTH_CALLBACK_TIMEOUT_SECONDS = 20.0
 # free by then the prior flow is genuinely completing and we report the conflict.
 _PREEMPT_LOCK_TIMEOUT_SECONDS = 5.0
 
-# Serializes interactive sign-ins so two triggers can't open competing browser
-# flows fighting over a profile's single loopback redirect port. Keyed by
-# *auth family*: servers sharing one token (the Agent 365 pair) share a sign-in,
-# so the second never re-opens a browser for a credential the first just got.
-_reauth_locks: dict[str, asyncio.Lock] = {}
-
 # Set while an interactive sign-in is waiting on the loopback redirect; the SPA
 # signals it (via :func:`cancel_reauthenticate_workiq`) when its popup closes
 # without completing, so the callback stops waiting and frees the fixed port at
@@ -319,27 +274,6 @@ _reauth_locks: dict[str, asyncio.Lock] = {}
 # sign-in is in flight for that auth family. Only ever touched from the single
 # event loop.
 _active_signin_cancels: dict[str, asyncio.Event] = {}
-
-
-def _lock_for(profile: WorkIQOAuthProfile) -> asyncio.Lock:
-    """The single-flight sign-in lock for ``profile``, created on first use."""
-    lock = _reauth_locks.get(profile.auth_family)
-    if lock is None:
-        lock = asyncio.Lock()
-        _reauth_locks[profile.auth_family] = lock
-    return lock
-
-
-async def _wait_lock_free(lock: asyncio.Lock) -> None:
-    """Block until ``lock``'s current holder releases it.
-
-    :class:`asyncio.Lock` exposes no "wait until free" primitive, so we queue on
-    it and let go the instant we win it — the caller then re-acquires it for the
-    actual critical section. Used to take over the family lock after signalling a
-    stale in-flight sign-in to abort (see :func:`reauthenticate_workiq`).
-    """
-    await lock.acquire()
-    lock.release()
 
 
 def cancel_reauthenticate_workiq(profile: WorkIQOAuthProfile = PREVIEW_PROFILE) -> bool:
@@ -447,7 +381,7 @@ def _bind_loopback_profile(profile: WorkIQOAuthProfile = PREVIEW_PROFILE) -> Wor
         _assert_loopback_port_available(profile)
         return profile
     except WorkIQAuthPortBusyError:
-        if not get_settings().workiq_loopback_port_fallback:
+        if not (profile.port_fallback and get_settings().workiq_loopback_port_fallback):
             raise
         port = _reserve_ephemeral_port()
         if port is None:
@@ -485,7 +419,7 @@ class DbTokenStorage(TokenStorage):
     """OAuth token + client-info storage backed by the ``AppSetting`` table.
 
     ``client_info`` is fixed: we always hand the SDK the profile's pre-registered
-    public client id so it skips dynamic registration (see ``OAuthClientProvider``
+    client (id, and secret if any) so it skips dynamic registration (see ``OAuthClientProvider``
     step 4) — which Entra doesn't offer anyway. Only the issued tokens are
     persisted, under the profile's own keys, so a successful login survives app
     restarts without one server's tokens overwriting another's.
@@ -495,8 +429,9 @@ class DbTokenStorage(TokenStorage):
         self._profile = profile
         self._client_info = OAuthClientInformationFull(
             client_id=profile.client_id,
+            client_secret=profile.client_secret,
             redirect_uris=[profile.redirect_uri],
-            token_endpoint_auth_method="none",
+            token_endpoint_auth_method=profile.token_auth_method,
             grant_types=["authorization_code", "refresh_token"],
             response_types=["code"],
             client_name=profile.client_name,
@@ -754,7 +689,9 @@ def _with_offline_access(scope: str) -> str:
     return " ".join([*scopes, OFFLINE_ACCESS_SCOPE])
 
 
-def _augment_authorization_url(url: str, *, login_hint: str | None, prompt: str | None) -> str:
+def _augment_authorization_url(
+    url: str, *, login_hint: str | None, prompt: str | None, profile: OAuthProfile = PREVIEW_PROFILE
+) -> str:
     """Splice ``offline_access`` and ``login_hint``/``prompt`` into the auth URL.
 
     The MCP SDK constructs the authorization URL itself and doesn't expose these
@@ -777,6 +714,9 @@ def _augment_authorization_url(url: str, *, login_hint: str | None, prompt: str 
 
     A URL with no ``scope`` at all is left alone: a lone ``scope=offline_access``
     would ask Entra for a token with no resource.
+
+    The Entra rules only apply to an ``entra`` profile. A profile's own
+    ``scopes`` replace the SDK's, and its ``auth_params`` are applied last.
     """
     split = urlsplit(url)
     params = dict(parse_qsl(split.query, keep_blank_values=True))
@@ -786,14 +726,17 @@ def _augment_authorization_url(url: str, *, login_hint: str | None, prompt: str 
     # forcing the consent screen interrupts every sign-in, defeats the silent
     # ``prompt=none`` pass, and blocks users whose tenant reserves consent for
     # admins. Precursor never asks for it, so it counts as unset.
-    if params.get("prompt") == "consent":
+    if profile.entra and params.get("prompt") == "consent":
         del params["prompt"]
     if login_hint and "login_hint" not in params:
         params["login_hint"] = login_hint
     if prompt and "prompt" not in params:
         params["prompt"] = prompt
-    if params.get("scope"):
+    if profile.scopes:
+        params["scope"] = profile.scopes
+    if profile.entra and params.get("scope"):
         params["scope"] = _with_offline_access(params["scope"])
+    params.update((k, v) for k, v in profile.auth_params if k not in RESERVED_AUTH_PARAMS)
     if params == original:
         return url
     return urlunsplit(split._replace(query=urlencode(params)))
@@ -823,7 +766,7 @@ async def _redirect_handler(
     account and (for the silent pass) request a no-UI authorization.
     """
     authorization_url = _augment_authorization_url(
-        authorization_url, login_hint=login_hint, prompt=prompt
+        authorization_url, login_hint=login_hint, prompt=prompt, profile=profile
     )
     logger.info("%s: authorization URL ready; surfacing sign-in", profile.server)
     auth_trace.record(
@@ -1410,28 +1353,32 @@ _ASM_FAILED_UNTIL: dict[str, float] = {}
 _ASM_CACHE_LOCK: Final = asyncio.Lock()
 
 
-async def _discover_authorization_server(server_url: str) -> OAuthMetadata | None:
+async def _discover_authorization_server(
+    server_url: str, authorization_server: str | None = None
+) -> OAuthMetadata | None:
     """Resolve the authorization-server metadata for ``server_url``.
 
     Walks the same two steps the SDK's own 401 branch does — RFC 9728 protected
     resource metadata to find the authorization server, then RFC 8414 / OpenID
     discovery to describe it — using the SDK's URL builders and parsers so the
     fallback ordering stays identical. Returns ``None`` on any failure, which
-    leaves the SDK's existing behaviour untouched.
+    leaves the SDK's existing behaviour untouched. ``authorization_server`` is
+    used when the resource advertises none (a user server's own setting).
     """
+    key = f"{server_url} {authorization_server}" if authorization_server else server_url
     async with _ASM_CACHE_LOCK:
-        cached = _ASM_CACHE.get(server_url)
+        cached = _ASM_CACHE.get(key)
         if cached is not None:
             return cached
         loop = asyncio.get_running_loop()
-        if loop.time() < _ASM_FAILED_UNTIL.get(server_url, 0.0):
+        if loop.time() < _ASM_FAILED_UNTIL.get(key, 0.0):
             return None
         try:
             async with (
                 asyncio.timeout(_DISCOVERY_TIMEOUT_SECONDS),
                 httpx2.AsyncClient(timeout=_DISCOVERY_TIMEOUT_SECONDS) as client,
             ):
-                auth_server_url: str | None = None
+                auth_server_url = authorization_server
                 for url in build_protected_resource_metadata_discovery_urls(None, server_url):
                     response = await client.send(create_oauth_metadata_request(url))
                     prm = await handle_protected_resource_response(response)
@@ -1446,12 +1393,12 @@ async def _discover_authorization_server(server_url: str) -> OAuthMetadata | Non
                     if not ok:
                         break
                     if asm is not None:
-                        _ASM_CACHE[server_url] = asm
-                        _ASM_FAILED_UNTIL.pop(server_url, None)
+                        _ASM_CACHE[key] = asm
+                        _ASM_FAILED_UNTIL.pop(key, None)
                         return asm
         except Exception:
             logger.debug("OAuth metadata discovery failed for %s", server_url, exc_info=True)
-        _ASM_FAILED_UNTIL[server_url] = loop.time() + _DISCOVERY_RETRY_AFTER_SECONDS
+        _ASM_FAILED_UNTIL[key] = loop.time() + _DISCOVERY_RETRY_AFTER_SECONDS
         return None
 
 
@@ -1522,7 +1469,7 @@ def _entra_response_iss(iss: str | None, metadata: OAuthMetadata | None) -> str 
     return _ENTRA_TEMPLATED_ISSUER
 
 
-class _WorkIQOAuthClientProvider(OAuthClientProvider):
+class _WorkIQOAuthClientProvider(StoredTokenAdoption, OAuthClientProvider):
     """The SDK provider, with the stored credential's expiry and token endpoint
     restored, and every decision reported to the trace.
 
@@ -1604,7 +1551,13 @@ class _WorkIQOAuthClientProvider(OAuthClientProvider):
 
     async def _initialize(self) -> None:
         await super()._initialize()
+        if self._profile.authorization_server and self.context.auth_server_url is None:
+            # Used unless the server's own metadata names one (the SDK's 401 branch).
+            self.context.auth_server_url = self._profile.authorization_server
         await self._seed_authorization_server()
+        self.context.client_info = with_supported_auth_method(
+            self.context.client_info, self.context.oauth_metadata
+        )
         tokens = self.context.current_tokens
         expiry = await _stored_token_expiry(tokens, self._profile) if tokens else None
         if expiry is not None:
@@ -1658,7 +1611,12 @@ class _WorkIQOAuthClientProvider(OAuthClientProvider):
         """
         if self.context.oauth_metadata is not None:
             return
-        asm = await _discover_authorization_server(self._profile.url)
+        fallback = self._profile.authorization_server
+        asm = await (
+            _discover_authorization_server(self._profile.url, fallback)
+            if fallback
+            else _discover_authorization_server(self._profile.url)
+        )
         if asm is None:
             self._trace(
                 "authorization-server discovery failed — refresh may hit the wrong endpoint",
@@ -1674,7 +1632,7 @@ class _WorkIQOAuthClientProvider(OAuthClientProvider):
 
     async def _refresh_token(self) -> httpx2.Request:
         self._trace(
-            "silent refresh: requesting new tokens from Entra",
+            "silent refresh: requesting new tokens from the authorization server",
             token_valid=self.context.is_token_valid(),
         )
         request = await super()._refresh_token()
@@ -1696,11 +1654,13 @@ class _WorkIQOAuthClientProvider(OAuthClientProvider):
             # browser grant. This is the line that explains *why* the user is
             # about to be asked to sign in.
             self._trace(
-                "silent refresh REFUSED by Entra",
+                "silent refresh REFUSED by the authorization server",
                 level=logging.WARNING,
                 status=response.status_code,
                 **await _oauth_error_facts(response),
             )
+            if await self._adopt_newer_stored_tokens():
+                return True
             return await super()._handle_refresh_response(response)
         ok = await super()._handle_refresh_response(response)
         self._trace(
@@ -1720,7 +1680,7 @@ class _WorkIQOAuthClientProvider(OAuthClientProvider):
     async def _handle_token_response(self, response: Any) -> None:
         if response.status_code != 200:
             self._trace(
-                "authorization code exchange REFUSED by Entra",
+                "authorization code exchange REFUSED by the authorization server",
                 level=logging.WARNING,
                 status=response.status_code,
                 **await _oauth_error_facts(response),
@@ -1799,7 +1759,7 @@ def build_oauth_provider(
     """
     client_metadata = OAuthClientMetadata(
         redirect_uris=[profile.redirect_uri],
-        token_endpoint_auth_method="none",
+        token_endpoint_auth_method=profile.token_auth_method,
         grant_types=["authorization_code", "refresh_token"],
         response_types=["code"],
         client_name=profile.client_name,
@@ -1879,6 +1839,9 @@ async def resolve_workiq_bearer_token(
         provider = build_oauth_provider(profile=profile, interactive=False, renew_now=renew_now)
         async with streamable_http_session(profile.url, auth=provider) as session:
             await session.initialize()
+        # Let in anyway after a refused refresh (a server that only guards tool calls).
+        if cast(Any, provider).context.current_tokens is None:
+            raise WorkIQAuthRequiredError(f"{profile.label} needs you to sign in again.")
     except Exception as exc:  # pragma: no cover - network/transport dependent
         # The SDK's streamable-http transport runs inside an anyio task group, so
         # our non-interactive redirect handler's ``WorkIQAuthRequiredError`` comes
@@ -1942,9 +1905,14 @@ async def _run_signin(provider: OAuthClientProvider, profile: WorkIQOAuthProfile
     """Open a throwaway hosted WorkIQ session purely to drive the OAuth grant."""
     async with streamable_http_session(profile.url, auth=provider) as session:
         await session.initialize()
+    if cast(Any, provider).context.current_tokens is None:
+        # Let in without a token (it only refuses some calls): ask for one anyway.
+        await force_authorization(provider, profile.url)
 
 
-def _interactive_prompt(login_hint: str | None) -> str | None:
+def _interactive_prompt(
+    login_hint: str | None, profile: OAuthProfile = PREVIEW_PROFILE
+) -> str | None:
     """The ``prompt`` for a *visible* authorization, given what we know.
 
     With a ``login_hint`` we let Entra decide (an existing session for that
@@ -1952,7 +1920,7 @@ def _interactive_prompt(login_hint: str | None) -> str | None:
     a hintless authorization against a browser holding several identities can
     otherwise fail outright with AADSTS16000 instead of asking who you are.
     """
-    return None if login_hint else "select_account"
+    return None if login_hint or not profile.entra else "select_account"
 
 
 async def _try_silent_reauth(
@@ -2089,11 +2057,12 @@ async def reauthenticate_workiq(
         # has arrived, so a genuinely near-complete sign-in is still left to finish
         # and we fall through to the conflict below.
         interactive = not (silent_only or auto)
+        holder = _lock_holders.get(_lock_key(profile), profile)
         auth_trace.record(
             profile.server, "another sign-in already holds this credential's lock", mode=mode
         )
-        if not (interactive and cancel_reauthenticate_workiq(profile)):
-            raise WorkIQAuthInProgressError(f"A {profile.label} sign-in is already in progress.")
+        if not (interactive and cancel_reauthenticate_workiq(holder)):
+            raise WorkIQAuthInProgressError(f"A {holder.label} sign-in is already in progress.")
         try:
             await asyncio.wait_for(_wait_lock_free(lock), _PREEMPT_LOCK_TIMEOUT_SECONDS)
             auth_trace.record(profile.server, "preempted the stale sign-in and took over")
@@ -2104,9 +2073,10 @@ async def reauthenticate_workiq(
                 profile.server, "could not preempt — the prior sign-in is genuinely completing"
             )
             raise WorkIQAuthInProgressError(
-                f"A {profile.label} sign-in is already in progress."
+                f"A {holder.label} sign-in is already in progress."
             ) from exc
     async with lock:
+        _lock_holders[_lock_key(profile)] = profile
         # Pre-select the last account, but read it before clearing tokens.
         login_hint = await get_workiq_login_hint(profile)
 
@@ -2213,7 +2183,7 @@ async def reauthenticate_workiq(
                     interactive=True,
                     open_system_browser=True,
                     login_hint=login_hint,
-                    prompt=_interactive_prompt(login_hint),
+                    prompt=_interactive_prompt(login_hint, profile),
                     publish_url=False,
                     hands_free=True,
                 )
@@ -2249,6 +2219,7 @@ async def reauthenticate_workiq(
         try:
             if (
                 get_settings().workiq_silent_reauth_enabled
+                and profile.hands_free
                 and login_hint
                 and await _try_silent_reauth(
                     profile=profile,
@@ -2271,7 +2242,7 @@ async def reauthenticate_workiq(
                 interactive=True,
                 open_system_browser=open_system_browser,
                 login_hint=login_hint,
-                prompt=_interactive_prompt(login_hint),
+                prompt=_interactive_prompt(login_hint, profile),
             )
             await _run_signin(provider, profile)
             auth_trace.end_episode(profile.server, "renewed by a manual sign-in")

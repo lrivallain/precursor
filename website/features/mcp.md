@@ -70,6 +70,75 @@ server's (a token from another tenant is rejected).
 HTTP servers that need no headers (for example Microsoft Learn) can also be
 attached to agent sessions.
 
+### Servers that sign in with OAuth
+
+Most hosted MCP servers expect you to sign in in a browser with OAuth 2.0.
+Precursor runs that sign-in itself, the same flow as
+[WorkIQ's](#signing-in-to-workiq-and-agent-365), with a client you register with
+the provider:
+
+1. Register an OAuth client with the provider (a "desktop" or "web" app) and add
+   the **redirect URI** the editor shows, `http://localhost:12810/callback` by
+   default, exactly as written.
+2. In **Settings → MCP servers**, add an HTTP server, set **Authentication** to
+   **OAuth sign-in**, and fill in:
+   - **Client ID**, and the **client secret** if the provider issued one. The
+     secret is stored with the server and never shown again: leave the field
+     empty to keep it, or **Remove** it.
+   - **Scopes**, space-separated. Empty asks for what the server advertises.
+   - **Extra authorization parameters**, added to the sign-in URL as they are
+     (`client_id`, `redirect_uri`, `response_type`, `scope`, `state`,
+     `resource` and the PKCE parameters are the flow's own and can't be
+     overridden).
+   - **Authorization server**, only for a server that doesn't advertise one in
+     its OAuth metadata.
+3. Save, enable, then use **Sign in** on the server's card. A browser window
+   opens on the provider's sign-in page; once you approve, the tokens are stored
+   and renewed in the background before they expire.
+
+When a token can't be renewed (revoked, or the provider issued no refresh
+token), the server moves to **Sign in** and the usual banner asks you, also for
+a server that only refuses a tool call: some servers list their tools without a
+token and ask for one only when a tool is used. Automatic re-authentication
+(the invisible pass and the self-opened browser) stays reserved for WorkIQ;
+your servers always wait for your click.
+
+Changing the client ID, the server URL or the authorization server forgets the
+stored sign-in, and the stored secret unless you enter one again; changing the
+scopes keeps the sign-in until you sign in again.
+
+All your OAuth servers share the one redirect port, so their sign-ins run one at
+a time: starting one cancels another still waiting for its browser window, and
+a sign-in in another Precursor instance on the same machine makes this one
+report the port as busy. Set
+[`PRECURSOR_MCP_OAUTH_REDIRECT_PORT`](/reference/configuration) to give an
+instance another port, and register that URI too.
+
+::: details Example: Google Workspace
+Google's [remote MCP servers](https://developers.google.com/workspace/guides/configure-mcp-servers)
+(one per product: `https://gmailmcp.googleapis.com/mcp/v1`,
+`https://drivemcp.googleapis.com/mcp/v1`, `https://calendarmcp.googleapis.com/mcp/v1`,
+…) sign in against `accounts.google.com` with a client you create in the Google
+Cloud console:
+
+1. In **APIs & Services → Credentials**, create an **OAuth client ID** of type
+   **Web application** with the redirect URI above (a **Desktop app** client
+   also works: Google accepts any loopback port for it). Enable the product's
+   MCP API in the same project.
+2. Add the server with its URL, the client ID and secret, the product's scopes
+   (for Gmail, `https://www.googleapis.com/auth/gmail.readonly`; see Google's
+   page for each product), and two extra parameters: `access_type` = `offline`
+   and `prompt` = `consent`. Without them Google issues no refresh token, and
+   you would sign in again every hour.
+3. Save, enable, **Sign in**.
+
+Each Google server has its own sign-in for now; one sign-in shared by servers
+using the same client is [planned](https://github.com/lrivallain/precursor/issues/731).
+Google's servers that ask you to confirm an action during a call need MCP
+elicitation ([#730](https://github.com/lrivallain/precursor/issues/730)); until
+then, use their `/mcp/v1self` endpoints.
+:::
+
 ### Tools loaded on demand
 
 Large servers (GitHub, Azure, Teams…) can add hundreds of tools and ~100k tokens

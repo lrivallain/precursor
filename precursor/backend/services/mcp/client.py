@@ -1179,7 +1179,7 @@ class MCPClientManager:
         return entry
 
     def status_dict(self, entry: MCPServerEntry, *, enabled: bool) -> dict[str, Any]:
-        from precursor.backend.services.mcp.agent365 import is_agent365_server
+        from precursor.backend.services.mcp.oauth_registry import is_oauth_server
 
         command_str: str | None = None
         if entry.transport == "stdio" and entry.command:
@@ -1209,9 +1209,9 @@ class MCPClientManager:
             "preview": self._workiq_preview if entry.name == "workiq" else None,
             # Whether this server authenticates through Precursor's browser
             # OAuth flow, so the UI knows to offer the sign-in / re-authenticate
-            # action (hosted WorkIQ preview + the Agent 365 servers).
-            "oauth": (entry.name == "workiq" and self._workiq_preview)
-            or is_agent365_server(entry.name),
+            # action (hosted WorkIQ preview, Agent 365, user servers on "oauth").
+            "oauth": is_oauth_server(entry.name)
+            and (entry.name != "workiq" or self._workiq_preview),
         }
 
 
