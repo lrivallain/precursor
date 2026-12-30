@@ -370,3 +370,16 @@ async def test_a_rewind_holds_the_folder(monkeypatch: Any) -> None:
     monkeypatch.setattr(rewind, "_rewind_held", held)
     assert await rewind.rewind(_Manager(), 1, "x") == "done"  # type: ignore[arg-type]
     assert seen == [True] and folder_name(agent) not in work_dirs._active
+
+
+async def test_marks_go_for_running_agents_but_not_in_a_preview(tmp_path: Path) -> None:
+    idle, running = await _agents("completed", "running")
+    agents = tmp_path / "work" / "agents"
+    for agent in (idle, running):
+        _seen_orphaned(agents / agent)
+    settings = _settings(tmp_path, days=0)
+
+    await prune_work_dirs(dry_run=True, settings=settings)
+    assert all((agents / a / work_dirs._ORPHAN_MARKER).exists() for a in (idle, running))
+    await prune_work_dirs(settings=settings)
+    assert not any((agents / a / work_dirs._ORPHAN_MARKER).exists() for a in (idle, running))

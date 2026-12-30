@@ -321,6 +321,7 @@ def _forget_orphaned(folder: Path) -> None:
 class _Plan:
     started: float  # when the database was read
     orphans: list[Path]  # folders of agents that no longer exist
+    known: list[Path]  # folders of agents in the database, busy or not
     idle: list[Path]  # folders of agents with no run in progress
     cutoff: float | None  # entries untouched since then are removed
     orphan_cutoff: float  # orphans first seen before then are removed
@@ -355,6 +356,7 @@ async def _plan(root: Path, retention_days: int, session_factory: SessionFactory
     return _Plan(
         started=now,
         orphans=[folder for name, folder in folders.items() if name not in known],
+        known=[folder for name, folder in folders.items() if name in known],
         idle=[folder for name, folder in folders.items() if name in known and name not in busy],
         cutoff=now - retention_days * 86_400 if retention_days > 0 else None,
         orphan_cutoff=now - _ORPHAN_GRACE_DAYS * 86_400,
@@ -379,8 +381,9 @@ def _apply(plan: _Plan, dry_run: bool) -> SweepResult:
         since = _orphaned_since(folder, dry_run)
         if since is not None and since < plan.orphan_cutoff:
             result += _sweep_folder(folder, plan, dry_run, whole=True)
-    for folder in plan.idle:
-        _forget_orphaned(folder)
+    if not dry_run:  # a preview changes nothing, markers included
+        for folder in plan.known:
+            _forget_orphaned(folder)
     if plan.cutoff is not None:
         for folder in plan.idle:
             result += _sweep_folder(folder, plan, dry_run, whole=False)
