@@ -9,8 +9,9 @@ tools of your laptop whenever it is on.
 
 ::: warning Experimental
 Satellites ([#701](https://github.com/lrivallain/precursor/issues/701),
-[#702](https://github.com/lrivallain/precursor/issues/702)) are new. Their
-folders in Files and agents run on them
+[#702](https://github.com/lrivallain/precursor/issues/702)) are new. Agents
+and workflow steps get their tools; their folders in Files, waiting for a
+satellite that is offline and agents run on them
 ([#703](https://github.com/lrivallain/precursor/issues/703)) come later.
 :::
 
@@ -143,6 +144,29 @@ new one), through a backup and [`precursor restore`](/features/restore).
    your [approval](/features/approvals) policy like any tool that changes
    something.
 
+### Satellites for agents and workflow steps
+
+An [agent](/features/agents-mode/running#picking-which-tool-servers-an-agent-gets-per-agent)
+or a [workflow step](/features/workflows/steps#picking-which-tool-servers-a-step-gets)
+gets a satellite's tools like any other server: pick it in its **MCP servers**
+row, or leave the row on **All**. The agent still runs on the gateway; only its
+calls to `mac`'s tools go to the laptop.
+
+- The agent's approval policy decides, from the same read-only marks:
+  `balanced` reads and searches without asking and asks before writing a file
+  or running a command, `manual` asks for everything, and **`autonomous` asks
+  for nothing**. A scheduled workflow step on `autonomous` runs commands on
+  your laptop with nobody watching, within its `policy.json`: keep `commands`
+  off where that isn't what you want.
+- The satellite's tools reach the agent through the gateway itself, on
+  `127.0.0.1`, with a key that changes at every start: no other program,
+  phone or satellite can use that way in. A gateway bound to one LAN address
+  only (not `127.0.0.1` or `0.0.0.0`) gives agents no satellite tools.
+- Calls to one satellite run side by side, so a long command of one agent
+  doesn't hold up the others or your chats. Stopping an agent doesn't stop a
+  command it already sent: that command runs until it ends or reaches the
+  satellite's `command_timeout_seconds`.
+
 ### The laptop's own window on the gateway
 
 While the satellite runs, its own address (`http://127.0.0.1:<its port>`,
@@ -201,8 +225,8 @@ prompt sent from the laptop starts a chat or an agent on the gateway.
   anything your account can, so turn `commands` on only where you would run
   what the gateway's model asks.
 - **Offline, its tools stay listed.** A call then answers that the satellite
-  is offline, at once: nothing was sent, so nothing ran. A background turn or
-  a workflow step gets the same answer.
+  is offline, at once: nothing was sent, so nothing ran. A background turn, an
+  agent or a workflow step gets the same answer.
 - **A call is never sent twice.** If the connection drops while a call runs,
   the answer is "outcome unknown": the command may have run, and Precursor
   doesn't retry it.

@@ -101,3 +101,38 @@ async def test_the_hook_falls_back_to_the_default_policy_without_a_live_session(
     decision = await hook(SimpleNamespace(toolName="bash"), None)
 
     assert decision is not None and decision["permissionDecision"] == "ask"
+
+
+class PermissionRequestMcp:
+    def __init__(self, server_name: str, tool_name: str, read_only: bool) -> None:
+        self.server_name = server_name
+        self.tool_name = tool_name
+        self.read_only = read_only
+
+
+@pytest.mark.parametrize(
+    ("policy", "read", "run"),
+    [
+        ("balanced", "approved", "parked"),
+        ("manual", "parked", "parked"),
+        # The maintainer's choice (#703): a satellite follows the agent's policy.
+        ("autonomous", "approved", "approved"),
+    ],
+)
+async def test_a_satellites_tools_follow_the_agents_policy(
+    policy: str, read: str, run: str
+) -> None:
+    """Its read-only hints come through the relay (#703), so only reads may go unasked."""
+    live = SimpleNamespace(
+        approval_policy=policy, model_output_started=False, session_approvals=set()
+    )
+    manager = SimpleNamespace(_live={7: live}, _approve_once=lambda: "approved")
+    broker = PermissionBroker(manager)  # type: ignore[arg-type]
+
+    async def park(_run_id: int, _request: object, _info: object) -> str:
+        return "parked"
+
+    broker.park = park  # type: ignore[method-assign]
+    handler = broker.make_handler(7)
+    assert await handler(PermissionRequestMcp("mac", "read_file", read_only=True), None) == read
+    assert await handler(PermissionRequestMcp("mac", "run_command", read_only=False), None) == run

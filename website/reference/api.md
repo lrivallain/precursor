@@ -436,6 +436,7 @@ access is on it needs the session cookie from pairing.
 | `POST /api/remote/satellites/pair` `{code, name}` | the satellite's exchange: its session `token` (shown once). Pairing a name again replaces its session. Open through the tunnel, like `/pair` |
 | `GET /api/remote/satellites/{name}/shares` | what a paired satellite shares, as it says itself: `online`, `roots` (`path`, `write`, `commands`), `error`. Read only: a satellite's policy is changed on the satellite (ADR-0003 §16). `404` for an unknown satellite. Local only |
 | `WS /api/remote/satellites/connect` | the satellite's connection, with its session cookie: JSON frames `hello`, `token`, `open`, `close`, `mcp` (ADR-0003). Closed with `4401` for no satellite session or once signed out (local or remote alike) |
+| `/api/remote/satellites/{name}/mcp` (MCP over streamable HTTP) | satellite `name`'s tools for this gateway's [agents](/features/gateway#satellites-for-agents-and-workflow-steps): its live catalogue (or the last one while offline), calls never replayed. Needs the `X-Precursor-Relay` token the app hands its own agents (one per satellite, new at every start), a loopback `Host`, and the satellite paired with its tools on; `403` or `404` otherwise. Local only |
 
 Local-only routes answer `404` to remote requests, paired or not. A device in
 `/api/remote/access` has a `kind` (`device` or `satellite`, whose `label` is its
