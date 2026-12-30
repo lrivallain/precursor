@@ -11,16 +11,21 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncIterator
 
+import anyio
 import httpx2
 import pytest
+from mcp import MCPError
 
 from precursor.backend.config import get_settings
 from precursor.backend.services import elicitations
 from precursor.backend.services.mcp import server_worker
 from precursor.backend.services.mcp.client import ActiveTools, MCPClientManager
+from precursor.backend.services.mcp.transport import MCPHTTPStatusError, streamable_http_session
 from tests import mcp_elicitation_server
+from tests.support import serve_asgi
 from tests.test_mcp_elicitation import _call, _card, _pool, _serve_http, _text
 
 
@@ -241,3 +246,85 @@ async def test_shutdown_ends_a_draining_worker_at_once() -> None:
         assert worker._task.done()
         with pytest.raises(RuntimeError, match="session closed"):
             await asyncio.wait_for(hold, 5)
+
+
+def _interleaving_server():  # type: ignore[no-untyped-def]
+    """Tool ``a`` answers on an SSE stream, with an error, after ``b`` got a 503."""
+
+    async def app(scope, receive, send):  # type: ignore[no-untyped-def]
+        if scope["type"] != "http":
+            return
+        body = b""
+        while True:
+            event = await receive()
+            body += event.get("body", b"")
+            if not event.get("more_body"):
+                break
+        message = json.loads(body or b"{}")
+        if scope["method"] != "POST" or "id" not in message:
+            await send({"type": "http.response.start", "status": 202, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        name = message.get("params", {}).get("name")
+        reply: dict[str, object] = {"jsonrpc": "2.0", "id": message["id"]}
+        if message["method"] == "initialize":
+            reply["result"] = {
+                "protocolVersion": message["params"]["protocolVersion"],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "interleave", "version": "1"},
+            }
+        else:
+            reply["error"] = {"code": -32603, "message": f"{name} failed"}
+        if name == "b":
+            headers = [(b"content-type", b"application/json")]
+            await send({"type": "http.response.start", "status": 503, "headers": headers})
+            await send({"type": "http.response.body", "body": json.dumps(reply).encode()})
+            return
+        headers = [(b"content-type", b"text/event-stream")]
+        await send({"type": "http.response.start", "status": 200, "headers": headers})
+        if name == "a":
+            await send({"type": "http.response.body", "body": b": open\n\n", "more_body": True})
+            await asyncio.sleep(0.5)  # b's 503 comes back meanwhile
+        frame = f"event: message\ndata: {json.dumps(reply)}\n\n".encode()
+        await send({"type": "http.response.body", "body": frame})
+
+    return app
+
+
+async def test_concurrent_calls_keep_their_own_http_status() -> None:
+    """A JSON-RPC error on a 200 stream is not tagged with another call's 503
+    (which would replay it on a fresh session); the 503 keeps its own."""
+    async with (
+        serve_asgi(_interleaving_server()) as origin,
+        streamable_http_session(f"{origin}/mcp") as session,
+    ):
+        await session.initialize()
+        a = asyncio.ensure_future(session.call_tool("a", {}))
+        await asyncio.sleep(0.1)
+        with pytest.raises(MCPHTTPStatusError) as b_error:
+            await session.call_tool("b", {})
+        assert b_error.value.status == 503
+        with pytest.raises(MCPError) as a_error:
+            await asyncio.wait_for(a, 5)
+        assert type(a_error.value) is MCPError
+        assert "a failed" in a_error.value.message
+
+
+@pytest.mark.parametrize("capped", [True, False])
+async def test_a_call_scheduled_before_a_retire_is_not_sent(capped: bool) -> None:
+    """``start_soon`` ran, the handler hadn't: the drain must still catch it."""
+
+    class _Untouchable:
+        def __getattr__(self, name: str) -> object:
+            raise AssertionError(f"a retired session was used: {name}")
+
+    async with _pool("http") as bundle:
+        worker = bundle.workers["asker"]
+        worker.retire()
+        future: asyncio.Future[object] = asyncio.get_running_loop().create_future()
+        item = server_worker._ToolCall(raw_name="count", args={"tag": "x"}, future=future)
+        limiter = anyio.CapacityLimiter(2) if capped else None
+        await worker._handle(_Untouchable(), item, limiter)  # type: ignore[arg-type]
+        with pytest.raises(RuntimeError, match="session closed"):
+            await future
+    assert "x" not in mcp_elicitation_server.COUNTS

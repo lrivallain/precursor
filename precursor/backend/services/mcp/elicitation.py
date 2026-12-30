@@ -110,8 +110,9 @@ def _resolve(server: str, session: object) -> CallScope | None:
     scope = _SCOPE.get()
     if scope is _NO_TURN:
         return None  # the question came with a call no turn made
-    if scope is not None and scope.server == server and not scope.ended.is_set():
-        return scope
+    if scope is not None and scope.server == server:
+        # A stopped call's question is its own: never another call's to answer.
+        return None if scope.ended.is_set() else scope
     # A call no turn made counts too: the question may be its own.
     calls = [c for c in _SERVING.get(session, []) if c is None or not c.ended.is_set()]
     if len(calls) == 1:

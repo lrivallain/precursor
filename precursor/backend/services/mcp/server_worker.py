@@ -226,6 +226,8 @@ class ServerWorker:
         """Serve ``item`` once a slot is free (``limiter``), counted as busy meanwhile."""
         self._serving += 1
         try:
+            if self._draining:
+                return  # retired after it was scheduled, before it started: not sent
             if limiter is None:
                 await self._serve(session, item)
             elif not await self._wait_for_slot(limiter):

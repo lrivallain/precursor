@@ -234,6 +234,17 @@ async def test_the_fallback_counts_only_calls_on_the_asking_session() -> None:
     assert "couldn't tell which conversation" in mine.notes[0]
 
 
+async def test_a_stopped_calls_question_never_goes_to_the_live_call_beside_it() -> None:
+    stopped = elicitation.CallScope(owner=None, server="s", tool="t")
+    live = elicitation.CallScope(owner=None, server="s", tool="t")
+    stopped.ended.set()
+    session = object()
+    # Over HTTP the question comes back in the stopped call's own context.
+    with elicitation.serving(session, live), elicitation.serving(session, stopped):
+        assert elicitation._resolve("s", session) is None
+    assert live.notes == []
+
+
 async def test_a_question_of_a_call_no_turn_made_is_pinned_on_no_other_call() -> None:
     mine = elicitation.CallScope(owner=None, server="s", tool="t")
     session = object()
