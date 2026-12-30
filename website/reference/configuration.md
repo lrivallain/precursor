@@ -280,7 +280,8 @@ A [satellite](/features/gateway) is a named instance added with
 | `precursor --instance <name> satellite status [--json]` | the gateway, the shared folders and whether it runs |
 
 Its data directory holds `satellite.json` (the gateway's address, its session
-and tunnel tokens: readable by its owner only), `satellite-state.json` (whether
+and tunnel tokens, and `paused` when sharing is paused: readable by its owner
+only), `satellite-state.json` (whether
 the link is up, for Manager), `runtime.json` while it runs (its local URL), and
 `policy.json`, read again on every call:
 
@@ -293,7 +294,9 @@ the link is up, for Manager), `runtime.json` while it runs (its local URL), and
 | `max_read_bytes` | `1000000` | Largest read, and largest file searched (1000 to 5000000). |
 | `max_write_bytes` | `1000000` | Largest file written (1000 to 5000000). |
 
-An unknown key is an error, not ignored.
+An unknown key is an error, not ignored. The satellite's own area,
+`http://[::1]:<port>/_satellite/`, edits this file (and pauses sharing)
+without opening it by hand.
 
 ### Sub-sessions
 

@@ -118,9 +118,10 @@ new one), through a backup and [`precursor restore`](/features/restore).
    and no app of its own: `precursor --instance mac` alone runs the satellite,
    and so do `precursor --instance mac service start` and its login item
    (`service install`, or **Start at login** in Precursor Manager).
-3. **Choose what it shares** before the gateway can see anything: the pair
-   command prints the path of the satellite's `policy.json`. List the folders
-   there:
+3. **Choose what it shares** before the gateway can see anything. With the
+   satellite running, open **This satellite** (next section): add the folders
+   and turn on writing or commands where you want them. You can also edit its
+   `policy.json` by hand (the pair command prints where it is):
 
    ```json
    {
@@ -158,6 +159,29 @@ and whether it is connected.
   can't use the address to reach the gateway.
 - When the gateway can't be reached, or has signed the satellite out, the
   address shows a page that says so.
+
+### This satellite: what it shares, managed on the laptop
+
+The satellite's own settings open at `http://[::1]:<its port>/_satellite/`:
+from **This satellite** in the persona menu or in Settings (shown only when the
+page runs through a satellite), or with **Manage sharing** on its row in
+Precursor Manager, whose window adds a **Choose…** folder picker.
+
+- **Shared folders**: add a folder by its path (checked as you type), turn
+  **Writing** and **Commands** on or off for each, remove it. **Save** checks
+  the policy and applies it at once.
+- **Limits**: the longest command, the largest read and write.
+- **Pause sharing**: closes the link to the gateway, which then sees the
+  satellite as offline, until **Resume**, even after a restart. The gateway's
+  UI still opens on the laptop.
+
+This area is served by the satellite itself, on an origin of its own: the
+other loopback address (`[::1]`) on the same port, while the gateway's UI is on
+`127.0.0.1` (the other way round if the UI is bound to `::1`). A page of the
+gateway can link to it but can't change what the laptop shares. Without IPv6 on
+the laptop, the satellite runs without its area (its log says so); edit
+`policy.json` by hand then. On the gateway, **Remote access** shows each
+connected satellite's folders and rights, read only.
 
 Set the [quick prompt](/features/quick-prompt) to open on the satellite, and a
 prompt sent from the laptop starts a chat or an agent on the gateway.

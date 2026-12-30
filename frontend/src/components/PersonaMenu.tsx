@@ -17,6 +17,7 @@ import { AboutModal } from "./AboutModal";
 import { ShellContext } from "./shell/shellContext";
 import { MobileAccessHost } from "./MobileAccessModal";
 import { PersonaAvatar } from "./PersonaAvatar";
+import { SatelliteAreaLink } from "./SatelliteAreaLink";
 
 interface Props {
   collapsed?: boolean;
@@ -313,6 +314,7 @@ function PersonaMenuPopover({
           <span>Remote access</span>
         </button>
       )}
+      <SatelliteAreaLink className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-surface" />
       {onShortcuts && (
         <button
           type="button"

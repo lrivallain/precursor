@@ -96,6 +96,8 @@ export interface ManagerBridge {
   log_tail(name: string, lines: number): Promise<LogTail>;
   quick_prompt(): Promise<QuickPromptInfo>;
   set_quick_prompt(enabled: boolean, shortcut: string, target: string): Promise<QuickPromptInfo>;
+  /** A running satellite's own area (what it shares), in a window of its own. */
+  manage_sharing(name: string): Promise<null>;
   update_settings(): Promise<UpdateSettingsInfo>;
   set_update_settings(
     channel: UpdateSettingsInfo["channel"],
