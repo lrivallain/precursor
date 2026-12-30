@@ -54,6 +54,10 @@ class SatelliteLink:
     version: str = ""
     # Its hello said a Copilot CLI is there for this gateway's agents (#703).
     agents_cli: bool = False
+    # Its hello said a call sent again with its id is answered from its journal
+    # (v3e), while the process ``boot_id`` names runs.
+    replay: bool = False
+    boot_id: str = ""
     connected_at: datetime = field(default_factory=utcnow)
     mux: McpMux = field(init=False)
     # Agents run on the satellite (#703, v3d): calls, and byte streams to its CLI
@@ -98,13 +102,39 @@ class SatelliteHub:
     def __init__(self) -> None:
         self._links: dict[str, SatelliteLink] = {}
         self._lock = LoopLock()
+        # Callers waiting for a satellite's next connection (``next_link``).
+        self._waiting: dict[str, list[asyncio.Future[SatelliteLink]]] = {}
 
     async def attach(self, link: SatelliteLink) -> SatelliteLink | None:
         """Make ``link`` the satellite's connection; returns the one it replaces."""
         async with self._lock:
             old = self._links.get(link.name)
             self._links[link.name] = link
+        for waiter in self._waiting.pop(link.name, []):
+            # One of a loop that is gone (a test's) is skipped, never resolved.
+            if not waiter.done() and not waiter.get_loop().is_closed():
+                waiter.set_result(link)
         return old
+
+    async def next_link(
+        self, name: str, after: SatelliteLink, timeout: float
+    ) -> SatelliteLink | None:
+        """The connection of ``name`` that follows ``after``, within ``timeout``."""
+        current = self._links.get(name)
+        if current is not None and current is not after:
+            return current
+        waiter: asyncio.Future[SatelliteLink] = asyncio.get_running_loop().create_future()
+        self._waiting.setdefault(name, []).append(waiter)
+        try:
+            return await asyncio.wait_for(waiter, timeout)
+        except TimeoutError:
+            return None
+        finally:
+            waiters = self._waiting.get(name, [])
+            if waiter in waiters:
+                waiters.remove(waiter)
+            if not waiters:
+                self._waiting.pop(name, None)
 
     async def detach(self, link: SatelliteLink) -> bool:
         """Forget ``link``, unless a newer connection already replaced it."""

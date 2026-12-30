@@ -293,9 +293,15 @@ prompt sent from the laptop starts a chat or an agent on the gateway.
   [workflow step](/features/workflows/running#waiting-for-a-satellite) whose
   tools name the satellite doesn't start until it is back, for up to an hour
   by default.
-- **A call is never sent twice.** If the connection drops while a call runs,
-  the answer is "outcome unknown": the command may have run, and Precursor
-  doesn't retry it.
+- **A call never runs twice.** If the connection drops while a call runs,
+  the gateway waits up to a minute for the satellite to come back, then asks
+  for that call again by its id: the satellite answers from what it kept (the
+  result, or the call still running), without running it again. Only if it
+  doesn't come back in time, or restarted in between, is the answer
+  "outcome unknown": the command may have run, and Precursor doesn't retry it.
+  The satellite keeps its recent calls in memory only, for ten minutes (a call
+  asked for after its result gave way says it ran, and doesn't run again).
+  Pausing sharing, or a sign-out, stops a call still running.
 - **It stays connected on its own.** It reconnects after a drop or a gateway
   restart, and the gateway hands it a fresh tunnel token every 12 hours. After
   a long absence (a laptop off for days), that token may have run out: a
