@@ -120,7 +120,9 @@ def url_host(url: str) -> str | None:
     """The host to show for ``url``, in punycode: an ``https`` URL, or ``http`` on loopback.
 
     Punycode, so a lookalike (a Cyrillic "e") reads as the ``xn--`` name it is, and
-    a full-width dot reads as the label separator the browser will make of it.
+    a full-width dot reads as the label separator the browser will make of it. A
+    percent-escaped host is refused: the browser would decode it. The card shows
+    the browser's own reading of the URL (``linkHost``), the host it opens.
     """
     try:
         parts = urlsplit(url)
@@ -129,7 +131,7 @@ def url_host(url: str) -> str | None:
             host = host.encode("idna").decode("ascii").lower()
     except (ValueError, UnicodeError):
         return None
-    if not host or parts.username or parts.password:
+    if not host or "%" in host or parts.username or parts.password:
         return None
     if parts.scheme == "https":
         return host

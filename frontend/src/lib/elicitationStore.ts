@@ -43,6 +43,18 @@ export class ElicitationListStore extends BusListStore<Elicitation> {
 
 export const elicitationListStore = new ElicitationListStore();
 
+/**
+ * The host a link opens, as the browser reads it (punycode, the host `window.open`
+ * goes to), so the card names the site the user lands on.
+ */
+export function linkHost(item: Pick<Elicitation, "url" | "url_host">): string {
+  try {
+    return new URL(item.url ?? "").hostname || (item.url_host ?? "");
+  } catch {
+    return item.url_host ?? "";
+  }
+}
+
 /** The questions of one conversation still open, oldest first. */
 export function elicitationsOf(
   list: Elicitation[] | null,

@@ -5,6 +5,7 @@ import { formErrors, initialValues, toContent, type FormValue, type FormValues }
 import {
   elicitationListStore,
   elicitationsOf,
+  linkHost,
   type Elicitation,
   type ElicitationAction,
   type ElicitationContent,
@@ -27,13 +28,21 @@ export function ElicitationCards({ kind, id }: { kind: "topic" | "chat"; id: num
     const handle = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(handle);
   }, [open]);
-  if (!open) return null;
+  const newest = items[items.length - 1];
   return (
-    <div className="flex flex-col gap-2" role="group" aria-label="Questions from tool servers" aria-live="polite">
-      {items.map((item) => (
-        <ElicitationCard key={item.id} item={item} now={now} />
-      ))}
-    </div>
+    <>
+      {/* Always mounted: screen readers skip a live region inserted with its text. */}
+      <span className="sr-only" role="status">
+        {newest ? `${newest.server} asks: ${newest.message}` : ""}
+      </span>
+      {open && (
+        <div className="flex flex-col gap-2" role="group" aria-label="Questions from tool servers">
+          {items.map((item) => (
+            <ElicitationCard key={item.id} item={item} now={now} />
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -120,12 +129,13 @@ function openLink(url: string): void {
 function UrlAnswer({ item, busy, onAnswer }: AnswerProps) {
   const [opened, setOpened] = useState(false);
   const url = item.url ?? "";
+  const host = linkHost(item);
   // "required": the call failed until the user is done; the server may say so itself.
   const waitsForDone = item.kind === "required";
   return (
     <div className="flex flex-col gap-2 border-t border-sky-500/30 px-3 py-2">
       <p className="text-xs">
-        Opens <strong className="font-semibold">{item.url_host}</strong>{" "}
+        Opens <strong className="font-semibold">{host}</strong>{" "}
         <span className="text-muted break-all" data-tooltip={url}>
           in a new tab
         </span>
@@ -141,7 +151,7 @@ function UrlAnswer({ item, busy, onAnswer }: AnswerProps) {
             if (!waitsForDone) void onAnswer("accept");
           }}
         >
-          <ExternalLink size={12} /> Open {item.url_host}
+          <ExternalLink size={12} /> Open {host}
         </button>
         {waitsForDone && (
           <button
@@ -242,9 +252,14 @@ function FieldRow(props: FieldProps) {
   }
   return (
     <div className="flex flex-col gap-1 text-xs">
-      <label htmlFor={id} className="font-medium">
-        {label}
-      </label>
+      {/* The dropdown names itself (`ariaLabel`): it has no input to point a label at. */}
+      {f.type === "enum" ? (
+        <span className="font-medium">{label}</span>
+      ) : (
+        <label htmlFor={id} className="font-medium">
+          {label}
+        </label>
+      )}
       {f.description && (
         <span id={`${id}-desc`} className="text-[11px] text-muted">
           {f.description}
@@ -271,7 +286,7 @@ function FieldInput(props: FieldProps) {
         onChange={onChange}
         options={f.options.map((o) => ({ value: o.value, label: o.title }))}
         disabled={disabled}
-        ariaLabel={f.title}
+        ariaLabel={props.error ? `${f.title}: ${props.error}` : f.title}
         size="sm"
         fullWidth
       />

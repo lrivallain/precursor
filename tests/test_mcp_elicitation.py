@@ -295,6 +295,8 @@ def test_a_lookalike_host_is_shown_as_the_name_the_browser_opens() -> None:
     assert elicitations.url_host("https://good.com\u3002evil.com/") == "good.com.evil.com"
     assert elicitations.url_host("https://Example.COM/") == "example.com"
     assert elicitations.url_host("https://a..b/") is None
+    # The browser would decode the escape and open good.com.evil.com.
+    assert elicitations.url_host("https://good.com%2eevil.com/") is None
 
 
 def test_the_note_never_hides_a_structured_only_result() -> None:

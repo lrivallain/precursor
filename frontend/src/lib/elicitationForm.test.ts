@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formErrors, initialValues, toContent } from "./elicitationForm";
-import { elicitationsOf, type Elicitation, type ElicitationField } from "./elicitationStore";
+import { elicitationsOf, linkHost, type Elicitation, type ElicitationField } from "./elicitationStore";
 
 function field(over: Partial<ElicitationField> & Pick<ElicitationField, "name" | "type">): ElicitationField {
   return {
@@ -56,6 +56,15 @@ describe("elicitation form", () => {
     const values = { ...initialValues(FIELDS), email: "x@y.z", ok: false };
     expect(formErrors(FIELDS, values)).toEqual({});
     expect(toContent(FIELDS, values)).toEqual({ email: "x@y.z", count: 2, ok: false });
+  });
+});
+
+describe("linkHost", () => {
+  it("names the host the browser opens", () => {
+    // IDNA 2003 would read "fass.de"; the browser goes to xn--fa-hia.de.
+    expect(linkHost({ url: "https://fa\u00df.de/x", url_host: "fass.de" })).toBe("xn--fa-hia.de");
+    expect(linkHost({ url: "https://\u0435xample.com/", url_host: null })).toBe("xn--xample-2of.com");
+    expect(linkHost({ url: "not a url", url_host: "a.example" })).toBe("a.example");
   });
 });
 
