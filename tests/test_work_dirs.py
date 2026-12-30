@@ -23,11 +23,13 @@ from sqlalchemy import delete
 
 from precursor.backend.config import Settings, get_settings
 from precursor.backend.db import SessionLocal
-from precursor.backend.models import AgentSession
+from precursor.backend.models import AgentRun, AgentSession
 from precursor.backend.services import work_dirs
 from precursor.backend.services.work_dirs import (
     agent_work_dir,
+    claim_agent_dir,
     folder_name,
+    mcp_folder_name,
     mcp_work_dir,
     prune_work_dirs,
     stdio_cwd,
@@ -63,12 +65,27 @@ def _write(path: Path, *, old: bool = False) -> Path:
     return path
 
 
-async def _agents(*statuses: str) -> list[str]:
+async def _agents(*statuses: str, older_run: str | None = None) -> list[str]:
+    """One agent per status, its current run in that status.
+
+    ``older_run`` gives each agent an older run too, in that status: the agent's
+    own ``status`` mirrors only the current run.
+    """
     init_db()
     async with SessionLocal() as session:
+        await session.execute(delete(AgentRun))
         await session.execute(delete(AgentSession))
         rows = [AgentSession(title=s, task_prompt="x", status=s) for s in statuses]
         session.add_all(rows)
+        await session.flush()
+        for row, status in zip(rows, statuses, strict=True):
+            if older_run is not None:
+                session.add(AgentRun(agent_id=row.id, status=older_run))
+                await session.flush()
+            current = AgentRun(agent_id=row.id, status=status)
+            session.add(current)
+            await session.flush()
+            row.current_run_id = current.id
         await session.commit()
         return [row.public_id for row in rows]
 
@@ -87,7 +104,11 @@ def test_folders_live_under_the_data_dir(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     assert agent_work_dir("ab-12", settings) == tmp_path.resolve() / "work" / "agents" / "ab-12"
     server = mcp_work_dir("plugin:my/server", settings)
-    assert server == tmp_path.resolve() / "work" / "mcp" / "plugin_my_server"
+    assert server is not None and server.parent == tmp_path.resolve() / "work" / "mcp"
+    assert server.name.startswith("plugin_my_server-")
+    # Names that fold to the same text still get folders of their own.
+    names = {mcp_folder_name(n) for n in ("plugin.cache", "plugin.cache_", "a/b", "a:b", "a_b")}
+    assert len(names) == 5
     assert server is not None and server.is_dir()
     assert folder_name("..") == "_"
     assert folder_name("nul") == "nul_"
@@ -186,7 +207,9 @@ def test_agent_mcp_configs_carry_their_folder(monkeypatch: Any, tmp_path: Path) 
     sdk = runtime.load_sdk()
     entry = MCPServerEntry(name="local", transport="stdio", command="node", builtin=False)
     config = json.loads(json.dumps(entry_to_sdk_config(sdk, entry, "")))
-    assert config["working_directory"] == str(tmp_path.resolve() / "work" / "mcp" / "local")
+    assert config["working_directory"] == str(
+        tmp_path.resolve() / "work" / "mcp" / mcp_folder_name("local")
+    )
     own = MCPServerEntry(
         name="kanban.board",
         transport="stdio",
@@ -217,7 +240,7 @@ async def test_stdio_servers_start_in_their_folder(monkeypatch: Any, tmp_path: P
     with pytest.raises(_Stop):
         async with session_open.transport_session(entry):
             pass
-    assert Path(seen[0].cwd) == tmp_path.resolve() / "work" / "mcp" / "local"
+    assert Path(seen[0].cwd) == tmp_path.resolve() / "work" / "mcp" / mcp_folder_name("local")
 
 
 def test_preamble_names_the_working_folder(monkeypatch: Any, tmp_path: Path) -> None:
@@ -230,3 +253,53 @@ def test_preamble_names_the_working_folder(monkeypatch: Any, tmp_path: Path) -> 
     assert str(tmp_path.resolve() / "work" / "agents" / "ab-12") in hint
     assert "12 days" in hint and "workspace tools" in hint
     assert "workspace tools" not in prompting.working_folder_hint("ab-12", workspace_tools=False)
+
+
+async def test_an_older_live_run_keeps_the_folder(tmp_path: Path) -> None:
+    # The current run completed, but an older one (another workflow step) runs.
+    (agent,) = await _agents("completed", older_run="running")
+    old = _write(tmp_path / "work" / "agents" / agent / "in-use.json", old=True)
+
+    result = await prune_work_dirs(settings=_settings(tmp_path))
+    assert result.rows == 0 and old.exists()
+
+
+async def test_a_turn_started_after_the_plan_keeps_the_folder(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    (agent,) = await _agents("completed")
+    old = _write(tmp_path / "work" / "agents" / agent / "in-use.json", old=True)
+    plan = work_dirs._plan
+
+    async def plan_then_turn(*args: Any, **kwargs: Any) -> Any:
+        result = await plan(*args, **kwargs)
+        await claim_agent_dir(agent)  # the agent starts a turn meanwhile
+        return result
+
+    monkeypatch.setattr(work_dirs, "_plan", plan_then_turn)
+    result = await prune_work_dirs(settings=_settings(tmp_path))
+    assert result.rows == 0 and old.exists()
+
+
+async def test_a_turn_waits_while_its_folder_is_swept() -> None:
+    import asyncio
+
+    assert work_dirs._begin_sweep("being-swept", since=time.time() + 60)
+    claim = asyncio.create_task(claim_agent_dir("being-swept"))
+    await asyncio.sleep(0.25)
+    assert not claim.done()
+    work_dirs._end_sweep("being-swept")
+    await asyncio.wait_for(claim, 2)
+    # Opened now: the next sweep planned before this leaves it alone.
+    assert not work_dirs._begin_sweep("being-swept", since=time.time() - 60)
+
+
+def test_an_agent_mcp_server_without_a_folder_keeps_the_app_dir(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    from precursor.backend.services.agents import mcp_config
+
+    monkeypatch.setattr(mcp_config, "mcp_work_dir", lambda _name: None)
+    config = mcp_config._working_directory("local", False, "node", [])
+    # Never left out: the server would then start in the agent's swept folder.
+    assert config == {"working_directory": os.getcwd()}

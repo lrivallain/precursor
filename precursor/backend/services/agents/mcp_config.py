@@ -276,10 +276,10 @@ def _working_directory(
     # Explicit either way: left out, the server would start in the agent's own
     # folder. Module servers of core and plugins keep the app's directory, where
     # the ``default`` instance finds its ``.env`` and relative defaults.
-    if runs_in_app_dir(builtin, command, args):
-        return {"working_directory": os.getcwd()}
-    folder = mcp_work_dir(server)
-    return {"working_directory": str(folder)} if folder is not None else {}
+    # Without a folder of its own, the app's directory too: never the agent's,
+    # which the sweep clears.
+    folder = None if runs_in_app_dir(builtin, command, args) else mcp_work_dir(server)
+    return {"working_directory": str(folder) if folder is not None else os.getcwd()}
 
 
 def entry_to_sdk_config(sdk: Any, entry: Any, github_token: str) -> Any:

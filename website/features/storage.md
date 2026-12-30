@@ -34,7 +34,7 @@ They remove bulk, not meaning:
   insights and notes stay.
 - **Agent timelines** — only the event trace goes; result, artifacts, state and
   posted messages stay. A running agent is never pruned.
-- **Agents' working folders** — in the folder of an agent that isn't running,
+- **Agents' working folders** — in the folder of an agent with no run in progress,
   each file or folder nobody created or modified within the window is deleted
   as a whole (a `node_modules` or a clone goes entirely or not at all). A
   deleted agent's folder goes a week after its last change. Links are never
@@ -49,7 +49,7 @@ itself, where they would mix their files with the database:
 | Folder | Used by |
 | --- | --- |
 | `work/agents/<id>/` | An agent's shell commands and the files it writes with a relative path. The agent is told where it is. Swept as above. |
-| `work/mcp/<server>/` | A third-party stdio MCP server, in chats, topics and agents alike: a Playwright screenshot, a script's output. Never swept, since a server may keep its state there: empty it by hand. |
+| `work/mcp/<server>-<hash>/` | A third-party stdio MCP server, in chats, topics and agents alike: a Playwright screenshot, a script's output. The short hash of the server's exact name keeps two similar names apart. Never swept, since a server may keep its state there: empty it by hand. |
 
 Python module servers of Precursor (`precursor`, `cmd-runner`, `drawio`,
 `fetch`) and of [plugins](/reference/plugins) keep the app's directory, where

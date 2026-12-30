@@ -23,12 +23,14 @@ its state there.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import re
 import shutil
 import stat
 import sys
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -39,7 +41,7 @@ from sqlalchemy import select
 
 from precursor.backend.config import Settings, get_settings
 from precursor.backend.db import SessionLocal
-from precursor.backend.models import AgentSession
+from precursor.backend.models import AgentRun, AgentSession
 from precursor.backend.services.agent_event_retention import LIVE_STATUSES
 from precursor.backend.services.retention_sweep import SessionFactory
 from precursor.backend.services.sweep_result import SweepResult
@@ -94,14 +96,61 @@ def agent_work_dir(public_id: str, settings: Settings | None = None) -> Path | N
     return _ensure(work_root(settings) / _AGENTS / folder_name(public_id))
 
 
+def mcp_folder_name(server: str) -> str:
+    """A folder name no other server name maps to.
+
+    ``folder_name`` alone folds ``a/b``, ``a:b`` and ``a_b`` (and ``Foo`` and
+    ``foo`` on a case-insensitive disk) together; a server may keep its state in
+    its folder, so a short hash of the exact name keeps them apart.
+    """
+    digest = hashlib.sha256(server.encode()).hexdigest()[:8]
+    return f"{folder_name(server)}-{digest}"
+
+
 def mcp_work_dir(server: str, settings: Settings | None = None) -> Path | None:
     """The working folder of the stdio MCP server ``server``, created if needed."""
-    return _ensure(work_root(settings) / _MCP / folder_name(server))
+    return _ensure(work_root(settings) / _MCP / mcp_folder_name(server))
 
 
 def stdio_cwd(server: str, builtin: bool, command: str | None, args: Sequence[str]) -> Path | None:
     """Where to start a stdio server: ``None`` keeps the app's own directory."""
     return None if runs_in_app_dir(builtin, command, args) else mcp_work_dir(server)
+
+
+# ------------------------------------------------- agents vs. the sweep
+
+# The sweep runs in a worker thread; an agent's turn starts on the event loop.
+# ``_guard`` (held only briefly, never while deleting) orders the two through
+# ``_opened`` and ``_sweeping``: a turn records when it opened its folder, and
+# waits while the sweep is clearing it; the sweep skips a folder opened since
+# it read the database, and marks the one it clears.
+_guard = threading.Lock()
+_opened: dict[str, float] = {}
+_sweeping: set[str] = set()
+
+
+async def claim_agent_dir(public_id: str) -> None:
+    """Call before an agent's turn uses its folder: the sweep then leaves it alone."""
+    name = folder_name(public_id)
+    while True:
+        with _guard:
+            if name not in _sweeping:
+                _opened[name] = time.time()
+                return
+        await asyncio.sleep(0.1)
+
+
+def _begin_sweep(name: str, since: float) -> bool:
+    with _guard:
+        if _opened.get(name, 0.0) >= since:
+            return False
+        _sweeping.add(name)
+        return True
+
+
+def _end_sweep(name: str) -> None:
+    with _guard:
+        _sweeping.discard(name)
 
 
 # --------------------------------------------------------------------- sweep
@@ -213,8 +262,9 @@ _ORPHAN_GRACE_DAYS = 7
 
 @dataclass(frozen=True)
 class _Plan:
+    started: float  # when the database was read
     orphans: list[Path]  # folders of agents that no longer exist
-    idle: list[Path]  # folders of agents that aren't running
+    idle: list[Path]  # folders of agents with no run in progress
     cutoff: float | None  # entries untouched since then are removed
     orphan_cutoff: float  # orphans untouched since then are removed
 
@@ -231,31 +281,49 @@ def _agent_folders(agents_dir: Path) -> dict[str, Path]:
 async def _plan(root: Path, retention_days: int, session_factory: SessionFactory) -> _Plan:
     now = time.time()
     folders = _agent_folders(root / _AGENTS)
-    statuses: dict[str, str] = {}
+    known: set[str] = set()
+    busy: set[str] = set()
     if folders:
         async with session_factory() as session:
-            rows = await session.execute(select(AgentSession.public_id, AgentSession.status))
-            statuses = {folder_name(str(pid)): str(status) for pid, status in rows.all()}
+            rows = await session.execute(select(AgentSession.public_id))
+            known = {folder_name(str(pid)) for pid in rows.scalars()}
+            # Any run, not the agent's mirror of its *current* one: an older run
+            # (another workflow's step) may still be at work in the folder.
+            rows = await session.execute(
+                select(AgentSession.public_id)
+                .join(AgentRun, AgentRun.agent_id == AgentSession.id)
+                .where(AgentRun.status.in_(LIVE_STATUSES))
+            )
+            busy = {folder_name(str(pid)) for pid in rows.scalars()}
     return _Plan(
-        orphans=[folder for name, folder in folders.items() if name not in statuses],
-        idle=[
-            folder
-            for name, folder in folders.items()
-            if name in statuses and statuses[name] not in LIVE_STATUSES
-        ],
+        started=now,
+        orphans=[folder for name, folder in folders.items() if name not in known],
+        idle=[folder for name, folder in folders.items() if name in known and name not in busy],
         cutoff=now - retention_days * 86_400 if retention_days > 0 else None,
         orphan_cutoff=now - _ORPHAN_GRACE_DAYS * 86_400,
     )
+
+
+def _sweep_folder(folder: Path, plan: _Plan, dry_run: bool, *, whole: bool) -> SweepResult:
+    if not _begin_sweep(folder.name, plan.started):
+        return SweepResult()  # an agent turn opened it since the plan
+    try:
+        if whole:
+            return _remove(folder, dry_run)
+        assert plan.cutoff is not None
+        return _drop_stale_entries(folder, plan.cutoff, dry_run)
+    finally:
+        _end_sweep(folder.name)
 
 
 def _apply(plan: _Plan, dry_run: bool) -> SweepResult:
     result = SweepResult()
     for folder in plan.orphans:
         if _measure(folder).newest < plan.orphan_cutoff:
-            result += _remove(folder, dry_run)
+            result += _sweep_folder(folder, plan, dry_run, whole=True)
     if plan.cutoff is not None:
         for folder in plan.idle:
-            result += _drop_stale_entries(folder, plan.cutoff, dry_run)
+            result += _sweep_folder(folder, plan, dry_run, whole=False)
     return result
 
 
