@@ -26,6 +26,7 @@ from precursor.backend.db import SessionLocal
 from precursor.backend.models import AgentRun, AgentSession
 from precursor.backend.services import work_dirs
 from precursor.backend.services.work_dirs import (
+    agent_dir_in_use,
     agent_work_dir,
     claim_agent_dir,
     folder_name,
@@ -111,8 +112,9 @@ def test_folders_live_under_the_data_dir(tmp_path: Path) -> None:
     assert len(names) == 5
     assert server is not None and server.is_dir()
     assert folder_name("..") == "_"
-    assert folder_name("nul") == "nul_"
-    assert folder_name("COM1.txt") == "COM1.txt_"
+    assert folder_name("nul") == "_nul"
+    assert folder_name("COM1.txt") == "_COM1.txt"
+    assert folder_name("aux.tools") == "_aux.tools"
 
 
 def test_a_folder_that_cannot_be_made_is_skipped(tmp_path: Path) -> None:
@@ -303,3 +305,17 @@ def test_an_agent_mcp_server_without_a_folder_keeps_the_app_dir(
     config = mcp_config._working_directory("local", False, "node", [])
     # Never left out: the server would then start in the agent's swept folder.
     assert config == {"working_directory": os.getcwd()}
+
+
+async def test_a_turn_in_setup_keeps_the_folder(tmp_path: Path) -> None:
+    # Claim, then plan, then the run's "running" commit: the plan still read
+    # the run as idle, so the reservation is what protects the folder.
+    (agent,) = await _agents("completed")
+    old = _write(tmp_path / "work" / "agents" / agent / "in-use.json", old=True)
+    settings = _settings(tmp_path)
+    async with agent_dir_in_use(agent):
+        plan = await work_dirs._plan(work_dirs.work_root(settings), 30, SessionLocal)
+        assert (await prune_work_dirs(settings=settings)).rows == 0
+    # Released after the commit: the plan made during the setup still skips it.
+    assert work_dirs._apply(plan, dry_run=False).rows == 0
+    assert old.exists()

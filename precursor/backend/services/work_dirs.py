@@ -32,7 +32,8 @@ import stat
 import sys
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,7 +65,8 @@ def work_root(settings: Settings | None = None) -> Path:
 def folder_name(name: str) -> str:
     """``name`` as one safe path segment (a server name may hold ``/`` or ``:``)."""
     cleaned = _UNSAFE.sub("_", name).strip("._") or "_"
-    return f"{cleaned}_" if cleaned.split(".")[0].lower() in _RESERVED else cleaned
+    # Windows reads a device name before the first dot, so prefix, never suffix.
+    return f"_{cleaned}" if cleaned.split(".")[0].lower() in _RESERVED else cleaned
 
 
 def runs_in_app_dir(builtin: bool, command: str | None, args: Sequence[str]) -> bool:
@@ -120,29 +122,59 @@ def stdio_cwd(server: str, builtin: bool, command: str | None, args: Sequence[st
 # ------------------------------------------------- agents vs. the sweep
 
 # The sweep runs in a worker thread; an agent's turn starts on the event loop.
-# ``_guard`` (held only briefly, never while deleting) orders the two through
-# ``_opened`` and ``_sweeping``: a turn records when it opened its folder, and
-# waits while the sweep is clearing it; the sweep skips a folder opened since
-# it read the database, and marks the one it clears.
+# ``_guard`` (held only briefly, never while deleting) orders the two:
+# * a turn waits while the sweep is clearing its folder, then records when it
+#   opened it (``_opened``), and holds a reservation (``_active``) until its
+#   run's live status is committed, which a later sweep reads;
+# * the sweep skips a folder that is reserved or was opened since it read the
+#   database, and marks the one it clears (``_sweeping``).
 _guard = threading.Lock()
 _opened: dict[str, float] = {}
+_active: dict[str, int] = {}
 _sweeping: set[str] = set()
 
 
-async def claim_agent_dir(public_id: str) -> None:
-    """Call before an agent's turn uses its folder: the sweep then leaves it alone."""
-    name = folder_name(public_id)
+async def _wait_then(name: str, reserve: bool) -> None:
     while True:
         with _guard:
             if name not in _sweeping:
                 _opened[name] = time.time()
+                if reserve:
+                    _active[name] = _active.get(name, 0) + 1
                 return
         await asyncio.sleep(0.1)
 
 
+async def claim_agent_dir(public_id: str) -> None:
+    """Call before an agent uses its folder: a sweep planned earlier leaves it alone."""
+    await _wait_then(folder_name(public_id), reserve=False)
+
+
+@asynccontextmanager
+async def agent_dir_in_use(public_id: str) -> AsyncIterator[None]:
+    """Hold an agent's folder from a turn's setup until its live status is committed.
+
+    Until then the database still shows the run idle, so a claim alone would
+    not stop a sweep planned during the setup.
+    """
+    name = folder_name(public_id)
+    await _wait_then(name, reserve=True)
+    try:
+        yield
+    finally:
+        with _guard:
+            left = _active.get(name, 0) - 1
+            if left > 0:
+                _active[name] = left
+            else:
+                _active.pop(name, None)
+            # A sweep that read the database before the commit skips it too.
+            _opened[name] = time.time()
+
+
 def _begin_sweep(name: str, since: float) -> bool:
     with _guard:
-        if _opened.get(name, 0.0) >= since:
+        if name in _active or _opened.get(name, 0.0) >= since:
             return False
         _sweeping.add(name)
         return True
