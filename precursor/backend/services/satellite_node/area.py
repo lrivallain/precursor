@@ -71,7 +71,9 @@ def area_url(area_host: str, port: int) -> str:
 def on_socket(scope: Scope, host: str) -> bool:
     """Whether a request came in on the socket bound to ``host``."""
     server = scope.get("server")
-    return bool(server) and str(server[0]).strip("[]") == host
+    if not server:
+        return False
+    return str(server[0]).strip("[]") == host
 
 
 def _host_name(scope: Scope) -> str:
