@@ -278,3 +278,43 @@ async def test_an_agent_is_given_a_satellite_when_on_and_in_scope(
     finally:
         manager.unregister_satellite_entry("mac")
         await _set_mcp_enabled({})
+
+
+def _meeting_server(arrived: list[int]) -> Any:
+    """A satellite whose ``together`` call returns only once two run at the same time."""
+    from mcp.server.mcpserver import MCPServer
+
+    from precursor.backend.services.satellite_node.tools import build_server
+
+    both = asyncio.Event()
+
+    def factory(data_dir: str | Path) -> MCPServer:
+        server = build_server(data_dir)
+
+        @server.tool()
+        async def together() -> str:
+            arrived.append(1)
+            if len(arrived) >= 2:
+                both.set()
+            await asyncio.wait_for(both.wait(), 10)
+            return "met"
+
+        return server
+
+    return factory
+
+
+async def test_calls_to_one_satellite_run_side_by_side(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Two agents (or a chat and an agent) don't queue behind each other's command."""
+    arrived: list[int] = []
+    async with (
+        _online(monkeypatch, tmp_path, _meeting_server(arrived)),
+        _agent() as first,
+        _agent() as second,
+    ):
+        calls = (first.call_tool("together", {}), second.call_tool("together", {}))
+        results = await asyncio.wait_for(asyncio.gather(*calls), 15)
+    assert [_text(r) for r in results] == ["met", "met"]
+    assert len(arrived) == 2

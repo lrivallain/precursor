@@ -161,10 +161,10 @@ calls to `mac`'s tools go to the laptop.
   `127.0.0.1`, with a key that changes at every start: no other program,
   phone or satellite can use that way in. A gateway bound to one LAN address
   only (not `127.0.0.1` or `0.0.0.0`) gives agents no satellite tools.
-- A satellite runs one call at a time for the gateway, agents and chats
-  alike, and stopping an agent doesn't stop a command it already sent: that
-  command runs until it ends or reaches the satellite's
-  `command_timeout_seconds`.
+- Calls to one satellite run side by side, so a long command of one agent
+  doesn't hold up the others or your chats. Stopping an agent doesn't stop a
+  command it already sent: that command runs until it ends or reaches the
+  satellite's `command_timeout_seconds`.
 
 ### The laptop's own window on the gateway
 
