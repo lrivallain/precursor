@@ -14,6 +14,17 @@ export function InstanceActions({ row, manager }: { row: InstanceRow; manager: M
           <button type="button" className={PRIMARY} disabled={busy} onClick={() => void run(name, (b) => b.open(name))}>
             Open
           </button>
+          {row.role === "satellite" && (
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={busy}
+              data-tooltip="The folders this satellite shares, and its link"
+              onClick={() => void run(name, (b) => b.manage_sharing(name))}
+            >
+              Manage sharing
+            </button>
+          )}
           <button type="button" className={BUTTON} disabled={busy} onClick={() => void run(name, (b) => b.stop(name))}>
             Stop
           </button>

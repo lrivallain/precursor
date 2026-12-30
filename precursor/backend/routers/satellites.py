@@ -19,6 +19,8 @@ from precursor.backend.schemas.remote import (
     SatellitePairingCreate,
     SatellitePairingRead,
     SatellitePairRead,
+    SatelliteShare,
+    SatelliteSharesRead,
 )
 from precursor.backend.services.mcp.client import get_mcp_client_manager
 from precursor.backend.services.remote_access import sessions as store
@@ -30,6 +32,7 @@ from precursor.backend.services.satellites import pairing_link
 from precursor.backend.services.satellites.entries import enable, sync_entries
 from precursor.backend.services.satellites.frames import REVOKED_CLOSE_CODE
 from precursor.backend.services.satellites.gateway_link import close_socket, serve
+from precursor.backend.services.satellites.shares import read_shares
 
 router = APIRouter(
     prefix="/api/remote/satellites", tags=["remote"], dependencies=[Depends(require_local)]
@@ -78,6 +81,23 @@ async def mint_satellite_pairing(
             f'precursor --instance {body.name} satellite pair "{link}"',
         ],
         expires_at=expires_at,
+    )
+
+
+@router.get("/{name}/shares", response_model=SatelliteSharesRead)
+async def satellite_shares(
+    name: str, session: AsyncSession = Depends(get_session)
+) -> SatelliteSharesRead:
+    """What a paired satellite shares, read only (ADR-0003 §16)."""
+    if name not in store.satellite_names(await store.load(session)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Satellite not found")
+    shares = await read_shares(name)
+    return SatelliteSharesRead(
+        online=shares.online,
+        roots=[
+            SatelliteShare(path=r.path, write=r.write, commands=r.commands) for r in shares.roots
+        ],
+        error=shares.error,
     )
 
 

@@ -279,7 +279,8 @@ personal use. Each named instance has its own port, database, data directory
 and `.env`. An instance added with `--role satellite` lends this machine's
 tools to an always-on gateway and serves that gateway's UI on its port
 ([always-on gateway](/features/gateway)); Manager shows its gateway and whether
-it is connected:
+it is connected, and **Manage sharing** opens what it shares, with a folder
+picker:
 
 ```bash
 precursor instance add work

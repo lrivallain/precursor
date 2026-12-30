@@ -434,6 +434,7 @@ access is on it needs the session cookie from pairing.
 | `GET /api/remote/health` | `{ok}`, what the tunnel's watchdog probes through the public address |
 | `POST /api/remote/satellites/pairing` `{name}` | a one-time pairing link for a [satellite](/features/gateway) named `name` (also its MCP server name): `link` (tunnel address, code, tunnel connect token), the `commands` to run on its machine, `expires_at` (30 min). `409` while remote access is off, the tunnel is down, or the name is another MCP server's. Local only |
 | `POST /api/remote/satellites/pair` `{code, name}` | the satellite's exchange: its session `token` (shown once). Pairing a name again replaces its session. Open through the tunnel, like `/pair` |
+| `GET /api/remote/satellites/{name}/shares` | what a paired satellite shares, as it says itself: `online`, `roots` (`path`, `write`, `commands`), `error`. Read only: a satellite's policy is changed on the satellite (ADR-0003 §16). `404` for an unknown satellite. Local only |
 | `WS /api/remote/satellites/connect` | the satellite's connection, with its session cookie: JSON frames `hello`, `token`, `open`, `close`, `mcp` (ADR-0003). Closed with `4401` for no satellite session or once signed out (local or remote alike) |
 
 Local-only routes answer `404` to remote requests, paired or not. A device in

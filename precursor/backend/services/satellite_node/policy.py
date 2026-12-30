@@ -9,6 +9,7 @@ setting silently ignored.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass
@@ -158,6 +159,80 @@ def load(data_dir: str | Path) -> Policy:
         return parse(json.loads(text))
     except ValueError as exc:
         raise PolicyError(f"{path}: {exc}") from exc
+
+
+def as_json(policy: Policy) -> dict[str, Any]:
+    """The policy as its file holds it (roots resolved)."""
+    return {
+        "roots": [
+            {"path": str(r.path), "write": r.write, "commands": r.commands} for r in policy.roots
+        ],
+        "command_timeout_seconds": policy.command_timeout_seconds,
+        "max_read_bytes": policy.max_read_bytes,
+        "max_write_bytes": policy.max_write_bytes,
+    }
+
+
+def read_for_edit(data_dir: str | Path) -> tuple[dict[str, Any], str | None, str]:
+    """What an editor starts from, why the file doesn't load if it doesn't, and
+    the version of those very bytes (read once: a change in between can't pair
+    an old policy with a new version, which would let a save overwrite it).
+
+    A file that is JSON but breaks a rule comes back as written, so the user
+    fixes it rather than starting over; one that isn't JSON gives the template.
+    """
+    path = path_in(data_dir)
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return as_json(Policy()), None, ""
+    except OSError as exc:
+        return dict(TEMPLATE), f"{path} can't be read: {exc}", ""
+    version = _digest(data)
+    try:
+        raw = json.loads(data.decode("utf-8"))
+    except ValueError as exc:
+        return dict(TEMPLATE), f"{path}: {exc}", version
+    try:
+        return as_json(parse(raw)), None, version
+    except PolicyError as exc:
+        return (raw if isinstance(raw, dict) else dict(TEMPLATE)), f"{path}: {exc}", version
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def file_version(data_dir: str | Path) -> str:
+    """What the file holds now, as a short digest (\"\" when there is none)."""
+    try:
+        data = path_in(data_dir).read_bytes()
+    except FileNotFoundError:
+        return ""
+    return _digest(data)
+
+
+def save(data_dir: str | Path, raw: object) -> Policy:
+    """Check ``raw`` like the file is read, then write it atomically."""
+    checked = parse(raw)
+    path = path_in(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".json.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(as_json(checked), indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return checked
+
+
+def check_folder(raw: str) -> str | None:
+    """Why ``raw`` can't be a shared folder, or ``None``."""
+    if not raw or len(raw) > _MAX_PATH or "\x00" in raw:
+        return "Enter a path."
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        return "Use an absolute path, such as /Users/me/projects."
+    if not path.is_dir():
+        return "No folder at that path."
+    return None
 
 
 def write_template(data_dir: str | Path) -> Path | None:

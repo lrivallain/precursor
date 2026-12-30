@@ -1,7 +1,12 @@
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { lastSeenLabel } from "../lib/mobileAccess";
-import { remoteApi, type RemoteSession, type SatellitePairing } from "../lib/remoteAccessApi";
+import {
+  remoteApi,
+  type RemoteSession,
+  type SatellitePairing,
+  type SatelliteShares,
+} from "../lib/remoteAccessApi";
 import { satelliteCommands, satelliteNameProblem } from "../lib/satellites";
 import { useBusyAction } from "../lib/useBusyAction";
 import { SetupCommands } from "./SetupCommands";
@@ -34,7 +39,7 @@ export function MobileAccessSatellites({ satellites, canAdd, busy, onRevoke }: P
       {satellites.length > 0 && (
         <ul className="text-sm divide-y divide-border mb-2">
           {satellites.map((s) => (
-            <li key={s.id} className="flex items-center gap-2 py-1">
+            <li key={s.id} className="flex flex-wrap items-center gap-2 py-1">
               <span
                 aria-hidden
                 className={`h-2 w-2 shrink-0 rounded-full ${s.online ? "bg-green-500" : "bg-border"}`}
@@ -45,6 +50,7 @@ export function MobileAccessSatellites({ satellites, canAdd, busy, onRevoke }: P
               <span className="shrink-0 text-xs text-muted">
                 {s.online ? "Connected" : `Offline · ${lastSeenLabel(s.last_used_at)}`}
               </span>
+              {s.online && <SharesToggle name={s.label} />}
               <button type="button" className="text-xs underline" disabled={busy} onClick={() => onRevoke(s.id)}>
                 Sign out
               </button>
@@ -53,6 +59,50 @@ export function MobileAccessSatellites({ satellites, canAdd, busy, onRevoke }: P
         </ul>
       )}
       {canAdd && (adding ? <AddSatellite onDone={() => setAdding(false)} /> : <AddButton onClick={() => setAdding(true)} />)}
+    </div>
+  );
+}
+
+/** What a satellite shares, read only, on demand: it is changed on the satellite. */
+function SharesToggle({ name }: { name: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="text-xs underline" onClick={() => setOpen((o) => !o)}>
+        {open ? "Hide shares" : "Shares"}
+      </button>
+      {open && <SharesList name={name} />}
+    </>
+  );
+}
+
+function SharesList({ name }: { name: string }) {
+  const [shares, setShares] = useState<SatelliteShares | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    remoteApi.satelliteShares(name).then(setShares, (e: unknown) => setFailed(String(e)));
+  }, [name]);
+  const note = failed ?? shares?.error ?? (shares && !shares.online ? "Offline: it can't say right now." : null);
+  return (
+    <div className="basis-full pl-4 text-xs">
+      {!shares && !failed && <p className="text-muted">Asking {name}…</p>}
+      {note && <p className="text-muted">{note}</p>}
+      {shares?.online && !shares.error && (
+        <>
+          {shares.roots.length === 0 && <p className="text-muted">Nothing shared.</p>}
+          <ul>
+            {shares.roots.map((r) => (
+              <li key={r.path} className="flex gap-2">
+                <span className="min-w-0 flex-1 break-all font-mono">{r.path}</span>
+                <span className="text-muted">
+                  {[r.write ? "writing" : null, r.commands ? "commands" : null].filter(Boolean).join(", ") || "read only"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="text-muted">Change it on {name}: This satellite, in its settings.</p>
     </div>
   );
 }
