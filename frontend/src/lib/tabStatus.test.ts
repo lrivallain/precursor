@@ -24,6 +24,12 @@ describe("tabStatus", () => {
     );
   });
 
+  it("waits on a tool server's question like on an approval", () => {
+    const asking = sources({ elicitations: (kind, id) => (kind === "chat" && id === 4 ? 1 : 0) });
+    expect(tabStatus({ kind: "chat", id: 4 }, asking)).toBe("waiting");
+    expect(tabStatus({ kind: "topic", id: 1 }, asking)).toBe("unread");
+  });
+
   it("reads agents from their status and says nothing for a quiet chat or no target", () => {
     expect(tabStatus({ kind: "agent", id: 7 }, sources())).toBe("waiting");
     const done = [{ id: 7, status: "completed", unread_count: 1 } as AgentSession];

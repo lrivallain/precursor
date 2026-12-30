@@ -551,7 +551,7 @@ def resume_turn(
         ):
             yield evt
 
-    return lifecycle_stream(kind, container_id, events())
+    return lifecycle_stream(kind, container_id, events(), attended=auth_wait_timeout > 0)
 
 
 # -- Transcript upkeep -----------------------------------------------------

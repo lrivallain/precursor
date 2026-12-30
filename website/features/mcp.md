@@ -237,11 +237,50 @@ files. Microsoft's `workiq-productivity` *plugin* is a set of prompt skills, not
 a server.
 :::
 
+### When a server asks you something
+
+A server may stop in the middle of a tool call to ask the user (MCP
+*elicitation*). Google Workspace's servers, for example, ask before they send
+a mail or trash a file. Precursor tells every server it can be asked, and
+shows the question as a card above the composer of the conversation whose turn
+made the call, in every tab and pane showing it, with the tab's waiting dot
+and a desktop notification when the window isn't focused.
+
+- **A form:** the card shows the server's message and the fields it asked for
+  (text, numbers, yes/no, choices). **Submit** sends the answer, **Decline**
+  refuses, **Cancel** dismisses it without answering. The server gets exactly
+  that, and the call goes on.
+- **A link:** the card shows the site's address. **Open** opens it in a new tab
+  and lets the call go on. When a call fails until you go through a page (a
+  consent, a payment), the card has **Open** and **Done**: the call is retried
+  once, when you click **Done** or the server says the step is complete.
+
+The card always names the server that asks: its text is the server's, never
+Precursor's. Don't type passwords or keys into a form; a server that needs one
+should send you to its own page.
+
+The server holds its call open while it waits, so a question doesn't survive a
+restart and isn't kept like an [approval](/features/approvals). It is
+cancelled after `PRECURSOR_MCP_ELICITATION_TIMEOUT_SECONDS` (4 minutes by
+default), or as soon as you press **Stop**. Precursor sends a server one call
+at a time, so while a question waits, other calls to that same server (from
+any conversation) wait behind it: answer or cancel it to let them through.
+
+Scheduled runs and headless turns (plugins, sub-sessions, wake-ups) have
+nobody to ask: they **decline at once**, and the tool result tells
+the model what the server wanted, so its reply can say so. Whatever the
+outcome, the model sees what was asked and whether you answered, never the
+values you entered. A form Precursor can't show (nested fields) or a link that
+isn't `https` is declined the same way. Agents mode is not covered: an agent's
+runtime connects to its servers itself.
+
 ### Approving tool calls
 
 Whether a tool runs on its own follows the conversation's
 [tool approval policy](/features/approvals). Under **balanced**, only tools the
-server marks read-only (`readOnlyHint`) run without asking.
+server marks read-only (`readOnlyHint`) run without asking. An approval is
+Precursor's own check before a call reaches the server; a server may still
+[ask its own question](#when-a-server-asks-you-something) during the call.
 
 ## As a server — exposing your conversations
 

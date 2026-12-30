@@ -65,6 +65,7 @@ from precursor.backend.services.llm.base import (
     ToolDef,
     UsageEvent,
 )
+from precursor.backend.services.mcp import elicitation, workspace_links
 from precursor.backend.services.mcp.client import (
     AUTH_PAUSE_TIMEOUT_SECONDS,
     MCPToolAuthRequired,
@@ -72,7 +73,6 @@ from precursor.backend.services.mcp.client import (
     get_mcp_client_manager,
 )
 from precursor.backend.services.mcp.failures import describe_transport_failure, is_transport_failure
-from precursor.backend.services.mcp.workspace_links import link_from_result
 from precursor.backend.services.meeting_analysis import live_chat_grounding
 from precursor.backend.services.message_links import (
     MESSAGE_LINK_INSTRUCTION,
@@ -759,7 +759,7 @@ async def call_tool_with_auth_retry(
     prompted = False
     while True:
         try:
-            result = await active.call_tool(server, raw_name, args)
+            result = await elicitation.call(active, server, raw_name, args, tool_name)
         except MCPToolAuthRequired as exc:
             if not prompted:
                 prompted = True
@@ -811,7 +811,7 @@ async def call_tool_with_auth_retry(
         yield ToolCallOutcome(
             result_text=format_tool_result(result),
             is_error=is_error,
-            link=None if is_error else link_from_result(result),
+            link=None if is_error else workspace_links.link_from_result(result),
         )
         return
 

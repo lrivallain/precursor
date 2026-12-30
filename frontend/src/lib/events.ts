@@ -20,6 +20,8 @@ export type BusEvent =
   | { type: "stream.started"; topic_id?: number | null; chat_id?: number | null }
   | { type: "stream.ended"; topic_id?: number | null; chat_id?: number | null }
   | { type: "approval.changed"; topic_id?: number | null; chat_id?: number | null }
+  /** An MCP server's question during a tool call opened or closed (#730). */
+  | { type: "elicitation.changed"; topic_id?: number | null; chat_id?: number | null }
   | {
       type: "approval.parked";
       topic_id: number;
@@ -53,7 +55,9 @@ export type BusEvent =
     }
   | { type: "step-plan.changed"; step_plan_id?: number | null }
   /** A conversation's sub-sessions changed; `parent_id` is the parent's public id. */
-  | { type: "sub-session.changed"; parent_id?: string | null };
+  | { type: "sub-session.changed"; parent_id?: string | null }
+  /** The stream came back after an error: events may have been missed meanwhile. */
+  | { type: "bus.reconnected" };
 
 type Handler = (event: BusEvent) => void;
 
@@ -61,6 +65,8 @@ const handlers = new Set<Handler>();
 let source: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let started = false;
+// The stream broke since it last said ready: its next ready is a reconnect.
+let broken = false;
 
 function dispatch(type: BusEvent["type"], raw: string): void {
   let payload: {
@@ -108,6 +114,11 @@ function dispatch(type: BusEvent["type"], raw: string): void {
 function connect(): void {
   if (source) return;
   source = new EventSource("/api/events");
+  source.addEventListener("ready", () => {
+    if (!broken) return;
+    broken = false;
+    dispatch("bus.reconnected", "{}");
+  });
   source.addEventListener("topic.changed", (e) =>
     dispatch("topic.changed", (e as MessageEvent).data),
   );
@@ -128,6 +139,9 @@ function connect(): void {
   );
   source.addEventListener("approval.changed", (e) =>
     dispatch("approval.changed", (e as MessageEvent).data),
+  );
+  source.addEventListener("elicitation.changed", (e) =>
+    dispatch("elicitation.changed", (e as MessageEvent).data),
   );
   source.addEventListener("approval.parked", (e) =>
     dispatch("approval.parked", (e as MessageEvent).data),
@@ -203,6 +217,7 @@ function connect(): void {
   source.onerror = () => {
     source?.close();
     source = null;
+    broken = true;
     // EventSource auto-retries, but its built-in retry policy is opaque.
     // We control it explicitly so reconnect feels immediate after the
     // backend restarts in dev.

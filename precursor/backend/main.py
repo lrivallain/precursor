@@ -50,6 +50,7 @@ from precursor.backend.routers import (
     commands,
     definitions,
     drawio,
+    elicitations,
     events,
     github,
     iq,
@@ -491,6 +492,7 @@ def create_app() -> FastAPI:
         satellite_files.router,
         satellites.router,
         satellites.public_router,
+        elicitations.router,
     ):
         app.include_router(r)
 

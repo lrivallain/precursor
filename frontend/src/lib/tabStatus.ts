@@ -3,6 +3,7 @@ import { agentListStore } from "./agentListStore";
 import { resolveLoc } from "./routeSource";
 import { parseAppRoute } from "./routes";
 import { chatListStore } from "./chatListStore";
+import { elicitationListStore, elicitationsOf } from "./elicitationStore";
 import { streamStore, convKey } from "./streamStore";
 import { topicTreeStore } from "./topicStores";
 import { findNode } from "./topicTree";
@@ -16,6 +17,8 @@ export type TabStatus = "waiting" | "error" | "streaming" | "done" | "unread" | 
 export interface TabStatusSources {
   isStreaming: (key: string) => boolean;
   approvals: (key: string) => number;
+  /** Questions tool servers wait on in a conversation (#730). */
+  elicitations?: (kind: "topic" | "chat", id: number) => number;
   tree: TopicNode[];
   chats: Chat[];
   agents: AgentSession[];
@@ -26,6 +29,11 @@ function conversationStatus(s: TabStatusSources, key: string, waiting: number, u
   if (waiting > 0 || s.approvals(key) > 0) return "waiting";
   if (s.isStreaming(key)) return "streaming";
   return unread > 0 ? "unread" : null;
+}
+
+/** Questions tool servers wait on in a conversation. */
+function questions(s: TabStatusSources, kind: "topic" | "chat", id: number): number {
+  return s.elicitations?.(kind, id) ?? 0;
 }
 
 function agentStatus(agent: AgentSession | undefined): TabStatus {
@@ -84,11 +92,13 @@ export function tabStatus(target: TabTarget | null, s: TabStatusSources): TabSta
     case "topic": {
       const node = findNode(s.tree, target.id);
       const key = convKey("topic", target.id);
-      return conversationStatus(s, key, node?.pending_approvals ?? 0, node?.unread_count ?? 0);
+      const waiting = (node?.pending_approvals ?? 0) + questions(s, "topic", target.id);
+      return conversationStatus(s, key, waiting, node?.unread_count ?? 0);
     }
     case "chat": {
       const chat = s.chats.find((c) => c.id === target.id);
-      return conversationStatus(s, convKey("chat", target.id), 0, chat?.unread_count ?? 0);
+      const waiting = questions(s, "chat", target.id);
+      return conversationStatus(s, convKey("chat", target.id), waiting, chat?.unread_count ?? 0);
     }
     case "agent":
       return agentStatus(s.agents.find((a) => a.id === target.id));
@@ -101,6 +111,7 @@ function liveSources(): TabStatusSources {
   return {
     isStreaming: (key) => streamStore.isStreaming(key),
     approvals: (key) => streamStore.approvals(key).length,
+    elicitations: (kind, id) => elicitationsOf(elicitationListStore.list(), kind, id).length,
     tree: topicTreeStore.list() ?? [],
     chats: chatListStore.list() ?? [],
     agents: agentListStore.list() ?? [],
@@ -108,7 +119,14 @@ function liveSources(): TabStatusSources {
   };
 }
 
-const STORES = [streamStore, topicTreeStore, chatListStore, agentListStore, workflowListStore];
+const STORES = [
+  streamStore,
+  topicTreeStore,
+  chatListStore,
+  agentListStore,
+  workflowListStore,
+  elicitationListStore,
+];
 
 function subscribeAll(listener: () => void): () => void {
   const offs = STORES.map((store) => store.subscribe(listener));
