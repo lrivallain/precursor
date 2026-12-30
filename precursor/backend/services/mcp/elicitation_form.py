@@ -79,12 +79,13 @@ def _field(name: str, prop: Any, required: bool) -> ElicitationField | None:
         options = _options(items) if isinstance(items, dict) else None
         if options is None:
             return None
-        ok = isinstance(default, list) and all(isinstance(v, str) for v in default)
+        offered = {o.value for o in options}
+        chosen = [v for v in default if v in offered] if isinstance(default, list) else None
         return ElicitationField(
             **base,
             type="multi_enum",
             options=options,
-            default=default if ok else None,
+            default=chosen,
             min_items=_int(prop.get("minItems")),
             max_items=_int(prop.get("maxItems")),
         )

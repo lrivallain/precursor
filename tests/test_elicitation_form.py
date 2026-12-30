@@ -67,6 +67,17 @@ def test_refuses_what_it_cannot_show(schema: Any) -> None:
     assert parse_form(schema) is None
 
 
+def test_a_multi_select_default_keeps_only_offered_choices() -> None:
+    schema = {
+        "type": "object",
+        "properties": {
+            "tags": {"type": "array", "items": {"enum": ["a", "b"]}, "default": ["a", "zz"]}
+        },
+    }
+    fields = parse_form(schema)
+    assert fields is not None and fields[0].default == ["a"]
+
+
 def test_checks_and_keeps_only_known_values() -> None:
     fields = parse_form(SCHEMA)
     assert fields is not None

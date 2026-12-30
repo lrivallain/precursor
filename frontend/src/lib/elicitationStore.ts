@@ -19,9 +19,10 @@ export class ElicitationListStore extends BusListStore<Elicitation> {
     return call("GET /api/elicitations");
   }
 
-  // A question opened or closed; a turn's end closes whatever it left.
+  // A question opened or closed; a turn's end closes whatever it left; the
+  // stream came back (a question may have opened, or the server restarted).
   protected refetchOn(event: BusEvent): boolean {
-    return event.type === "elicitation.changed" || event.type === "stream.ended";
+    return ["elicitation.changed", "stream.ended", "bus.reconnected"].includes(event.type);
   }
 
   /** Answer one; it leaves the list whether this window won or another one did. */

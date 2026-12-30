@@ -229,6 +229,15 @@ async def test_calls_of_two_conversations_each_ask_their_own(http_pool: ActiveTo
     assert _text(await second).startswith("cancel")
 
 
+async def test_a_stopped_stdio_call_is_not_asked_for() -> None:
+    stopped = elicitation.CallScope(owner=None, server="s", tool="t")
+    stopped.ended.set()
+    with elicitation.serving("s", stopped):
+        elicitation.detach()
+        assert elicitation._resolve("s") is None
+    assert "s" not in elicitation._SERVING
+
+
 async def test_a_stdio_question_with_two_calls_in_flight_is_declined() -> None:
     a = elicitation.CallScope(owner=None, server="s", tool="t")
     b = elicitation.CallScope(owner=None, server="s", tool="t")
@@ -276,6 +285,28 @@ def test_only_https_links_or_loopback_are_shown() -> None:
     assert elicitations.url_host("http://example.com") is None
     assert elicitations.url_host("javascript:alert(1)") is None
     assert elicitations.url_host("https://user:pw@example.com") is None
+    assert elicitations.url_host("http://[::1]:3000/cb") == "::1"
+
+
+def test_a_lookalike_host_is_shown_as_the_name_the_browser_opens() -> None:
+    # A Cyrillic e (U+0435) reads as what it is, not as "example".
+    assert elicitations.url_host("https://\u0435xample.com/") == "xn--xample-2of.com"
+    # A full-width dot is a label separator to the browser: evil.com's subdomain.
+    assert elicitations.url_host("https://good.com\u3002evil.com/") == "good.com.evil.com"
+    assert elicitations.url_host("https://Example.COM/") == "example.com"
+    assert elicitations.url_host("https://a..b/") is None
+
+
+def test_the_note_never_hides_a_structured_only_result() -> None:
+    from mcp.types import TextContent
+
+    result = CallToolResult(content=[], structured_content={"events": [1, 2]})
+    noted = elicitation._with_notes(result, ["asked"])
+    assert [b.text for b in noted.content if isinstance(b, TextContent)] == [
+        '{"events": [1, 2]}',
+        "[Precursor] asked",
+    ]
+    assert elicitation._with_notes(result, []) is result
 
 
 @pytest.mark.parametrize(("transport", "carried"), [("http", True), ("stdio", False)])

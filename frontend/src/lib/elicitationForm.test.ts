@@ -45,6 +45,13 @@ describe("elicitation form", () => {
     });
   });
 
+  it("sends a local date and time with its offset", () => {
+    const when = [field({ name: "at", type: "string", format: "date-time" })];
+    expect(toContent(when, { at: "2026-12-30T14:05" })).toEqual({
+      at: new Date(2026, 11, 30, 14, 5).toISOString(),
+    });
+  });
+
   it("sends typed values and leaves empty optional fields out", () => {
     const values = { ...initialValues(FIELDS), email: "x@y.z", ok: false };
     expect(formErrors(FIELDS, values)).toEqual({});

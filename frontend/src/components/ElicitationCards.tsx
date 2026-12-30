@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Check, ExternalLink, Loader2, MessageCircleQuestion, X } from "lucide-react";
 import { apiErrorMessage } from "../lib/api";
 import { formErrors, initialValues, toContent, type FormValue, type FormValues } from "../lib/elicitationForm";
@@ -29,7 +29,7 @@ export function ElicitationCards({ kind, id }: { kind: "topic" | "chat"; id: num
   }, [open]);
   if (!open) return null;
   return (
-    <div className="flex flex-col gap-2" role="group" aria-label="Questions from tool servers">
+    <div className="flex flex-col gap-2" role="group" aria-label="Questions from tool servers" aria-live="polite">
       {items.map((item) => (
         <ElicitationCard key={item.id} item={item} now={now} />
       ))}
@@ -179,6 +179,7 @@ function FormAnswer({ item, busy, onAnswer }: AnswerProps) {
 
   return (
     <form
+      noValidate
       className="flex flex-col gap-2 border-t border-sky-500/30 px-3 py-2"
       onSubmit={(e) => {
         e.preventDefault();
@@ -211,6 +212,8 @@ interface FieldProps {
   error?: string;
   disabled: boolean;
   onChange: (value: FormValue) => void;
+  /** The input's id, and its description's and error's (set by `FieldRow`). */
+  ids?: { input: string; describedBy: string | undefined };
 }
 
 const INPUT = "w-full rounded border border-border bg-bg px-2 py-1 text-xs";
@@ -218,6 +221,8 @@ const INPUT = "w-full rounded border border-border bg-bg px-2 py-1 text-xs";
 function FieldRow(props: FieldProps) {
   const { field: f, error } = props;
   const label = `${f.title}${f.required ? " *" : ""}`;
+  const id = useId();
+  const describedBy = [f.description ? `${id}-desc` : "", error ? `${id}-err` : ""].filter(Boolean).join(" ");
   if (f.type === "boolean") {
     return (
       <label className="flex items-start gap-2 text-xs">
@@ -237,17 +242,28 @@ function FieldRow(props: FieldProps) {
   }
   return (
     <div className="flex flex-col gap-1 text-xs">
-      <span className="font-medium">{label}</span>
-      {f.description && <span className="text-[11px] text-muted">{f.description}</span>}
-      <FieldInput {...props} />
-      {error && <span className="text-[11px] text-red-600 dark:text-red-400">{error}</span>}
+      <label htmlFor={id} className="font-medium">
+        {label}
+      </label>
+      {f.description && (
+        <span id={`${id}-desc`} className="text-[11px] text-muted">
+          {f.description}
+        </span>
+      )}
+      <FieldInput {...props} ids={{ input: id, describedBy: describedBy || undefined }} />
+      {error && (
+        <span id={`${id}-err`} className="text-[11px] text-red-600 dark:text-red-400">
+          {error}
+        </span>
+      )}
     </div>
   );
 }
 
 const TEXT_TYPES: Record<string, string> = { email: "email", uri: "url", date: "date", "date-time": "datetime-local" };
 
-function FieldInput({ field: f, value, disabled, onChange }: FieldProps) {
+function FieldInput(props: FieldProps) {
+  const { field: f, value, disabled, onChange } = props;
   if (f.type === "enum") {
     return (
       <Select
@@ -261,34 +277,47 @@ function FieldInput({ field: f, value, disabled, onChange }: FieldProps) {
       />
     );
   }
-  if (f.type === "multi_enum") {
-    const chosen = Array.isArray(value) ? value : [];
-    return (
-      <div className="flex flex-wrap gap-x-3 gap-y-1" role="group" aria-label={f.title}>
-        {f.options.map((o) => (
-          <label key={o.value} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={chosen.includes(o.value)}
-              disabled={disabled}
-              onChange={(e) =>
-                onChange(e.target.checked ? [...chosen, o.value] : chosen.filter((v) => v !== o.value))
-              }
-            />
-            {o.title}
-          </label>
-        ))}
-      </div>
-    );
-  }
+  return f.type === "multi_enum" ? <MultiChoice {...props} /> : <TextInput {...props} />;
+}
+
+function MultiChoice({ field: f, value, error, disabled, onChange, ids }: FieldProps) {
+  const chosen = Array.isArray(value) ? value : [];
+  return (
+    <div
+      className="flex flex-wrap gap-x-3 gap-y-1"
+      role="group"
+      aria-label={f.title}
+      aria-describedby={ids?.describedBy}
+      aria-invalid={error ? true : undefined}
+    >
+      {f.options.map((o) => (
+        <label key={o.value} className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={chosen.includes(o.value)}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.checked ? [...chosen, o.value] : chosen.filter((v) => v !== o.value))}
+          />
+          {o.title}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function TextInput({ field: f, value, error, disabled, onChange, ids }: FieldProps) {
   const numeric = f.type === "number" || f.type === "integer";
   return (
     <input
       type={numeric ? "number" : (TEXT_TYPES[f.format ?? ""] ?? "text")}
       step={f.type === "integer" ? 1 : "any"}
+      id={ids?.input}
       value={typeof value === "string" ? value : ""}
       disabled={disabled}
-      aria-label={f.title}
+      required={f.required}
+      aria-required={f.required}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={ids?.describedBy}
       onChange={(e) => onChange(e.target.value)}
       className={INPUT}
     />

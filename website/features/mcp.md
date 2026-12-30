@@ -262,7 +262,9 @@ should send you to its own page.
 The server holds its call open while it waits, so a question doesn't survive a
 restart and isn't kept like an [approval](/features/approvals). It is
 cancelled after `PRECURSOR_MCP_ELICITATION_TIMEOUT_SECONDS` (4 minutes by
-default), or as soon as you press **Stop**.
+default), or as soon as you press **Stop**. Precursor sends a server one call
+at a time, so while a question waits, other calls to that same server (from
+any conversation) wait behind it: answer or cancel it to let them through.
 
 Scheduled runs and headless turns (plugins, sub-sessions, wake-ups) have
 nobody to ask: they **decline at once**, and the tool result tells

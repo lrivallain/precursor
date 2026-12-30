@@ -23,6 +23,7 @@ The pending requests themselves live in ``services/elicitations.py``.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -88,8 +89,9 @@ def serving(server: str, scope: CallScope | None) -> Iterator[None]:
     finally:
         if scope is not None:
             calls.remove(scope)
-        if not calls:
-            _SERVING.pop(server, None)
+        # Only this list: another worker of the same name may have started a new one.
+        if not calls and _SERVING.get(server) is calls:
+            del _SERVING[server]
         _SCOPE.reset(token)
 
 
@@ -102,7 +104,7 @@ def _resolve(server: str) -> CallScope | None:
     scope = _SCOPE.get()
     if scope is not None and scope.server == server and not scope.ended.is_set():
         return scope
-    calls = _SERVING.get(server, [])
+    calls = [c for c in _SERVING.get(server, []) if not c.ended.is_set()]
     if len(calls) == 1:
         return calls[0]
     for call in calls:
@@ -223,8 +225,14 @@ def _with_notes(result: Any, notes: list[str]) -> Any:
     content = getattr(result, "content", None)
     if not notes or not isinstance(content, list):
         return result
-    note = types.TextContent(type="text", text="[Precursor] " + " ".join(notes))
-    return result.model_copy(update={"content": [*content, note]})
+    blocks = list(content)
+    structured = getattr(result, "structured_content", None)
+    if structured is not None and not any(isinstance(b, types.TextContent) for b in blocks):
+        # The tool loop reads ``structured_content`` only when no text block came
+        # back: the note mustn't take its place.
+        blocks.append(types.TextContent(type="text", text=json.dumps(structured, default=str)))
+    blocks.append(types.TextContent(type="text", text="[Precursor] " + " ".join(notes)))
+    return result.model_copy(update={"content": blocks})
 
 
 async def call(active: Any, server: str, raw_name: str, args: dict[str, Any], tool: str) -> Any:

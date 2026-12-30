@@ -117,11 +117,17 @@ _PENDING: dict[str, Pending] = {}
 
 
 def url_host(url: str) -> str | None:
-    """The host to show for ``url``, punycode as is: an ``https`` URL, or ``http`` on loopback."""
+    """The host to show for ``url``, in punycode: an ``https`` URL, or ``http`` on loopback.
+
+    Punycode, so a lookalike (a Cyrillic "e") reads as the ``xn--`` name it is, and
+    a full-width dot reads as the label separator the browser will make of it.
+    """
     try:
         parts = urlsplit(url)
         host = parts.hostname
-    except ValueError:
+        if host and ":" not in host:  # an IPv6 literal has no name to encode
+            host = host.encode("idna").decode("ascii").lower()
+    except (ValueError, UnicodeError):
         return None
     if not host or parts.username or parts.password:
         return None

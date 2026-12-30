@@ -60,6 +60,12 @@ export function formErrors(fields: ElicitationField[], values: FormValues): Reco
   return errors;
 }
 
+/** A `datetime-local` value ("2026-12-30T14:05", local time) as RFC 3339 with its offset. */
+function dateTime(text: string): string {
+  const when = new Date(text);
+  return Number.isNaN(when.getTime()) ? text : when.toISOString();
+}
+
 /** The answer to send: typed values, empty optional fields left out. */
 export function toContent(fields: ElicitationField[], values: FormValues): ElicitationContent {
   const content: ElicitationContent = {};
@@ -68,6 +74,7 @@ export function toContent(fields: ElicitationField[], values: FormValues): Elici
     if (f.type === "boolean") content[f.name] = value === true;
     else if (isEmpty(value)) continue;
     else if (f.type === "number" || f.type === "integer") content[f.name] = Number(value);
+    else if (f.format === "date-time" && typeof value === "string") content[f.name] = dateTime(value);
     else content[f.name] = value;
   }
   return content;
