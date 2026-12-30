@@ -71,8 +71,17 @@ _MODEL_OUTPUT_KINDS = frozenset(
 )
 
 # A trailing idle must not mask these: the outcome stays visible and any
-# in-flight prompt stays resumable.
-_STICKY_STATUSES = ("needs_approval", "cancelled", "failed", "blocked", "completed")
+# in-flight prompt stays resumable. ``interrupted`` is the watchdog's verdict:
+# tearing down the wedged session ends its turn, and resting that run at
+# ``idle`` would let a workflow take the partial answer for the step's result.
+_STICKY_STATUSES = (
+    "needs_approval",
+    "cancelled",
+    "failed",
+    "blocked",
+    "completed",
+    "interrupted",
+)
 
 
 def _note_model_progress(live: _LiveSession, kind: str) -> None:
@@ -320,7 +329,12 @@ class EventHandler:
     ) -> None:
         """Write the event's outcome, announce it, and advance a resting run's workflow."""
         m = self._manager
-        await m._patch_run(run_id, **patch)
+        # The watchdog takes no event lock, and the goal loop awaits (reposts,
+        # artifacts) between reading the run and deciding its status: an
+        # interrupt that landed meanwhile wins over that stale decision.
+        guard = (AgentRun.status != "interrupted",) if "status" in patch else ()
+        if not await m._patch_run(run_id, only_if=guard, **patch):
+            return
         after = await m._run(run_id)
         # Re-read the definition: ``_patch_run`` expired it, and the notification
         # needs its current topic/chat routing.

@@ -118,6 +118,10 @@ nothing for them. Names aren't validated against this machine: an unknown name
 is kept and shown struck through (**red** = not installed, **amber** =
 installed but disabled), so an imported agent keeps its scope.
 
+A [satellite](/features/gateway#satellites-for-agents-and-workflow-steps) is
+one of these servers: picked (or under **All**), the agent can read and, where
+its policy allows, write and run commands on that machine.
+
 Changing the scope rebuilds the session on the next run. A
 [workflow step](/features/workflows/steps#picking-which-tool-servers-a-step-gets)
 driving a shared agent uses the step's own scope for that run.

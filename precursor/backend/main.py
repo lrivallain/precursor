@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import TYPE_CHECKING, Protocol, cast
 
 from fastapi import APIRouter, FastAPI, Request, status
@@ -268,13 +268,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     for component in (*pollers, *services):
         await component.start()
     try:
-        # The mounted streamable-HTTP MCP app needs its session manager's task group
-        # running for the lifetime of the server (the mount itself doesn't start it).
-        mcp_instance = getattr(app.state, "precursor_http_mcp", None)
-        if mcp_instance is not None:
-            async with mcp_instance.session_manager.run():
-                yield
-        else:
+        # The mounted streamable-HTTP MCP apps need their session managers' task
+        # groups running for the lifetime of the server (a mount doesn't start them).
+        async with AsyncExitStack() as stack:
+            mcp_instance = getattr(app.state, "precursor_http_mcp", None)
+            if mcp_instance is not None:
+                await stack.enter_async_context(mcp_instance.session_manager.run())
+            relay = getattr(app.state, "satellite_relay", None)
+            if relay is not None:
+                await stack.enter_async_context(relay.run())
             yield
     finally:
         from precursor.backend.services.chat_autoname import cancel_pending_autonames
@@ -534,6 +536,11 @@ def create_app() -> FastAPI:
         )
     mcp_route.app = _McpHttpGate(mcp_route.app, cfg.host)
     app.router.routes.append(mcp_route)
+    # Each satellite's tools for this gateway's agents (loopback, a token each).
+    from precursor.backend.services.satellites.relay import Relay
+
+    app.state.satellite_relay = Relay()
+    app.router.routes.append(app.state.satellite_relay.route)
 
     # In-app documentation (VitePress). In production the site is pre-built with
     # base ``/docs/`` and served statically here; in ``precursor --dev`` a live

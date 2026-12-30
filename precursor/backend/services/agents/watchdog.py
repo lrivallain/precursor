@@ -156,7 +156,7 @@ class Watchdog:
                     .where(AgentRun.status == "running")
                 )
             ).all()
-            stale: list[tuple[int, int, int | None, int | None]] = []
+            stale: list[tuple[AgentRun, int | None, int | None]] = []
             for run, topic_id, chat_id in rows:
                 ref = run.last_activity_at or run.started_at or run.updated_at or run.created_at
                 if ref is None:
@@ -164,7 +164,7 @@ class Watchdog:
                 if ref.tzinfo is None:
                     ref = ref.replace(tzinfo=UTC)
                 if ref < cutoff:
-                    stale.append((run.id, run.agent_id, topic_id, chat_id))
+                    stale.append((run, topic_id, chat_id))
         reason = (
             f"No runtime activity for over {max(1, timeout // 60)} min — "
             "interrupted by the watchdog. Resume to retry."
@@ -172,16 +172,32 @@ class Watchdog:
         # Drop the wedged live session so a Resume rebuilds it clean, then signal
         # the UI. Done outside the read transaction to keep it tight, and through
         # ``_patch_run`` so the agent-level mirror is maintained in one place.
-        for run_id, agent_id, topic_id, chat_id in stale:
-            logger.warning(
-                "agent %s run %s: interrupted by watchdog (idle > %ss)", agent_id, run_id, timeout
+        for run, topic_id, chat_id in stale:
+            # Tearing down an earlier wedged session can take a while: a run
+            # that ended its turn or showed any activity since the read is left
+            # alone, as ``interrupted`` would stick and offer a Resume with
+            # nothing to resume.
+            still_stalled = (
+                AgentRun.status == "running",
+                AgentRun.last_activity_at.is_(None)
+                if run.last_activity_at is None
+                else AgentRun.last_activity_at == run.last_activity_at,
             )
-            await m._patch_run(run_id, status="interrupted", error=reason)
+            if not await m._patch_run(
+                run.id, only_if=still_stalled, status="interrupted", error=reason
+            ):
+                continue
+            logger.warning(
+                "agent %s run %s: interrupted by watchdog (idle > %ss)",
+                run.agent_id,
+                run.id,
+                timeout,
+            )
             with contextlib.suppress(Exception):
-                await m._teardown_run(run_id)
+                await m._teardown_run(run.id)
             await publish_agent_changed(
-                agent_session_id=agent_id,
+                agent_session_id=run.agent_id,
                 topic_id=topic_id,
                 chat_id=chat_id,
-                agent_run_id=run_id,
+                agent_run_id=run.id,
             )

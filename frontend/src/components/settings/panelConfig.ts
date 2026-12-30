@@ -38,7 +38,9 @@ export type CoreCategory =
   | "stats"
   | "backup"
   | "privacy"
-  | "system";
+  | "system"
+  // Only through a satellite: its own area, served by the satellite (ADR-0003 §16).
+  | "satellite";
 
 export type SettingsGroup = "App" | "Integrations" | "Extensions" | "Plugins" | "Advanced";
 
@@ -96,7 +98,10 @@ export const CATEGORIES: ReadonlyArray<CategoryDef> = [
 
 /** The tab to open on: the requested one when it exists, else the first. A removed tab id must not leave a blank panel. */
 export function initialSettingsCategory(requested: Category | undefined): Category {
-  const known = requested !== undefined && (requested.startsWith(PLUGIN_TAB_PREFIX) || CATEGORIES.some((c) => c.id === requested));
+  const known =
+    requested !== undefined &&
+    // "satellite" exists only through a satellite: its tab says so otherwise.
+    (requested === "satellite" || requested.startsWith(PLUGIN_TAB_PREFIX) || CATEGORIES.some((c) => c.id === requested));
   return known ? requested : "appearance";
 }
 

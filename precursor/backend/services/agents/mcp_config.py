@@ -314,6 +314,20 @@ def entry_to_sdk_config(sdk: Any, entry: Any, github_token: str) -> Any:
             headers=headers or {},
             tools=["*"],
         )
+    if entry.transport == "satellite":
+        # Its tools travel over its link, in this process: the app serves them
+        # to its own agents on loopback (``satellites.relay``).
+        from precursor.backend.services.satellites import relay
+
+        url = relay.relay_url(entry.name)
+        if url is None:
+            raise ValueError("this gateway isn't bound to a loopback address")
+        return sdk.MCPHTTPServerConfig(
+            type="http",
+            url=url,
+            headers={relay.HEADER: relay.relay_token(entry.name)},
+            tools=["*"],
+        )
     raise ValueError(f"unsupported transport {entry.transport!r}")
 
 
