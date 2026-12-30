@@ -57,9 +57,11 @@ async def test_files_lists_the_satellite_and_browses_its_folders(
     gateway: tuple[httpx.AsyncClient, Path],
 ) -> None:
     client, shared = gateway
-    assert (await client.get(BASE)).json() == [{"name": "mac", "online": True}]
+    # No Copilot CLI said hello: it can't run agents (#703).
+    assert (await client.get(BASE)).json() == [{"name": "mac", "online": True, "agents": False}]
     roots = (await client.get(BASE + "/mac/roots")).json()["roots"]
-    assert roots == [{"path": str(shared.resolve()), "write": False, "commands": False}]
+    flags = {"write": False, "commands": False, "agents": False}
+    assert roots == [{"path": str(shared.resolve()), **flags}]
     listing = (await client.get(BASE + "/mac/list", params={"path": str(shared)})).json()
     assert {(e["name"], e["type"]) for e in listing["entries"]} == {
         ("notes.md", "file"),
@@ -105,7 +107,7 @@ async def test_offline_unknown_or_off_satellites(gateway: tuple[httpx.AsyncClien
     assert link is not None
     await link.close(1000, "laptop asleep")
     await _until(lambda: not get_hub().online("mac"))
-    assert (await client.get(BASE)).json() == [{"name": "mac", "online": False}]
+    assert (await client.get(BASE)).json() == [{"name": "mac", "online": False, "agents": False}]
     offline = await client.get(BASE + "/mac/list", params={"path": str(shared)})
     assert offline.status_code == 503 and "offline" in offline.json()["detail"]
     assert (await client.get(BASE + "/mac/roots")).status_code == 503

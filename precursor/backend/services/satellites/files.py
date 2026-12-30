@@ -41,7 +41,15 @@ async def listed() -> list[SatelliteFilesItem]:
         enabled = await resolve_mcp_enabled(session)
     hub = get_hub()
     names = sorted(n for n in get_mcp_client_manager().satellite_names() if enabled.get(n))
-    return [SatelliteFilesItem(name=n, online=hub.online(n)) for n in names]
+    links = {n: hub.link(n) for n in names}
+    return [
+        SatelliteFilesItem(
+            name=n,
+            online=links[n] is not None,
+            agents=(link := links[n]) is not None and link.agents_cli,
+        )
+        for n in names
+    ]
 
 
 async def check(name: str) -> None:
@@ -69,7 +77,8 @@ async def roots(name: str) -> list[SatelliteRoot]:
     payload = await reading.read(name, "list_roots")
     try:
         return [
-            SatelliteRoot(path=r.path, write=r.write, commands=r.commands) for r in _roots(payload)
+            SatelliteRoot(path=r.path, write=r.write, commands=r.commands, agents=r.agents)
+            for r in _roots(payload)
         ]
     except ValueError as exc:
         raise reading.ReadFailed("The satellite's answer couldn't be read.") from exc

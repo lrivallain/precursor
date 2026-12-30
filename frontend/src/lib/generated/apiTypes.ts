@@ -460,6 +460,8 @@ export interface AgentSessionCreate {
   token_budget?: number | null;
   max_retries?: number;
   blueprint_id?: number | null;
+  satellite?: string | null;
+  satellite_folder?: string | null;
   start?: boolean;
 }
 
@@ -2322,6 +2324,7 @@ export interface SatelliteFileRead {
 export interface SatelliteFilesItem {
   name: string;
   online: boolean;
+  agents: boolean;
 }
 
 export interface SatellitePair {
@@ -2353,6 +2356,7 @@ export interface SatelliteRoot {
   path: string;
   write: boolean;
   commands: boolean;
+  agents: boolean;
 }
 
 export interface SatelliteRootsRead {
@@ -3752,6 +3756,8 @@ export interface WorkflowStepInput {
   use_skills?: boolean | null;
   use_memory?: boolean | null;
   mcp_servers?: string | null;
+  satellite?: string | null;
+  satellite_folder?: string | null;
   task?: string | null;
   title?: string | null;
   model?: string | null;
@@ -3777,6 +3783,8 @@ export interface WorkflowStepRead {
   use_skills: boolean | null;
   use_memory: boolean | null;
   mcp_servers: string | null;
+  satellite: string | null;
+  satellite_folder: string | null;
   name: string | null;
   agent: WorkflowAgentSummary | null;
 }

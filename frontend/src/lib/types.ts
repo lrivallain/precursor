@@ -209,7 +209,7 @@ export interface AgentRun {
   updated_at: string;
 }
 
-export interface AgentSession {
+export interface AgentSession extends Pick<Api.AgentSessionRead, "satellite" | "satellite_folder"> {
   id: number;
   public_id: string | null;
   title: string;
@@ -501,7 +501,7 @@ export type WorkflowStepRejectPolicy = "rework" | "stop" | "skip";
 /** How a step sources the context it is handed. */
 export type WorkflowStepContextMode = "auto" | "selected" | "none";
 
-export interface WorkflowStep {
+export interface WorkflowStep extends Pick<Api.WorkflowStepRead, "satellite" | "satellite_folder"> {
   id: number;
   workflow_id: number;
   position: number;

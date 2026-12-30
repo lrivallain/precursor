@@ -28,7 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.models import AgentSession, Workflow
-from precursor.backend.schemas.definitions import AgentDefinition, WorkflowDefinition
+from precursor.backend.schemas.definitions import AgentDefinition, RunsOn, WorkflowDefinition
 from precursor.backend.services.definitions import overlay
 
 # Stored for a row adopted from a file nobody accepted yet: every permission the
@@ -53,6 +53,7 @@ def agent_permissions(defn: AgentDefinition) -> dict[str, Any]:
         "memory": caps.memory,
         "mcp_servers": caps.mcp_servers,
         "token_budget": defn.limits.token_budget,
+        "runs_on": _host(defn.runs_on),
     }
 
 
@@ -70,10 +71,23 @@ def workflow_permissions(defn: WorkflowDefinition) -> dict[str, Any]:
                 "skills": step.capabilities.skills,
                 "memory": step.capabilities.memory,
                 "mcp_servers": step.capabilities.mcp_servers,
+                "runs_on": _host(step.runs_on),
             }
             for step in defn.steps
         },
     }
+
+
+def _host(runs_on: RunsOn | None) -> list[str] | None:
+    return [runs_on.satellite, runs_on.folder] if runs_on else None
+
+
+def _moved(old: dict[str, Any], new: dict[str, Any]) -> str | None:
+    """Running somewhere new is a shell on another machine, or another folder."""
+    host = new.get("runs_on")
+    if host is None or host == old.get("runs_on"):
+        return None
+    return f"runs on satellite '{host[0]}' in {host[1]}"
 
 
 def _servers(raw: str | None) -> list[str] | None:
@@ -124,6 +138,8 @@ def _agent_changes(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
                 if not added
                 else f"can reach MCP server {', '.join(added)}"
             )
+    if moved := _moved(old, new):
+        changes.append(moved)
     old_budget = old.get("token_budget", 0)
     budget = new["token_budget"]
     if old_budget is not None and (budget is None or budget > old_budget):
@@ -146,6 +162,8 @@ def _workflow_changes(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
         if before is None:
             changes.append(f"adds step '{key}'")
             continue
+        if moved := _moved(before, step):
+            changes.append(f"step '{key}' {moved}")
         if step["agent"] != before.get("agent") or step["prompt"] != before.get("prompt"):
             what = step["agent"] or "its own prompt"
             changes.append(f"step '{key}' now runs {what}")
@@ -227,6 +245,8 @@ async def _database_baseline(session: AsyncSession, row: AgentSession | Workflow
                 table.c.use_memory,
                 table.c.mcp_servers,
                 table.c.token_budget,
+                table.c.satellite,
+                table.c.satellite_folder,
             ).where(table.c.id == row.id)
         )
     ).one_or_none()
@@ -241,6 +261,7 @@ async def _database_baseline(session: AsyncSession, row: AgentSession | Workflow
         "memory": bool(raw[5]),
         "mcp_servers": _servers(raw[6]),
         "token_budget": raw[7],
+        "runs_on": [raw[8], raw[9]] if raw[8] and raw[9] else None,
     }
 
 

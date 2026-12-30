@@ -56,6 +56,7 @@ from precursor.backend.schemas.workflow_state import (
 from precursor.backend.services import roles as roles_service
 from precursor.backend.services import workflow_state as workflow_state_service
 from precursor.backend.services.agents import workflow as workflow_svc
+from precursor.backend.services.agents.host_check import step_host
 from precursor.backend.services.agents.manager import get_agent_manager
 from precursor.backend.services.agents.mcp_scope import normalize_mcp_scope
 from precursor.backend.services.app_settings import (
@@ -339,10 +340,9 @@ async def _apply_steps(
         .scalars()
         .all()
     )
-    # Agents owned by this workflow's inline steps. The step rows are recreated
-    # wholesale on every save, so we track these to (a) reuse the same vessel
-    # when an inline step is re-saved — keeping its history — and (b) delete the
-    # ones no step points at any more, rather than orphaning them invisibly.
+    # Agents owned by this workflow's inline steps. The step rows are recreated on
+    # every save, so we track these to (a) reuse the same vessel when an inline step
+    # is re-saved (keeping its history) and (b) delete those no step points at.
     prior_inline: set[int] = set()
     for step in existing:
         if step.agent_id is not None:
@@ -441,9 +441,8 @@ async def _apply_steps(
                     else "auto"
                 ),
                 context_sources=(item.context_sources or "").strip() or None,
-                # A default of *on* leaves the override null so the step simply
-                # inherits its agent; a default of *off* is written explicitly,
-                # because "inherit" would quietly turn it back on.
+                # A default of *on* leaves the override null (the step inherits its agent);
+                # *off* is written explicitly, or "inherit" would quietly turn it back on.
                 use_mcp=item.use_mcp if item.use_mcp is not None else _cap_default(caps["use_mcp"]),
                 use_skills=(
                     item.use_skills
@@ -456,6 +455,7 @@ async def _apply_steps(
                     else _cap_default(caps["use_memory"])
                 ),
                 mcp_servers=normalize_mcp_scope(item.mcp_servers),
+                **await step_host(session, item, pos),
             )
         )
     await session.flush()

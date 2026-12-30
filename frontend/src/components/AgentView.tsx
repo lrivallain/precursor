@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
+import { runOnError } from "../lib/runOn";
 import { useAgentLookups } from "../lib/useAgentLookups";
 import type { PendingEcho } from "../lib/useAgentPendingEcho";
 import { useAgentRuntime } from "../lib/useAgentRuntime";
@@ -76,7 +77,7 @@ export function AgentView({
   const composer = useAgentComposerInfra(selected != null, form.setTask, setFollowUp);
 
   async function startTask(): Promise<void> {
-    if (action.busy || !form.task.trim()) return;
+    if (action.busy || !form.task.trim() || runOnError(form.runOn, null)) return;
     const message = form.task.trim();
     await action.run(async () => {
       const created = await api.agents.create({
@@ -87,6 +88,8 @@ export function AgentView({
         max_steps: form.maxSteps,
         approval_policy: form.approvalPolicy || null,
         start: form.start,
+        satellite: form.runOn.satellite,
+        satellite_folder: form.runOn.satellite ? form.runOn.folder : null,
       });
       // Echo the prompt into the new session's transcript right away (only when
       // it's actually starting) so the hand-off feels immediate while the

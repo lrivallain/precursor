@@ -83,6 +83,30 @@
       },
       "title": "AgentLimits",
       "type": "object"
+    },
+    "RunsOn": {
+      "additionalProperties": false,
+      "description": "A paired satellite, and a folder there whose root lets agents run (#703).",
+      "properties": {
+        "satellite": {
+          "description": "The satellite's name.",
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        "folder": {
+          "description": "An absolute path on the satellite.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "satellite",
+        "folder"
+      ],
+      "title": "RunsOn",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -164,6 +188,18 @@
     },
     "limits": {
       "$ref": "#/$defs/AgentLimits"
+    },
+    "runs_on": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunsOn"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Run on a satellite, in this folder. Omit to run on the gateway."
     }
   },
   "required": [

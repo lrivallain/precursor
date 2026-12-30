@@ -80,13 +80,8 @@ import {
 } from "../lib/workflows";
 import { WorkflowNextRun } from "./WorkflowNextRun";
 import { WorkflowStepModal } from "./WorkflowStepModal";
-import {
-  WorkflowStepEditModal,
-  draftsFromWorkflow,
-  draftsToPayload,
-  newDraft,
-  type DraftStep,
-} from "./WorkflowStepEditor";
+import { WorkflowStepEditModal, draftsFromWorkflow, draftsToPayload } from "./WorkflowStepEditor";
+import { newDraft, type DraftStep } from "../lib/workflowDrafts";
 import { WorkflowRunTrace } from "./WorkflowRunTrace";
 import { ThinkingPreview } from "./ReasoningDisclosure";
 import { WorkflowStatePanel } from "./WorkflowStatePanel";

@@ -52,6 +52,8 @@ class SatelliteLink:
     send: Callable[[str], Awaitable[None]]
     close: Callable[[int, str], Awaitable[None]]
     version: str = ""
+    # Its hello said a Copilot CLI is there for this gateway's agents (#703).
+    agents_cli: bool = False
     connected_at: datetime = field(default_factory=utcnow)
     mux: McpMux = field(init=False)
     # Agents run on the satellite (#703, v3d): calls, and byte streams to its CLI

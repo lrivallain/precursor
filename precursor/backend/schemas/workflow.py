@@ -107,6 +107,9 @@ class WorkflowStepRead(BaseModel):
     # Comma-separated MCP server allowlist. Null = every enabled server; an
     # empty string = none at all (the same thing as use_mcp=false).
     mcp_servers: str | None = None
+    # Where the step's agent runs (#703): null = where the agent itself runs.
+    satellite: str | None = None
+    satellite_folder: str | None = None
     # Optional label override; falls back to the agent's title in the UI.
     name: str | None = None
     # Embedded live agent state (null when the referenced agent was deleted —
@@ -322,6 +325,10 @@ class WorkflowStepInput(BaseModel):
     # validated against the local registry: a workflow is portable, and a server
     # missing on this machine should match nothing rather than reject the save.
     mcp_servers: str | None = Field(default=None, max_length=400)
+    # Run the step's agent on a satellite, in this absolute folder there (#703);
+    # null = where the agent itself runs.
+    satellite: str | None = Field(default=None, max_length=32)
+    satellite_folder: str | None = Field(default=None, max_length=4096)
     # Agent authored in the step (used when agent_id is null).
     task: str | None = None
     title: str | None = Field(default=None, max_length=200)

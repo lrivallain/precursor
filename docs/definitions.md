@@ -86,6 +86,9 @@ capabilities:
 limits:
   token_budget: 200000       # cumulative, across runs
   max_retries: 0
+runs_on:                     # omit to run on the gateway
+  satellite: mac             # a paired satellite (docs: features/gateway)
+  folder: /Users/me/inbox    # absolute, in a folder its Agents are on for
 ```
 
 Only `kind`, `id` and `title` are required; everything else has the same
@@ -148,6 +151,7 @@ never re-points a reference.
 | `on_reject` | Approval only: `rework` (default), `stop` or `skip`. |
 | `context` | `mode: auto` (previous output + artifacts, default), `selected` (only the steps listed in `from`), or `none`. |
 | `capabilities` | Per-step `mcp` / `skills` / `memory` / `mcp_servers`; an omitted toggle inherits the agent. |
+| `runs_on` | `{satellite, folder}`: run this step's agent on a satellite, in that absolute folder, for this step only. Omit for where the agent runs. |
 
 ## Role files — `*.role.yaml`
 
@@ -609,6 +613,7 @@ What counts:
 | MCP tools, skills or memory switched on | a step's MCP tools, skills or memory switched on |
 | more MCP servers, or every server instead of a list | a step reaching more MCP servers |
 | a higher token budget, or none | an approval step removed, or steps moved out from behind it |
+| running on a satellite, or in another folder there (`runs_on`) | a step running on a satellite, or in another folder there |
 
 - **Narrowing never needs review.**
 - **What Precursor writes is accepted**: the export and every save from the app

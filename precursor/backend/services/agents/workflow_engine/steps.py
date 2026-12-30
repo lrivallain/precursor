@@ -171,6 +171,9 @@ async def _snapshot_step_overrides(run: AgentRun, workflow: Workflow, step: Work
     # happens to carry". Without this a narrow step would silently inherit a
     # scope it never asked for.
     run.mcp_servers = step.mcp_servers
+    if step.satellite is not None:
+        # Where this step runs (#703): this run only, the agent stays where it is.
+        run.satellite, run.satellite_folder = step.satellite, step.satellite_folder
     if workflow.role is not None:
         run.role = workflow.role
     if workflow.approval_policy is not None:

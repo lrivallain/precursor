@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.models import AgentSession
 from precursor.backend.services.agents import runtime
+from precursor.backend.services.agents.host_check import checked_host
 from precursor.backend.services.agents.manager import get_agent_manager
 from precursor.backend.services.agents.mcp_scope import normalize_mcp_scope
 from precursor.backend.services.app_settings import resolve_agents_enabled
@@ -40,6 +41,8 @@ async def spawn_agent(
     max_retries: int,
     blueprint_id: int | None,
     start: bool,
+    satellite: str | None = None,
+    satellite_folder: str | None = None,
 ) -> AgentSession:
     """Persist a new agent row and launch it when ``start``.
 
@@ -48,6 +51,8 @@ async def spawn_agent(
     A ``waiting`` agent is never swept up automatically — only its explicit trigger
     launches it.
     """
+    # Where it runs (#703): checked here for every caller (``HostError`` is a 422).
+    satellite, satellite_folder = await checked_host(session, satellite, satellite_folder)
     agent = AgentSession(
         title=title,
         task_prompt=task_prompt,
@@ -62,6 +67,8 @@ async def spawn_agent(
         token_budget=token_budget,
         max_retries=max_retries,
         blueprint_id=blueprint_id,
+        satellite=satellite,
+        satellite_folder=satellite_folder,
         status="pending" if start else "waiting",
     )
     session.add(agent)

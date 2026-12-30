@@ -30,6 +30,8 @@ import { RefineTextarea } from "./RefineTextarea";
 import { AgentStatusBadge } from "./AgentStatusBadge";
 import { TopicPicker } from "./AgentView";
 import { Select } from "./Select";
+import { RunOnPicker } from "./agent/RunOnPicker";
+import { useAgentRunOn } from "../lib/agentHost";
 import { APPROVAL_POLICIES } from "./AgentsSettings";
 import {
   defaultRecurrence,
@@ -102,6 +104,7 @@ export function AgentSettingsPanel({
   // unresolved server's handshake.
   const [mcpScope, setMcpScope] = useState<string[] | null>(parseScope(agent.mcp_servers));
   const [mcpServers, setMcpServers] = useState<MCPServerStatus[]>([]);
+  const runOn = useAgentRunOn(agent);
   const [saving, setSaving] = useState(false);
   // True only while the in-flight save is a "Save & run" (so the two footer
   // buttons can show distinct busy labels).
@@ -152,6 +155,9 @@ export function AgentSettingsPanel({
     setSavingRun(run);
     setError(null);
     try {
+      runOn.check(); // before anything is saved
+      // Moved first: a refusal (409 while it runs) then saves nothing else.
+      await runOn.persist();
       const patch: {
         title?: string;
         task?: string;
@@ -420,6 +426,13 @@ export function AgentSettingsPanel({
                 {mcpScope === null
                   ? "Every server enabled in Settings → MCP, including ones added later. Narrow this to keep a focused agent off tools it should never reach for — each attached server's tool schemas are re-sent on every turn."
                   : "Only the selected servers attach. Unknown names are kept, not dropped, so the agent survives a move between machines. A workflow step's own scope still overrides this while that step runs."}
+              </p>
+            </section>
+
+            <section>
+              <RunOnPicker value={runOn.value} onChange={runOn.setValue} disabled={saving} />
+              <p className="text-[11px] text-muted mt-1 leading-relaxed">
+                Moving it starts a new conversation there on its next turn; stop it first if it runs.
               </p>
             </section>
 
