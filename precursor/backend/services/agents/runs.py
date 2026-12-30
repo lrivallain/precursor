@@ -100,9 +100,14 @@ class RunStore:
                 trigger=trigger,
                 workflow_run_id=workflow_run_id,
                 workflow_run_step_id=workflow_run_step_id,
+                # Resumed only where it ran: a session lives on its machine.
                 copilot_session_id=(
-                    prior.copilot_session_id if inherit_session and prior is not None else None
+                    prior.copilot_session_id
+                    if inherit_session and prior is not None and prior.satellite == agent.satellite
+                    else None
                 ),
+                satellite=agent.satellite,
+                satellite_folder=agent.satellite_folder,
                 status="pending",
                 model=agent.model,
                 use_mcp=agent.use_mcp,

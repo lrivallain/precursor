@@ -108,6 +108,9 @@ class AgentSessionRead(BaseModel):
 
     id: int
     public_id: str | None = None
+    # Where it runs (#703): null on this gateway, else a satellite and a folder there.
+    satellite: str | None = None
+    satellite_folder: str | None = None
     title: str
     task_prompt: str
     active_prompt: str | None = None
@@ -636,3 +639,15 @@ class AgentMetrics(BaseModel):
 
 # Resolve forward refs used by AgentSessionRead (sub-models defined below it).
 AgentSessionRead.model_rebuild()
+
+
+class AgentHostUpdate(BaseModel):
+    """Where an agent runs: ``satellite`` null for this gateway (#703)."""
+
+    satellite: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")
+    folder: str | None = Field(default=None, max_length=4096)
+
+
+class AgentHostRead(BaseModel):
+    satellite: str | None = None
+    folder: str | None = None

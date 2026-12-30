@@ -173,6 +173,17 @@ export interface AgentEventPage {
   rewindable_run_ids: number[];
 }
 
+export interface AgentHostRead {
+  satellite: string | null;
+  folder: string | null;
+}
+
+/** Where an agent runs: ``satellite`` null for this gateway (#703). */
+export interface AgentHostUpdate {
+  satellite?: string | null;
+  folder?: string | null;
+}
+
 /** One thing waiting on a human: a raised question or a permission gate. */
 export interface AgentInboxItem {
   agent_id: number;
@@ -455,6 +466,8 @@ export interface AgentSessionCreate {
 export interface AgentSessionRead {
   id: number;
   public_id: string | null;
+  satellite: string | null;
+  satellite_folder: string | null;
   title: string;
   task_prompt: string;
   active_prompt: string | null;
@@ -3917,6 +3930,13 @@ export interface Operations {
       epoch?: string | null;
     };
     response: AgentEventPage;
+  };
+  "PUT /api/agents/{agent_id}/host": {
+    path: {
+      agent_id: string;
+    };
+    body: AgentHostUpdate;
+    response: AgentHostRead;
   };
   "PATCH /api/agents/{agent_id}/link": {
     path: {

@@ -35,6 +35,7 @@ from precursor.backend.frontend_assets import frontend_dist_dir as _frontend_dis
 from precursor.backend.frontend_assets import website_dist_dir as _website_dist_dir
 from precursor.backend.plugins import discover
 from precursor.backend.routers import (
+    agent_hosts,
     agent_runtime,
     agents,
     approval_rules,
@@ -463,6 +464,7 @@ def create_app() -> FastAPI:
         wakeups.router,
         sessions.router,
         agent_runtime.router,
+        agent_hosts.router,
         agents.router,
         workflows.router,
         steps.router,

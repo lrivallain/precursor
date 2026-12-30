@@ -100,6 +100,10 @@ class AgentRun(Base, TimestampMixin):
     # *non-terminal* run may hold a given handle — is enforced in the service
     # layer, since it is a liveness rule rather than a storage one.
     copilot_session_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    # Where this execution runs, snapshotted from the agent (#703): its session
+    # (and so its resume handle) lives on that machine.
+    satellite: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    satellite_folder: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # --- Execution state (moved off AgentSession) ----------------------------
     status: Mapped[str] = mapped_column(

@@ -122,10 +122,14 @@ function SharedFolders({ area, policy }: { area: SatelliteArea; policy: Policy }
               <input type="checkbox" checked={root.commands} onChange={(e) => set(updateRoot(policy, i, { commands: e.target.checked }))} />
               Commands: the gateway may run shell commands from here
             </label>
-            {root.commands && (
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={root.agents} onChange={(e) => set(updateRoot(policy, i, { agents: e.target.checked }))} />
+              Agents: the gateway may run an agent (Copilot CLI) in this folder
+            </label>
+            {(root.commands || root.agents) && (
               <p className="flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400">
                 <TriangleAlert size={12} className="mt-0.5 shrink-0" />
-                A command starts in this folder but can reach anything your account can.
+                A command or an agent starts in this folder but can reach anything your account can.
               </p>
             )}
           </li>

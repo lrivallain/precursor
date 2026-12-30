@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from mcp import ClientSession
 
@@ -16,6 +17,7 @@ from precursor.backend.clock import utcnow
 from precursor.backend.services.loop_lock import LoopLock
 from precursor.backend.services.satellites import frames
 from precursor.backend.services.satellites.mux import ChannelClosed, McpMux
+from precursor.backend.services.satellites.streams import CallMux, StreamMux
 
 
 class SatelliteOffline(RuntimeError):
@@ -52,11 +54,24 @@ class SatelliteLink:
     version: str = ""
     connected_at: datetime = field(default_factory=utcnow)
     mux: McpMux = field(init=False)
+    # Agents run on the satellite (#703, v3d): calls, and byte streams to its CLI
+    # and from it to the MCP servers this gateway runs for them.
+    calls: CallMux = field(init=False)
+    streams: StreamMux = field(init=False)
     # The tasks holding an MCP session on this link (the MCP client's workers).
     holders: set[asyncio.Task[object]] = field(default_factory=set)
+    _tasks: set[asyncio.Task[object]] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.mux = McpMux(self.send)
+        self.calls = CallMux(self.send)
+        self.streams = StreamMux(self.send)
+
+    def spawn(self, work: Coroutine[Any, Any, object]) -> None:
+        """Run ``work`` in the background for this link, kept until it ends."""
+        task: asyncio.Task[object] = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     def retire(self) -> None:
         """End every MCP session on this link, and the workers holding them.
@@ -71,6 +86,8 @@ class SatelliteLink:
             if task is not current:
                 task.cancel()
         self.mux.close_all()
+        self.calls.close_all()
+        self.streams.close_all()
 
 
 class SatelliteHub:

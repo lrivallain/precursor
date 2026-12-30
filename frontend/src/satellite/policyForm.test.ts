@@ -5,8 +5,8 @@ describe("toPolicy", () => {
   it("keeps what is valid and defaults the rest, whatever the file held", () => {
     const p = toPolicy({ roots: [{ path: "/a", write: true }, "junk", { path: "/b", commands: "yes" }], max_read_bytes: 2000 });
     expect(p.roots).toEqual([
-      { path: "/a", write: true, commands: false },
-      { path: "/b", write: false, commands: false },
+      { path: "/a", write: true, commands: false, agents: false },
+      { path: "/b", write: false, commands: false, agents: false },
     ]);
     expect(p.max_read_bytes).toBe(2000);
     expect(p.command_timeout_seconds).toBe(120);
@@ -19,7 +19,7 @@ describe("roots", () => {
     let p = toPolicy({ roots: [] });
     p = addRoot(p, " /Users/me/projects ");
     p = addRoot(p, "/Users/me/projects");
-    expect(p.roots).toEqual([{ path: "/Users/me/projects", write: false, commands: false }]);
+    expect(p.roots).toEqual([{ path: "/Users/me/projects", write: false, commands: false, agents: false }]);
     p = updateRoot(p, 0, { commands: true });
     expect(p.roots[0].commands).toBe(true);
     expect(removeRoot(p, 0).roots).toEqual([]);

@@ -93,6 +93,7 @@ from precursor.backend.services.agents.directives import (
 )
 from precursor.backend.services.agents.event_handling import EventHandler
 from precursor.backend.services.agents.goal_loop import GoalLoop
+from precursor.backend.services.agents.hosts import AgentHosts
 from precursor.backend.services.agents.live_session import _Caps, _LiveSession
 from precursor.backend.services.agents.mcp_config import (
     _OAUTH_FALLBACK_TTL,
@@ -225,6 +226,7 @@ class AgentManager:
         self._goal_loop = GoalLoop(self)
         self._watchdog = Watchdog(self)
         self._starter = RuntimeStarter(self)
+        self._hosts = AgentHosts(self)
 
     @property
     def ready(self) -> bool:
@@ -532,6 +534,10 @@ class AgentManager:
         return await self._transcript.get_events_page(
             agent_id, agent_run_id=agent_run_id, after=after, epoch=epoch
         )
+
+    async def satellite_lost(self, name: str) -> None:
+        """Satellite ``name`` went offline: interrupt its agents' busy runs."""
+        await self._hosts.satellite_lost(name)
 
     async def _teardown_run(self, run_id: int, *, forget: bool = False) -> None:
         await self._sessions.teardown_run(run_id, forget=forget)

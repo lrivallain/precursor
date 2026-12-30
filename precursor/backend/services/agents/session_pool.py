@@ -155,13 +155,30 @@ class SessionPool:
             kwargs["mcp"] = {"servers": mcp}
         return oauth_expires_at, auth_required
 
+    def _hooks(self, agent: AgentSession, run: AgentRun) -> dict[str, Any]:
+        """The session's hooks: message references on each prompt, the shell rule."""
+        m = self._manager
+
+        async def message_reference_context(_input: Any, _context: Any) -> dict[str, str] | None:
+            await m._transcript.ensure_loaded(agent.id)
+            references = prompting.message_references(agent, m._events.get(agent.id, []), run.id)
+            return {"additionalContext": references} if references else None
+
+        return {
+            "handlers": {
+                "on_user_prompt_submitted": message_reference_context,
+                "on_pre_tool_use": m._permissions.make_pre_tool_hook(run.id),
+            }
+        }
+
     async def ensure_live_locked(self, agent: AgentSession, run: AgentRun) -> _LiveSession:
         m = self._manager
         reused = await self._reuse(agent, run)
         if reused is not None:
             return reused
 
-        assert m._client is not None
+        # This gateway's CLI, or the satellite's the run is on (#703).
+        client = await m._hosts.client_for(run)
         kwargs: dict[str, Any] = {
             "permissions": {"on_request": m._permissions.make_handler(run.id)},
         }
@@ -198,6 +215,7 @@ class SessionPool:
         if track_files:
             kwargs["filesystem"] = {"track_file_changes": True}
         oauth_expires_at, auth_required = await self._attach_mcp(agent, run, kwargs)
+        m._hosts.adapt(run, kwargs)
         # Snapshot what this session carries so a later toggle — or a rebuilt run
         # with a different scope — rebuilds it. Computed by the same method the
         # reuse check compares against, so the two can't drift.
@@ -208,17 +226,7 @@ class SessionPool:
             # but also gets the operator's custom guidance and any topic binding.
             kwargs["system_message"] = {"mode": "append", "content": preamble}
 
-        async def message_reference_context(_input: Any, _context: Any) -> dict[str, str] | None:
-            await m._transcript.ensure_loaded(agent.id)
-            references = prompting.message_references(agent, m._events.get(agent.id, []), run.id)
-            return {"additionalContext": references} if references else None
-
-        kwargs["hooks"] = {
-            "handlers": {
-                "on_user_prompt_submitted": message_reference_context,
-                "on_pre_tool_use": m._permissions.make_pre_tool_hook(run.id),
-            }
-        }
+        kwargs["hooks"] = self._hooks(agent, run)
 
         attempted_models: set[tuple[str, str | None, str]] = set()
         for choice in model_choices:
@@ -236,7 +244,7 @@ class SessionPool:
             else:
                 kwargs.pop("inference", None)
             try:
-                sdk_session = await m._client.create_session(**kwargs)
+                sdk_session = await client.create_session(**kwargs)
                 break
             except Exception as exc:
                 if not is_model_rejection(exc) or choice == model_choices[-1]:
@@ -254,6 +262,7 @@ class SessionPool:
             model_attempts=attempted_models,
         )
         m._live[run.id] = live
+        m._hosts.track(run)
         # Synchronous index so ``live_activity`` (no ``await`` available) can find
         # the run driving an agent without a DB round-trip.
         m._agent_runs[agent.id] = run.id
@@ -334,6 +343,7 @@ class SessionPool:
         m = self._manager
         live = m._live.pop(run_id, None)
         m._live_locks.pop(run_id, None)
+        m._hosts.forget(run_id)
         if live is not None:
             with contextlib.suppress(Exception):
                 await live.sdk_session.disconnect()

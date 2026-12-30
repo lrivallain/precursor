@@ -290,6 +290,7 @@ the link is up, for Manager), `runtime.json` while it runs (its local URL), and
 | `roots` | `[]` | The shared folders: `{"path": "<absolute>", "write": false, "commands": false}`. Nothing outside them is reachable; symlinks are followed before the check, and the deepest root wins. |
 | `roots[].write` | `false` | `write_file` may create or (with `overwrite`) replace files there. |
 | `roots[].commands` | `false` | `run_command` may run a shell command there, on the host. The root is only its working folder: the command itself can reach anything the user can. |
+| `roots[].agents` | `false` | An [agent of the gateway may run here](/features/gateway#an-agent-that-runs-on-the-laptop), in this folder or below, on the laptop's Copilot CLI. Like `commands`, its shell can reach anything the user can. |
 | `command_timeout_seconds` | `120` | Longest a command may run (1 to 3600). |
 | `max_read_bytes` | `1000000` | Largest read, and largest file searched (1000 to 5000000). |
 | `max_write_bytes` | `1000000` | Largest file written (1000 to 5000000). |

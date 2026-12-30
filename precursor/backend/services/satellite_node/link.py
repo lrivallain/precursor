@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
@@ -24,11 +25,13 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidSta
 from precursor import __version__
 from precursor.backend.services.remote_access.gate import COOKIE_NAME
 from precursor.backend.services.satellite_node import config, policy
+from precursor.backend.services.satellite_node.agents_host import AgentsHost, AgentsUnavailable
 from precursor.backend.services.satellite_node.tools import build_server
 from precursor.backend.services.satellites import frames
 from precursor.backend.services.satellites.frames import REVOKED_CLOSE_CODE
 from precursor.backend.services.satellites.mux import McpMux
 from precursor.backend.services.satellites.pairing_link import PairingLink
+from precursor.backend.services.satellites.streams import CallMux, StreamMux, new_id
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +39,20 @@ CONNECT_PATH = "/api/remote/satellites/connect"
 PAIR_PATH = "/api/remote/satellites/pair"
 _CLIENT_ID = "precursor-satellite"
 BACKOFF_SECONDS = (1, 2, 5, 10, 30, 60)
+_AGENT_FRAMES = frozenset({"call", "reply", "stream_open", "stream_data", "stream_close"})
+
+
+async def _open_pipe(
+    streams: StreamMux, token: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+) -> None:
+    """A pipe from the CLI to an MCP server the gateway runs (``pipe.py``)."""
+    stream_id = new_id()
+    try:
+        await streams.open(stream_id, "pipe", token=token)
+    except (ConnectionError, frames.FrameError):
+        writer.close()
+        return
+    streams.bridge(stream_id, reader, writer)
 
 
 class SignedOut(RuntimeError):
@@ -110,6 +127,9 @@ class SatelliteLink:
         if not loaded.paused:
             self._sharing.set()
         self._ws: ClientConnection | None = None
+        # The Copilot CLI of the gateway's agents that run here (#703, v3d).
+        self.agents = AgentsHost(data_dir)
+        self._tasks: set[asyncio.Task[None]] = set()
 
     @property
     def paused(self) -> bool:
@@ -213,12 +233,21 @@ class SatelliteLink:
 
         mux = McpMux(send)
         sessions: dict[str, asyncio.Task[None]] = {}
+        streams, calls = StreamMux(send), CallMux(send)
+        self.agents.open_pipe = functools.partial(_open_pipe, streams)
         await send(self._hello())
         try:
             async for raw in ws:
-                await self._handle(frames.decode(raw), mux, sessions)
+                frame = frames.decode(raw)
+                if frame["type"] in _AGENT_FRAMES:
+                    await self._handle_agents(frame, streams, calls)
+                else:
+                    await self._handle(frame, mux, sessions)
         finally:
+            self.agents.open_pipe = None
             mux.close_all()
+            streams.close_all()
+            calls.close_all()
             for task in sessions.values():
                 task.cancel()
 
@@ -248,6 +277,57 @@ class SatelliteLink:
             await mux.feed(session, frame["message"])
         elif kind == "token":
             self._store_token(frame["token"], str(frame.get("expires_at") or ""))
+
+    async def _handle_agents(
+        self, frame: dict[str, Any], streams: StreamMux, calls: CallMux
+    ) -> None:
+        """The gateway's agents that run here: its calls, and its streams to the CLI."""
+        kind = frame["type"]
+        if kind == "call":
+            self._spawn(calls.serve(frame, self._call))
+        elif kind == "reply":
+            calls.answer(frame)
+        elif kind == "stream_open":
+            await self._open_cli(frame, streams)
+        elif kind == "stream_data":
+            await streams.feed(frame)
+        elif kind == "stream_close":
+            streams.ended(frame)
+
+    async def _call(self, method: str, _params: dict[str, Any]) -> Any:
+        if method == "agents.start":
+            return await self.agents.start()
+        raise ValueError(f"Unknown call {method!r}.")
+
+    async def _open_cli(self, frame: dict[str, Any], streams: StreamMux) -> None:
+        """A stream to the CLI: only the gateway opens these, only of kind ``cli``.
+
+        Taken at once, so the data that follows the open waits in it; connected
+        in the background.
+        """
+        stream_id = str(frame["stream"])
+        if frame["kind"] != "cli":
+            await streams.refuse(stream_id, "Only the satellite opens pipes.")
+            return
+        streams.accept(stream_id)
+        self._spawn(self._connect_cli(stream_id, streams))
+
+    async def _connect_cli(self, stream_id: str, streams: StreamMux) -> None:
+        try:
+            reader, writer = await self.agents.connect_cli()
+        except (AgentsUnavailable, OSError) as exc:
+            streams.drop(stream_id)
+            await streams.refuse(stream_id, str(exc))
+            return
+        streams.bridge(stream_id, reader, writer, check=self.agents.guard())
+
+    def _spawn(self, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def stop_agents(self) -> None:
+        await self.agents.stop()
 
     async def _run_session(self, read: Any, write: Any) -> None:
         lowlevel = self._server._lowlevel_server

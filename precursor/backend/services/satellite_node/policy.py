@@ -46,6 +46,8 @@ class Root:
     path: Path  # resolved: symlinks followed
     write: bool = False
     commands: bool = False
+    # An agent (the Copilot CLI) may run here, in this folder (#703, v3d).
+    agents: bool = False
     # On a case-insensitive filesystem (macOS by default, Windows), "SECRET" is
     # the "secret" folder: compared case-sensitively, a read-only folder nested
     # in a writable root could be written through another spelling.
@@ -82,7 +84,8 @@ class Policy:
         """What the gateway is told in ``hello``, and the model by ``list_roots``."""
         return {
             "roots": [
-                {"path": str(r.path), "write": r.write, "commands": r.commands} for r in self.roots
+                {"path": str(r.path), "write": r.write, "commands": r.commands, "agents": r.agents}
+                for r in self.roots
             ]
         }
 
@@ -101,7 +104,7 @@ def _flag(item: dict[str, Any], key: str) -> bool:
 def _root(item: object) -> Root:
     if not isinstance(item, dict):
         raise PolicyError("Each root must be an object with a 'path'.")
-    unknown = set(item) - {"path", "write", "commands"}
+    unknown = set(item) - {"path", "write", "commands", "agents"}
     if unknown:
         raise PolicyError(f"Unknown root key(s): {', '.join(sorted(unknown))}.")
     raw = item.get("path")
@@ -117,6 +120,7 @@ def _root(item: object) -> Root:
         path=resolved,
         write=_flag(item, "write"),
         commands=_flag(item, "commands"),
+        agents=_flag(item, "agents"),
         folds_case=folds_case(resolved),
     )
 
@@ -165,7 +169,8 @@ def as_json(policy: Policy) -> dict[str, Any]:
     """The policy as its file holds it (roots resolved)."""
     return {
         "roots": [
-            {"path": str(r.path), "write": r.write, "commands": r.commands} for r in policy.roots
+            {"path": str(r.path), "write": r.write, "commands": r.commands, "agents": r.agents}
+            for r in policy.roots
         ],
         "command_timeout_seconds": policy.command_timeout_seconds,
         "max_read_bytes": policy.max_read_bytes,
@@ -245,7 +250,9 @@ def write_template(data_dir: str | Path) -> Path | None:
     return path
 
 
-def locate(policy: Policy, raw: str, *, write: bool = False, commands: bool = False) -> Path:
+def locate(
+    policy: Policy, raw: str, *, write: bool = False, commands: bool = False, agents: bool = False
+) -> Path:
     """The real path ``raw`` names, if the policy lets the gateway reach it.
 
     Symlinks are followed before the check, so a link inside a root can't lead
@@ -266,6 +273,8 @@ def locate(policy: Policy, raw: str, *, write: bool = False, commands: bool = Fa
         raise PolicyError(f"Writing is off for {root.path} on this satellite.")
     if commands and not root.commands:
         raise PolicyError(f"Running commands is off for {root.path} on this satellite.")
+    if agents and not root.agents:
+        raise PolicyError(f"Running agents is off for {root.path} on this satellite.")
     return target
 
 

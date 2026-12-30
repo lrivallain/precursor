@@ -185,6 +185,7 @@ async def serve(data_dir: str | Path, port: int, host: str = HOST) -> None:
         with contextlib.suppress(BaseException):
             await serving
         await proxy.aclose()
+        await link.stop_agents()  # its Copilot CLI ends with it
         for each in sockets:
             each.close()
         _clear_state(only_if_pid=os.getpid())
