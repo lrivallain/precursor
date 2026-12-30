@@ -34,6 +34,15 @@ class ReadTimedOut(ReadFailed):
     """The satellite didn't answer in time."""
 
 
+def _messages(exc: BaseException) -> list[str]:
+    """``exc``'s message and those of what it wraps (a task group's, a cause)."""
+    found = [str(exc)]
+    for inner in (*getattr(exc, "exceptions", ()), exc.__cause__):
+        if isinstance(inner, BaseException):
+            found.extend(_messages(inner))
+    return found
+
+
 def _error_text(result: Any) -> str:
     text = "".join(getattr(part, "text", "") for part in result.content or ())
     return text.strip() or "The satellite refused this read."
@@ -59,7 +68,11 @@ async def read(
     if tool not in READ_ONLY_TOOLS:
         raise ValueError(f"{tool!r} is not one of the satellite's read-only tools.")
     task = asyncio.create_task(_ask(name, tool, arguments or {}))
-    done, _pending = await asyncio.wait({task}, timeout=timeout)
+    try:
+        done, _pending = await asyncio.wait({task}, timeout=timeout)
+    except asyncio.CancelledError:
+        task.cancel()  # the page went away: its read needn't hold a session
+        raise
     if not done:
         task.cancel()
         raise ReadTimedOut("The satellite didn't answer in time; try again.")
@@ -70,5 +83,11 @@ async def read(
         raise exc
     if exc is not None:
         logger.info("Reading %s from satellite %s failed: %s", tool, name, exc)
+        if any("too large for the satellite link" in m.lower() for m in _messages(exc)):
+            # A retry gets the same: say what helps instead.
+            raise ReadFailed(
+                "Too large for the satellite link: lower the satellite's max_read_bytes, "
+                "or open the file on the laptop."
+            ) from exc
         raise ReadFailed("The satellite's answer was lost; try again.") from exc
     return task.result()

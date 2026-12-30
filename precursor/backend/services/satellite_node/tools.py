@@ -22,7 +22,7 @@ from typing import Any
 
 import anyio
 from mcp.server.mcpserver import MCPServer
-from mcp_types import ToolAnnotations
+from mcp_types import CallToolResult, TextContent, ToolAnnotations
 
 from precursor.backend.services.cmd_runner import (
     DEFAULT_CPUS,
@@ -253,9 +253,17 @@ def build_server(data_dir: str | Path) -> MCPServer:
     @mcp.tool(annotations=_READ)
     async def read_bytes(
         path: str, offset: int = 0, max_bytes: int | None = None
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """Read any file from a shared folder as base64 (an image, a PDF), up to the limit."""
-        return await anyio.to_thread.run_sync(_read_bytes, load(data_dir), path, offset, max_bytes)
+        answer = await anyio.to_thread.run_sync(
+            _read_bytes, load(data_dir), path, offset, max_bytes
+        )
+        # Structured only: a dict result is also sent as JSON text, which would
+        # double the base64 and cross the link's 8 MB frame from about 3 MB.
+        note = f"{len(answer['base64'])} base64 characters of {answer['path']}"
+        return CallToolResult(
+            content=[TextContent(type="text", text=note)], structured_content=answer
+        )
 
     @mcp.tool(annotations=_READ)
     async def search_files(

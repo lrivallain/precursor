@@ -46,14 +46,15 @@ export function childPath(dir: string, name: string): string {
   return dir.endsWith(sep) ? `${dir}${name}` : `${dir}${sep}${name}`;
 }
 
-/** The folders between ``root`` and ``file`` (``root`` first), to open on a deep link. */
+/** The folders between ``root`` and ``file`` (``root`` itself first), to open on a deep link. */
 export function foldersTo(root: string, file: string): string[] {
   const sep = separatorOf(root);
-  const base = root.endsWith(sep) ? root.slice(0, -1) : root;
-  if (!file.startsWith(`${base}${sep}`)) return [];
-  const parts = file.slice(base.length + 1).split(sep);
-  const folders = [base];
-  for (const part of parts.slice(0, -1)) folders.push(`${folders[folders.length - 1]}${sep}${part}`);
+  const prefix = root.endsWith(sep) ? root : `${root}${sep}`; // "/" and "C:\\" end with it
+  if (!file.startsWith(prefix)) return [];
+  const folders = [root];
+  for (const part of file.slice(prefix.length).split(sep).slice(0, -1)) {
+    folders.push(childPath(folders[folders.length - 1], part));
+  }
   return folders;
 }
 

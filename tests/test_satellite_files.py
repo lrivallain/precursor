@@ -89,13 +89,13 @@ async def test_a_file_s_bytes_never_run_with_the_gateway_s_origin(
     assert image.headers["x-content-type-options"] == "nosniff"
     assert "content-security-policy" not in image.headers
     page = await client.get(BASE + "/mac/raw", params={"path": str(shared / "page.html")})
-    assert page.headers["content-security-policy"] == "sandbox"
+    assert page.headers["content-security-policy"].startswith("sandbox;")
     assert page.headers["content-disposition"].startswith("inline")
     saved = await client.get(
         BASE + "/mac/raw", params={"path": str(shared / "pixel.png"), "download": 1}
     )
     assert saved.headers["content-disposition"].startswith("attachment")
-    assert saved.headers["content-security-policy"] == "sandbox"
+    assert saved.headers["content-security-policy"].startswith("sandbox;")
 
 
 async def test_offline_unknown_or_off_satellites(gateway: tuple[httpx.AsyncClient, Path]) -> None:
@@ -131,3 +131,82 @@ def test_read_bytes_stays_in_the_policy_and_its_limit(tmp_path: Path) -> None:
 async def test_only_read_tools_are_reachable_from_the_ui() -> None:
     with pytest.raises(ValueError, match="read-only"):
         await reading.read("mac", "run_command", {"command": "rm -rf /", "cwd": "/"})
+
+
+async def test_any_file_name_and_a_file_over_the_limit(
+    gateway: tuple[httpx.AsyncClient, Path],
+) -> None:
+    client, shared = gateway
+    name = "Capture d\u2019\u00e9cran 12.05.png"  # a curly apostrophe, as macOS names them
+    (shared / name).write_bytes(PNG)
+    shot = await client.get(BASE + "/mac/raw", params={"path": str(shared / name)})
+    assert shot.status_code == 200 and shot.content == PNG
+    disposition = shot.headers["content-disposition"]
+    assert 'filename="Capture d_ecran 12.05.png"' not in disposition  # é is not ASCII either
+    assert "filename*=UTF-8''Capture%20d%E2%80%99%C3%A9cran%2012.05.png" in disposition
+    assert shot.headers["cross-origin-resource-policy"] == "same-origin"
+    (shared / "drawing.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    svg = await client.get(BASE + "/mac/raw", params={"path": str(shared / "drawing.svg")})
+    assert svg.headers["content-security-policy"].startswith("sandbox;")
+    # Over the read limit (1 MB by default): not shown cut, downloaded as a part.
+    (shared / "big.png").write_bytes(PNG + b"\0" * 1_100_000)
+    big = await client.get(BASE + "/mac/raw", params={"path": str(shared / "big.png")})
+    assert big.status_code == 413 and "read limit" in big.json()["detail"]
+    part = await client.get(
+        BASE + "/mac/raw", params={"path": str(shared / "big.png"), "download": "true"}
+    )
+    assert part.status_code == 200 and len(part.content) == 1_000_000
+    assert ".png.part" in part.headers["content-disposition"]
+
+
+async def test_a_large_read_fits_the_link_once(
+    gateway: tuple[httpx.AsyncClient, Path], tmp_path: Path
+) -> None:
+    """5 MB as base64 is under the 8 MB frame, sent once rather than twice."""
+    import json
+
+    client, shared = gateway
+    policy = json.loads((tmp_path / "sat" / "policy.json").read_text())
+    (tmp_path / "sat" / "policy.json").write_text(
+        json.dumps({**policy, "max_read_bytes": 5_000_000})
+    )
+    (shared / "photo.png").write_bytes(PNG + b"\0" * 4_500_000)
+    photo = await client.get(BASE + "/mac/raw", params={"path": str(shared / "photo.png")})
+    assert photo.status_code == 200 and len(photo.content) == len(PNG) + 4_500_000
+
+
+@pytest.mark.parametrize(
+    ("raised", "code"),
+    [
+        (reading.ReadTimedOut("The satellite didn't answer in time; try again."), 504),
+        (reading.ReadFailed("The satellite's answer was lost; try again."), 502),
+        (reading.ReadRefused("/x is outside the shared folders"), 403),
+    ],
+)
+async def test_failures_become_answers_the_page_shows(
+    gateway: tuple[httpx.AsyncClient, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    raised: Exception,
+    code: int,
+) -> None:
+    client, shared = gateway
+
+    async def fail(*_args: object, **_kwargs: object) -> object:
+        raise raised
+
+    monkeypatch.setattr(reading, "read", fail)
+    answer = await client.get(BASE + "/mac/list", params={"path": str(shared)})
+    assert answer.status_code == code and answer.json()["detail"] == str(raised)
+
+
+async def test_an_answer_over_any_satellite_s_limit_is_refused(
+    gateway: tuple[httpx.AsyncClient, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, shared = gateway
+
+    async def huge(*_args: object, **_kwargs: object) -> object:
+        return {"path": "/x.png", "size": 9, "base64": "A" * 7_000_000, "truncated": False}
+
+    monkeypatch.setattr(reading, "read", huge)
+    answer = await client.get(BASE + "/mac/raw", params={"path": str(shared / "pixel.png")})
+    assert answer.status_code == 502

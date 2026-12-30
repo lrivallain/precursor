@@ -78,17 +78,14 @@ export function useSatelliteTree(name: string, openFile: string | null): Satelli
 
   const toggle = useCallback(
     (dir: string) => {
-      setExpanded((current) => {
-        const next = new Set(current);
-        if (next.has(dir)) next.delete(dir);
-        else {
-          next.add(dir);
-          load(dir);
-        }
-        return next;
-      });
+      const opening = !expanded.has(dir);
+      const next = new Set(expanded);
+      if (opening) next.add(dir);
+      else next.delete(dir);
+      setExpanded(next);
+      if (opening) load(dir);
     },
-    [load],
+    [expanded, load],
   );
 
   const reload = useCallback(() => setGeneration((g) => g + 1), []);

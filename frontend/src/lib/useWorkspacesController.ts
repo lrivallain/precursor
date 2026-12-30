@@ -105,12 +105,18 @@ export function useWorkspacesController(
       const fromRoute = wsRoute.slug
         ? list.find((w) => w.slug === wsRoute.slug)
         : undefined;
-      // A satellite's folders open on their own: no workspace is picked for them.
-      if (wsRoute.slug === SATELLITE_SLUG) return;
       setActiveWorkspaceId((id) => id ?? fromRoute?.id ?? list[0].id);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidebarMode]);
+
+  // A satellite's folders (#703) take the main pane; the workspace stays picked,
+  // so Files comes back to it once the satellite is left.
+  function handleSelectSatellite(name: string): void {
+    closeMobileNav();
+    route.navigate(satelliteFilesUrl(name, null), { replace: true });
+    setWsRoute({ open: true, slug: SATELLITE_SLUG, path: name, discussion: null });
+  }
 
   function handleSelectWorkspace(ws: Workspace): void {
     closeMobileNav();
@@ -125,13 +131,6 @@ export function useWorkspacesController(
   // consults the URL on a cold start: by the time a chip is clicked the list
   // is usually loaded and an active workspace already picked. pushState (not
   // replace) so Back returns to the discussion.
-  function handleSelectSatellite(name: string): void {
-    closeMobileNav();
-    setActiveWorkspaceId(null);
-    route.navigate(satelliteFilesUrl(name, null), { replace: true });
-    setWsRoute({ open: true, slug: SATELLITE_SLUG, path: name, discussion: null });
-  }
-
   function openFile({ slug, path, discussion, replace }: OpenWorkspaceFileDetail): void {
     void (async () => {
       const url = workspaceFileUrl(slug, path, discussion);

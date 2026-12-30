@@ -27,7 +27,7 @@ class Shares:
     error: str | None = None
 
 
-def roots_of(payload: Any) -> tuple[Share, ...]:
+def _roots(payload: Any) -> tuple[Share, ...]:
     if not isinstance(payload, dict) or not isinstance(payload.get("roots"), list):
         raise ValueError("The satellite's answer has no roots.")
     return tuple(
@@ -50,6 +50,6 @@ async def read_shares(name: str) -> Shares:
     except reading.ReadFailed:
         return Shares(online=True, error="The satellite didn't say what it shares; try again.")
     try:
-        return Shares(online=True, roots=roots_of(payload))
+        return Shares(online=True, roots=_roots(payload))
     except ValueError:
         return Shares(online=True, error="The satellite's answer couldn't be read.")

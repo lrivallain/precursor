@@ -12,6 +12,7 @@ import mimetypes
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import PureWindowsPath
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import Response
@@ -88,6 +89,16 @@ def _file_name(path: str) -> str:
     return PureWindowsPath(path).name or "file"
 
 
+def _disposition(kind: str, name: str) -> str:
+    """``Content-Disposition`` for any name: an ASCII fallback, and the name in UTF-8.
+
+    Header values are latin-1: a name with a curly apostrophe (every French macOS screenshot)
+    or a CJK name would otherwise fail the response.
+    """
+    fallback = "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "_" for c in name)
+    return f"{kind}; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
 @router.get(
     "/{name}/raw",
     response_class=Response,
@@ -96,18 +107,31 @@ def _file_name(path: str) -> str:
 async def satellite_raw(name: str, path: str = _PATH, download: bool = False) -> Response:
     with _answers():
         data, answer = await files.read_bytes(name, path)
-    file_name = _file_name(answer.path)
+    # Named and typed from the path asked for, not from what the satellite says.
+    file_name = _file_name(path)
     media = mimetypes.guess_type(file_name)[0] or "application/octet-stream"
     inline = (media in _INLINE or media in _SANDBOXED) and not download
-    quoted = file_name.replace('"', "")
+    if answer.truncated and not download:
+        # A cut image or PDF would only show as broken.
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"Over the satellite's read limit ({len(data):,} bytes): download it to get "
+            "its first part, or raise max_read_bytes on the satellite.",
+        )
+    if answer.truncated:
+        file_name += ".part"  # never saved as if it were the whole file
     headers = {
         "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{quoted}"',
+        # Another site (another dev tunnel shares devtunnels.ms) can't embed it.
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Content-Disposition": _disposition("inline" if inline else "attachment", file_name),
         "Cache-Control": "no-store",
-        # Read up to the satellite's limit: the page says when it was cut.
         "X-Satellite-Truncated": "1" if answer.truncated else "0",
     }
     if not (inline and media in _INLINE):
-        # An HTML page, an SVG, anything downloaded: never the gateway's origin.
-        headers["Content-Security-Policy"] = "sandbox"
+        # An HTML page, an SVG, anything downloaded: never the gateway's origin,
+        # and no loads from elsewhere (a saved page's trackers).
+        headers["Content-Security-Policy"] = (
+            "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+        )
     return Response(content=data, media_type=media, headers=headers)

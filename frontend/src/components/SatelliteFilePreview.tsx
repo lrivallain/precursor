@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { satelliteFilesApi, satelliteRawUrl, type SatelliteFileRead } from "../lib/satelliteFiles";
-import { isHtml, isImage, isMarkdown, isPdf, isSvg } from "../lib/workspaceFileTypes";
+import { isEditable, isHtml, isImage, isMarkdown, isPdf, isSvg } from "../lib/workspaceFileTypes";
 import { Markdown } from "./Markdown";
 
 /** One file of a satellite, read only: shown in place, or offered as a download. */
@@ -30,8 +30,10 @@ export function SatelliteFilePreview({ name, path }: { name: string; path: strin
         ) : isHtml(path) ? (
           // Sandboxed twice: no script here, and the server sends CSP sandbox.
           <iframe title={path} src={satelliteRawUrl(name, path)} sandbox="" className="h-full w-full border-0 bg-white" />
-        ) : (
+        ) : isEditable(path) ? (
           <TextView name={name} path={path} />
+        ) : (
+          <p className="p-6 text-sm text-muted">No preview for this kind of file: download it.</p>
         )}
       </div>
     </div>
@@ -40,11 +42,21 @@ export function SatelliteFilePreview({ name, path }: { name: string; path: strin
 
 function MediaView({ name, path }: { name: string; path: string }) {
   const url = satelliteRawUrl(name, path);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [url]);
   if (isPdf(path)) return <iframe title={path} src={url} className="h-full w-full border-0" />;
+  if (failed) {
+    return (
+      <p className="p-6 text-sm text-muted">
+        Can&apos;t show it here: it may be over the satellite&apos;s read limit, or the
+        satellite went offline. Download gets its first part.
+      </p>
+    );
+  }
   // An SVG in <img> runs no script.
   return (
     <div className="flex justify-center p-6">
-      <img src={url} alt={path} className="max-h-full max-w-full" />
+      <img src={url} alt={path} className="max-h-full max-w-full" onError={() => setFailed(true)} />
     </div>
   );
 }

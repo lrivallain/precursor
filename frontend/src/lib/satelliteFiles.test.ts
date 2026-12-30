@@ -27,7 +27,10 @@ describe("satellite paths", () => {
       "/Users/me/a",
       "/Users/me/a/b",
     ]);
-    expect(foldersTo("C:\\data\\", "C:\\data\\x\\y.txt")).toEqual(["C:\\data", "C:\\data\\x"]);
+    expect(foldersTo("C:\\data\\", "C:\\data\\x\\y.txt")).toEqual(["C:\\data\\", "C:\\data\\x"]);
+    // A whole drive or "/" shared: the root keeps its own name, the row's key.
+    expect(foldersTo("C:\\", "C:\\x\\y.txt")).toEqual(["C:\\", "C:\\x"]);
+    expect(foldersTo("/", "/etc/hosts")).toEqual(["/", "/etc"]);
     expect(foldersTo("/Users/me", "/Users/meow/x.txt")).toEqual([]);
   });
 });

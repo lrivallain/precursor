@@ -4,6 +4,7 @@ import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
 import { WorkspaceView } from "./WorkspaceView";
 import { SatelliteFilesView } from "./SatelliteFilesView";
 import { SatelliteList } from "./SatelliteList";
+import { SATELLITE_SLUG } from "../lib/satelliteFiles";
 import type { WorkspacesController } from "../lib/useWorkspacesController";
 
 // The workspaces section's pieces of the app shell. Each one renders into a
@@ -30,7 +31,8 @@ export function WorkspacesMain({ controller }: { controller: WorkspacesControlle
     loadWorkspaces,
     setActiveWorkspaceId,
   } = controller;
-  if (controller.activeSatellite) {
+  if (controller.wsRoute.slug === SATELLITE_SLUG) {
+    if (!controller.activeSatellite) return <EmptyHero label="Pick a satellite in the sidebar." />;
     return <SatelliteFilesView key={controller.activeSatellite} name={controller.activeSatellite} />;
   }
   return workspaces === null ? (

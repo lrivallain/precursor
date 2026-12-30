@@ -34,10 +34,13 @@ export function SatelliteList({
               data-tooltip={s.online ? `${s.name}'s shared folders, read only` : `${s.name} is offline`}
             >
               <Laptop size={14} className="shrink-0 text-muted" aria-hidden="true" />
-              <span className="flex-1 truncate">{s.name}</span>
+              <span className="flex-1 truncate">
+                {s.name}
+                <span className="sr-only">{s.online ? ", connected" : ", offline"}</span>
+              </span>
               <span
                 className={`h-2 w-2 shrink-0 rounded-full ${s.online ? "bg-emerald-500" : "bg-muted"}`}
-                aria-label={s.online ? "connected" : "offline"}
+                aria-hidden="true"
               />
             </button>
           </li>
