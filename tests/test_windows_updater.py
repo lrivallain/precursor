@@ -30,7 +30,16 @@ def _py(code: str) -> list[str]:
 
 
 def _write(path: Path, text: str = "ran") -> list[str]:
-    return _py(f"open({str(path)!r}, 'w').write({text!r})")
+    """A command that writes ``text`` to ``path``, all at once.
+
+    Written aside, then moved into place: a test waiting for the file to exist
+    (a process spawned, not waited on) must not read it half written, as an
+    empty file.
+    """
+    part = f"{path}.part"
+    return _py(
+        f"import os; open({part!r}, 'w').write({text!r}); os.replace({part!r}, {str(path)!r})"
+    )
 
 
 @pytest.fixture(autouse=True)

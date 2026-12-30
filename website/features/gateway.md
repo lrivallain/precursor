@@ -11,10 +11,11 @@ tools of your laptop whenever it is on.
 Satellites ([#701](https://github.com/lrivallain/precursor/issues/701),
 [#702](https://github.com/lrivallain/precursor/issues/702)) are new. Agents
 and workflow steps get their tools, conversations and workflow steps can wait
-for one that is offline, and an agent can
-[run on one](#an-agent-that-runs-on-the-laptop) (set through the API for now);
-their folders in Files and choosing where an agent runs in its settings
-([#703](https://github.com/lrivallain/precursor/issues/703)) come later.
+for one that is offline, their folders can be
+[browsed in Files](/features/workspaces#a-satellite-s-folders), and an agent
+can [run on one](#an-agent-that-runs-on-the-laptop) (set through the API for
+now); choosing where an agent runs in its settings
+([#703](https://github.com/lrivallain/precursor/issues/703)) comes later.
 :::
 
 ## What runs where
@@ -144,7 +145,8 @@ new one), through a backup and [`precursor restore`](/features/restore).
    it is connected. A turn sees its tools. Reading and searching are marked
    read-only; writing a file and running a command are not, so they go through
    your [approval](/features/approvals) policy like any tool that changes
-   something.
+   something. **Files** lists it under **Satellites**: its shared folders,
+   [read only](/features/workspaces#a-satellite-s-folders).
 
 ### Satellites for agents and workflow steps
 

@@ -181,6 +181,25 @@ the `precursor` and `drawio` [MCP servers](/features/mcp). Paired with the
 [command runner](/features/command-runner), the assistant can edit, test and
 review a repository inside a conversation.
 
+## A satellite's folders
+
+A [satellite](/features/gateway) (your laptop, lending tools to an always-on
+gateway) shows in **Files** under **Satellites**, with a dot that says whether
+it is connected. Open it to browse the folders its `policy.json` shares:
+
+- **Read on demand, read only.** Each folder is listed when you open it (one
+  level, 500 entries at most), each file read when you pick it, from the
+  satellite itself while it is connected. Nothing is copied to the gateway,
+  and nothing can be written, renamed or deleted from here: artifacts and
+  canvases stay on the gateway.
+- **Shown in place:** text and Markdown, images, PDFs, and HTML pages in a
+  sandbox (no script runs). **Download** saves any file. Reads stop at the
+  satellite's `max_read_bytes`, and a cut file says so.
+- **The satellite decides:** a path outside its folders, or a link leading out
+  of them, shows the satellite's own refusal. An offline satellite can't be
+  opened; a read that loses the connection says so.
+- A paired phone browses them like the gateway's own browser.
+
 ## Working with files
 
 | File type | Opens as |

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { WorkspaceIcon, workspaceHint } from "./WorkspaceIcon";
 import type { Workspace } from "../lib/types";
@@ -8,9 +8,11 @@ interface WorkspaceListProps {
   workspaces: Workspace[] | null;
   activeId: number | null;
   onSelect: (workspace: Workspace) => void;
+  /** Shown under the workspaces: the satellites whose folders can be browsed. */
+  satellites?: ReactNode;
 }
 
-export function WorkspaceList({ workspaces, activeId, onSelect }: WorkspaceListProps) {
+export function WorkspaceList({ workspaces, activeId, onSelect, satellites }: WorkspaceListProps) {
   const [query, setQuery] = useState("");
   const activeItemRef = useScrollActiveIntoView<HTMLButtonElement>(activeId);
 
@@ -65,6 +67,7 @@ export function WorkspaceList({ workspaces, activeId, onSelect }: WorkspaceListP
             })}
           </ul>
         )}
+        {satellites}
       </div>
     </div>
   );
