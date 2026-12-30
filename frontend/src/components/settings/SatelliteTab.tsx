@@ -21,10 +21,12 @@ export function SatelliteTab({ onDirty }: { onDirty: (dirty: boolean) => void })
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 text-xs text-muted">
         <span>What {here.satellite} shares is decided on this machine: sharing more asks you there.</span>
-        <a className="inline-flex items-center gap-1 underline" href={here.area} target="_blank" rel="noopener noreferrer">
-          <ExternalLink size={12} aria-hidden />
-          Open on this machine
-        </a>
+        {here.area && (
+          <a className="inline-flex items-center gap-1 underline" href={here.area} target="_blank" rel="noopener noreferrer">
+            <ExternalLink size={12} aria-hidden />
+            Open on this machine
+          </a>
+        )}
       </div>
       {view.state && new URL(view.state.gateway_ui).origin !== window.location.origin ? (
         <p className="text-sm">

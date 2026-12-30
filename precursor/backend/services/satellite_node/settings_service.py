@@ -186,11 +186,25 @@ class SatelliteSettings:
                 self._remember(proposal_id, "rejected")
                 raise Conflict("The policy changed since this was asked: nothing was applied.")
             if proposal.policy is not None:
+                self._check_unmoved(proposal)
                 policy.save(self._data_dir, proposal.policy)
             if proposal.change.resume:
                 self._resume()
             self._remember(proposal_id, "approved")
         return self.state()
+
+    def _check_unmoved(self, proposal: Proposal) -> None:
+        """Refuse a proposal whose folders now resolve elsewhere (one swapped
+        for a link while it waited): the page showed other folders."""
+        try:
+            now = policy.as_json(policy.parse(proposal.policy))
+        except policy.PolicyError:
+            now = None
+        if now != proposal.policy:
+            self._remember(proposal.id, "rejected")
+            raise Conflict(
+                "A folder in this request changed since it was asked: nothing was applied."
+            )
 
     def reject(self, proposal_id: str) -> None:
         if self.proposal(proposal_id) is None:

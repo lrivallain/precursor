@@ -271,7 +271,7 @@ class SatelliteProxy:
         """Paths the satellite answers itself on the gateway's origin; never relayed.
 
         The probe tells the gateway's page it runs through a satellite, and
-        where its area is. ``/_satellite-api/`` is its settings for the native
+        where its area is (``null`` without one). ``/_satellite-api/`` is its settings for the native
         tab (read, narrow, propose). The area's own paths are only served on
         its origin.
         """
@@ -279,8 +279,10 @@ class SatelliteProxy:
         if self._local_api is not None and self._local_api.handles(path):
             await self._local_api(scope, receive, send)
             return True
-        if path == PROBE_PATH and self._area is not None:
-            body = json.dumps({"satellite": self._config().name, "area": self._area_url})
+        if path == PROBE_PATH and (self._area is not None or self._local_api is not None):
+            # No area (no IPv6 here): the tab still reads, narrows and pauses.
+            area = self._area_url if self._area is not None else None
+            body = json.dumps({"satellite": self._config().name, "area": area})
             await send(
                 {
                     "type": "http.response.start",

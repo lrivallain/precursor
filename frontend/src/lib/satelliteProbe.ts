@@ -6,8 +6,8 @@ import { Emitter } from "./externalStore";
 
 export interface SatelliteHere {
   satellite: string;
-  /** The satellite's own area, on its own origin (http://[::1]:<port>/_satellite/). */
-  area: string;
+  /** The satellite's own area, on its own origin (http://[::1]:<port>/_satellite/); null without one (no IPv6). */
+  area: string | null;
 }
 
 export const PROBE_PATH = "/_satellite-probe";
@@ -16,9 +16,11 @@ export const PROBE_PATH = "/_satellite-probe";
 export function parseProbe(raw: unknown): SatelliteHere | null {
   if (!raw || typeof raw !== "object") return null;
   const { satellite, area } = raw as Record<string, unknown>;
-  if (typeof satellite !== "string" || typeof area !== "string") return null;
+  if (typeof satellite !== "string") return null;
+  if (area === null) return { satellite, area };
   // Loopback only, on the other family than this page (ADR-0003 §16).
-  return /^http:\/\/(\[::1\]|127\.0\.0\.1):\d+\/_satellite\/$/.test(area) ? { satellite, area } : null;
+  const loopback = typeof area === "string" && /^http:\/\/(\[::1\]|127\.0\.0\.1):\d+\/_satellite\/$/.test(area);
+  return loopback ? { satellite, area } : null;
 }
 
 const changed = new Emitter();

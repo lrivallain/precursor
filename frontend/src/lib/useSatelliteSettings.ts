@@ -19,6 +19,8 @@ interface Baseline {
 export interface Waiting extends Proposal {
   /** The last word on it: pending until the satellite's page answers. */
   status: ProposalStatus;
+  /** Whether its approval changes the file (a policy), so the draft follows it; a resume doesn't. */
+  adopts: boolean;
 }
 
 export function useSatelliteSettings(client: SatelliteClient) {
@@ -50,6 +52,7 @@ export function useSatelliteSettings(client: SatelliteClient) {
 
   // A proposal: follow it until the satellite's page answers, then reload.
   const waitingId = waiting?.status === "pending" ? waiting.proposal : null;
+  const waitingAdopts = !!waiting?.adopts;
   useEffect(() => {
     if (!waitingId || !client.status) return;
     const timer = setInterval(() => {
@@ -57,15 +60,15 @@ export function useSatelliteSettings(client: SatelliteClient) {
         ({ status }) => {
           if (status === "pending") return;
           setWaiting((w) => (w && w.proposal === waitingId ? { ...w, status } : w));
-          // Approved: the file is the draft now. Otherwise keep the draft, to
-          // edit or send again.
-          client.state().then(status === "approved" ? adopt : setState, () => {});
+          // Approved policy: the file is the draft now. Otherwise (refused, or
+          // a resume, which leaves the file alone) keep the draft as it is.
+          client.state().then(status === "approved" && waitingAdopts ? adopt : setState, () => {});
         },
         () => {},
       );
     }, STATUS_POLL_MS);
     return () => clearInterval(timer);
-  }, [adopt, client, waitingId]);
+  }, [adopt, client, waitingId, waitingAdopts]);
 
   const changed = !!baseline && !!draft && !samePolicy(baseline.policy, draft);
   // A broken file is saved as the draft shows it, even unchanged: that repairs it.
@@ -76,7 +79,7 @@ export function useSatelliteSettings(client: SatelliteClient) {
 
   const settle = (result: ChangeResult, adoptState: boolean) => {
     if (result.proposal) {
-      setWaiting({ ...result.proposal, status: "pending" });
+      setWaiting({ ...result.proposal, status: "pending", adopts: adoptState });
       if (result.proposal.confirm_url) {
         window.open(result.proposal.confirm_url, "_blank", "popup,noopener,width=560,height=640");
       }

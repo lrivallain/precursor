@@ -397,7 +397,10 @@ async def test_without_its_own_page_a_satellite_refuses_to_widen(tmp_path: Path)
     async with bare:
         version = (await _state(bare))["policy_version"]
         refused = await _put(bare, {"roots": [{"path": str(shared)}]}, version)
+        probe = await bare.get(f"http://127.0.0.1:9002{PROBE_PATH}")
     assert refused.status_code == 409 and "policy.json" in refused.json()["detail"]
+    # The tab still shows: it reads, narrows and pauses, with no page to approve in.
+    assert probe.json() == {"satellite": "mac", "area": None}
     await client.aclose()
 
 
@@ -414,3 +417,25 @@ async def test_approving_saves_what_the_window_showed(tmp_path: Path) -> None:
     # Resolved when proposed, as shown: not resolved again at approval.
     assert saved["roots"][0]["path"] == str(shared.resolve())
     assert shown["change"]["paths"][0]["path"] == str(shared.resolve())
+
+
+async def test_a_folder_swapped_for_a_link_while_waiting_is_refused(tmp_path: Path) -> None:
+    client, _gateway, _link = _setup(tmp_path)
+    shared = _shared(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    async with client:
+        version = (await _state(client))["policy_version"]
+        pid = await _propose_share(client, shared, version)
+        shared.rmdir()
+        try:
+            shared.symlink_to(elsewhere, target_is_directory=True)
+        except OSError:
+            pytest.skip("no symlinks here")
+        approved = await client.post(
+            _on(AREA, f"/_satellite/api/proposals/{pid}/approve"), headers=OWN
+        )
+        status = await client.get(_on(UI, f"/_satellite-api/proposals/{pid}/status"))
+    assert approved.status_code == 409
+    assert status.json()["status"] == "rejected"
+    assert policy.load(tmp_path).roots == ()
