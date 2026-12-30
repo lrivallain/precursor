@@ -172,7 +172,8 @@ def _app(provider: _Provider) -> Any:
 @contextlib.asynccontextmanager
 async def _serve() -> AsyncIterator[_Provider]:
     provider = _Provider(origin="")
-    async with serve_asgi(_app(provider)) as origin:
+    # A client the flow abandoned mid-stream must not hold the shutdown up.
+    async with serve_asgi(_app(provider), graceful_shutdown=3) as origin:
         provider.origin = origin
         yield provider
 
@@ -437,7 +438,8 @@ async def test_google_sign_in_needs_no_discovery_ahead_of_the_flow(
     assert tokens is not None and tokens.access_token == "good-1"
 
 
-async def _store_expired(profile: Any, refresh_token: str) -> wp.DbTokenStorage:
+async def _store_expired(profile: Any, refresh_token: str | None) -> wp.DbTokenStorage:
+    """Store tokens issued two hours ago, so they expired an hour ago."""
     storage = wp.DbTokenStorage(profile)
     await storage.set_tokens(
         OAuthToken(
@@ -702,14 +704,6 @@ async def test_agents_get_no_expired_token_that_cannot_be_renewed(
         profile = _profile(provider, 9017)
         clean_profiles.append(profile)
         user_oauth.register(profile.server, profile)
-        storage = wp.DbTokenStorage(profile)
-        await storage.set_tokens(
-            OAuthToken(access_token="stale", token_type="Bearer", expires_in=3600)
-        )
-        async with SessionLocal() as session:
-            row = await session.get(AppSetting, profile.issued_at_key)
-            assert row is not None
-            row.value = json.dumps((datetime.now(UTC) - timedelta(hours=2)).isoformat())
-            await session.commit()
+        await _store_expired(profile, None)  # and no refresh token to renew it
 
         assert await oauth_bearer_header(profile.server) is None

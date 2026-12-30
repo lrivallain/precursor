@@ -193,12 +193,22 @@ def fake_login_items(monkeypatch: Any) -> list[tuple[str, str]]:
 
 
 @contextlib.asynccontextmanager
-async def serve_asgi(app: Any) -> AsyncIterator[str]:
-    """Serve ``app`` under uvicorn on a free loopback port; yield its origin."""
+async def serve_asgi(app: Any, *, graceful_shutdown: int | None = None) -> AsyncIterator[str]:
+    """Serve ``app`` under uvicorn on a free loopback port; yield its origin.
+
+    ``graceful_shutdown`` caps how long the shutdown waits for open connections.
+    """
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = int(sock.getsockname()[1])
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        timeout_graceful_shutdown=graceful_shutdown,
+    )
+    server = uvicorn.Server(config)
     task = asyncio.create_task(server.serve())
     try:
         while not server.started:
