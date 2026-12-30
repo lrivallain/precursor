@@ -79,15 +79,6 @@ and parked approvals.
    revoked with the other devices. Revoking it closes its connection and
    removes its tools. On the satellite's machine, the tray can cut the link at
    any time.
-16. **What a satellite shares is managed on the satellite, by its own code.**
-    The UI the laptop opens through its satellite (v2) is the gateway's: its
-    pages and their scripts come from the gateway. So the satellite's settings
-    (its policy, and what it later initiates) live in a **This satellite**
-    area that the satellite serves itself, from its own install, on an origin
-    of its own (another host name or port than the gateway's UI), with a
-    local API its proxy answers and never relays. A gateway page may link to
-    that area but cannot call it. The gateway shows what each satellite
-    shares, read only, from its `hello`. Added with issue #719.
 
 ### Instances
 
@@ -138,6 +129,18 @@ and parked approvals.
       UI, with the tray and the quick prompt bar on it.
     - **v3:** satellite folders browsable in Files, background turns that wait
       for a satellite, agents mode sessions run on a satellite.
+
+### The satellite's own settings
+
+16. **What a satellite shares is managed on the satellite, by its own code.**
+    The UI the laptop opens through its satellite (v2) is the gateway's: its
+    pages and their scripts come from the gateway. So the satellite's settings
+    (its policy, and what it later initiates) live in a **This satellite**
+    area that the satellite serves itself, from its own install, on an origin
+    of its own (another host name or port than the gateway's UI), with a
+    local API its proxy answers and never relays. A gateway page may link to
+    that area but cannot call it. The gateway shows what each satellite
+    shares, read only, from its `hello`. Added with issue #719.
 
 ## Consequences
 
