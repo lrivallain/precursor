@@ -147,17 +147,24 @@ and parked approvals.
     satellite's API is split by what a change can do:
 
     - **Read** (link state, shared folders, rights, limits) and **narrow**
-      (pause, remove a folder, turn Writing or Commands off, lower a limit)
       are answered by the satellite's proxy on the UI's origin, never
       relayed. Whatever the gateway runs there (its bundle, its plugins, its
       canvases) can use them: reading tells it nothing `list_roots` doesn't,
       and narrowing can only take rights away.
-    - **Widen** (add a folder, turn Writing or Commands on, raise a limit,
-      resume) can only be *proposed* from the UI's origin. The satellite
+    - **Widen** can only be *proposed* from the UI's origin. The satellite
       shows the exact change in a confirmation window of its own (its page,
       on its own origin, top-level, not frameable), whose Approve button
       waits a moment after the window gets focus. The gateway can propose,
       never approve.
+
+    Narrow and widen are judged by **effective** rights, not by the edit:
+    a change narrows only when no path ends up readable, writable or open to
+    commands that wasn't before, and no limit goes up; anything else widens,
+    and so does resuming. The deepest shared folder decides a path's rights,
+    so removing a read-only folder nested in a writable one *widens* (its
+    contents become writable) and needs approval, although it looks like a
+    removal. Pausing, turning a right off and lowering a limit always narrow;
+    removing a folder narrows unless a more permissive shared folder holds it.
 
     The satellite's own area stays, for use outside the UI and in Precursor
     Manager. It is no longer shown in a frame of the gateway's UI (#725 did,
