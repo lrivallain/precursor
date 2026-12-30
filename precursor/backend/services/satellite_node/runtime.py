@@ -14,12 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import os
 import socket
 import sys
-from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import uvicorn
@@ -29,12 +27,20 @@ from precursor.backend import instances
 from precursor.backend.clock import utcnow
 from precursor.backend.config import get_settings
 from precursor.backend.logging_config import log_path
+from precursor.backend.services.satellite_node.area import SatelliteArea, area_url
 from precursor.backend.services.satellite_node.link import SatelliteLink, SignedOut
 from precursor.backend.services.satellite_node.proxy import SatelliteProxy
+from precursor.backend.services.satellite_node.runtime_state import LinkState as LinkState
+from precursor.backend.services.satellite_node.runtime_state import (
+    read_link_state as read_link_state,
+)
+from precursor.backend.services.satellite_node.runtime_state import state_path as state_path
+from precursor.backend.services.satellite_node.runtime_state import (
+    write_link_state as write_link_state,
+)
 
 logger = logging.getLogger(__name__)
 
-STATE_FILENAME = "satellite-state.json"
 HOST = "127.0.0.1"
 # The exit code of a satellite that can't run as it is: not paired, or its
 # pairing file is damaged. The service path treats it as "nothing to do".
@@ -45,36 +51,8 @@ class SatelliteRunError(RuntimeError):
     pass
 
 
-@dataclass(frozen=True)
-class LinkState:
-    connected: bool
-    since: str
-    gateway: str
-
-
-def state_path(data_dir: str | Path) -> Path:
-    return Path(data_dir) / STATE_FILENAME
-
-
-def write_link_state(data_dir: str | Path, *, connected: bool, gateway: str) -> None:
-    path = state_path(data_dir)
-    tmp = path.with_suffix(".json.tmp")
-    state = LinkState(connected=connected, since=utcnow().isoformat(), gateway=gateway)
-    tmp.write_text(json.dumps(asdict(state)), encoding="utf-8")
-    tmp.replace(path)
-
-
-def read_link_state(data_dir: str | Path) -> LinkState | None:
-    """The link's last published state; ``None`` when unknown or unreadable."""
-    try:
-        raw = json.loads(state_path(data_dir).read_text(encoding="utf-8"))
-        return LinkState(
-            connected=raw["connected"] is True,
-            since=str(raw["since"]),
-            gateway=str(raw["gateway"]),
-        )
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+def publish_link_state(data_dir: str | Path, link: SatelliteLink, *, connected: bool) -> None:
+    write_link_state(data_dir, connected=connected, gateway=link.config.url, paused=link.paused)
 
 
 def run(data_dir: str, *, port: int, host: str = HOST) -> int:
@@ -129,11 +107,12 @@ async def serve(data_dir: str | Path, port: int, host: str = HOST) -> None:
 
     link = SatelliteLink(
         data_dir,
-        on_connected=lambda up: write_link_state(data_dir, connected=up, gateway=link.config.url),
+        on_connected=lambda up: publish_link_state(data_dir, link, connected=up),
     )
     # Not connected until the link says so: a crash may have left "connected".
-    write_link_state(data_dir, connected=False, gateway=link.config.url)
-    proxy = SatelliteProxy(lambda: link.config)
+    publish_link_state(data_dir, link, connected=False)
+    area = SatelliteArea(link, data_dir, port)
+    proxy = SatelliteProxy(lambda: link.config, area=area, area_url=area_url(port))
     config = uvicorn.Config(
         proxy,
         host=host,

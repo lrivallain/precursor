@@ -38,6 +38,7 @@ import { useSpeechSettings } from "./settings/useSpeechSettings";
 import { useSystemSettings } from "./settings/useSystemSettings";
 import { usePrivacySettings } from "./settings/usePrivacySettings";
 import { PluginSettingsPage } from "./settings/PluginSettingsPage";
+import { SatelliteAreaLink } from "./SatelliteAreaLink";
 
 // Every tab's state lives here, above the tab components: only the active tab
 // is mounted, but its edits must survive switching tabs and one Save sends all.
@@ -169,13 +170,17 @@ export function SettingsPanel({ onClose: closeNow, initialCategory, onCollection
         </header>
 
         <div className="flex flex-1 min-h-0">
-          <SidebarTabs
-            className="w-12 sm:w-52 shrink-0 border-r border-border overflow-y-auto py-2 [&>div>div]:hidden sm:[&>div>div]:block [&_button]:justify-center sm:[&_button]:justify-start [&_button]:min-h-10 sm:[&_button]:min-h-0 [&_button>span]:hidden sm:[&_button>span]:inline"
-            groups={SETTINGS_GROUPS}
-            tabs={allCategories}
-            active={category}
-            onSelect={setCategory}
-          />
+          <div className="w-12 sm:w-52 shrink-0 border-r border-border overflow-y-auto py-2 flex flex-col">
+            <SidebarTabs
+              className="[&>div>div]:hidden sm:[&>div>div]:block [&_button]:justify-center sm:[&_button]:justify-start [&_button]:min-h-10 sm:[&_button]:min-h-0 [&_button>span]:hidden sm:[&_button>span]:inline"
+              groups={SETTINGS_GROUPS}
+              tabs={allCategories}
+              active={category}
+              onSelect={setCategory}
+            />
+            {/* Opens the satellite's own area, on its own origin (ADR-0003 §16). */}
+            <SatelliteAreaLink className="mt-auto mx-2 flex items-center justify-center sm:justify-start gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface [&>span]:hidden sm:[&>span]:inline" />
+          </div>
 
           <div className="flex-1 overflow-y-auto p-6 space-y-6 min-w-0">
             {tabContent(category, { tabs, loaded, setCategory, onCollectionsChanged })}

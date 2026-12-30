@@ -117,6 +117,8 @@ export default defineConfig(({ mode }) => {
           manager: "manager.html",
           // The quick prompt bar (`precursor quick`, the tray's shortcut).
           quick: "quick.html",
+          // A satellite's own area, served by the satellite on localhost (ADR-0003 §16).
+          satellite: "satellite.html",
           // Second entry so the runtime is emitted as its own chunk. React ends
           // up in a chunk both entries import, which is the point: the app and
           // any plugin resolve to the same instance.

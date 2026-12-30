@@ -17,8 +17,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import html
+import json
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -28,11 +29,16 @@ from precursor.backend.services.remote_access.classify import (
     origin_is_loopback,
 )
 from precursor.backend.services.remote_access.gate import COOKIE_NAME
+from precursor.backend.services.satellite_node.area import PREFIX as AREA_PREFIX
+from precursor.backend.services.satellite_node.area import is_area_host
 from precursor.backend.services.satellite_node.config import SatelliteConfig
 
 logger = logging.getLogger(__name__)
 
 Scope = dict[str, Any]
+ASGIApp = Callable[[Scope, Any, Any], Awaitable[None]]
+# Answered by a satellite's proxy only: the gateway's page finds its area here.
+PROBE_PATH = "/_satellite-probe"
 # Hop-by-hop headers, and what the proxy sets itself.
 _DROP_REQUEST = frozenset(
     {
@@ -95,6 +101,11 @@ RELAY_REFUSED = _page(
     "The tunnel refused this satellite",
     "The gateway's tunnel didn't accept this satellite's access token, which may "
     "have run out after a long time offline. Pair the satellite again from the gateway.",
+)
+NOT_HERE = _page(
+    "Not on this address",
+    "This satellite's own settings open on <strong>localhost</strong>: use "
+    "<em>This satellite</em> in the settings.",
 )
 FORBIDDEN = _page(
     "Not from here",
@@ -215,9 +226,14 @@ class SatelliteProxy:
         self,
         config: Callable[[], SatelliteConfig],
         client: httpx.AsyncClient | None = None,
+        area: ASGIApp | None = None,
+        area_url: str = "",
     ) -> None:
         self._config = config
         self._client = client or httpx.AsyncClient(timeout=_TIMEOUT, trust_env=False)
+        # The satellite's own area on `localhost` (ADR-0003 §16), and its address.
+        self._area = area
+        self._area_url = area_url
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -228,8 +244,16 @@ class SatelliteProxy:
             return
         if scope["type"] != "http":
             return
-        if not (addresses_loopback(scope) and origin_is_loopback(scope) and _same_site(scope)):
+        if not addresses_loopback(scope):
             await _send_page(send, 403, FORBIDDEN)
+            return
+        if self._area is not None and is_area_host(scope):
+            await self._area(scope, receive, send)
+            return
+        if not (origin_is_loopback(scope) and _same_site(scope)):
+            await _send_page(send, 403, FORBIDDEN)
+            return
+        if await self._local(scope, send):
             return
         path = (scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
         if not path.startswith("/"):
@@ -238,6 +262,33 @@ class SatelliteProxy:
             await send({"type": "http.response.body", "body": b""})
             return
         await self._until_gone(scope, receive, send, path)
+
+    async def _local(self, scope: Scope, send: Any) -> bool:
+        """Paths the satellite answers itself on the gateway's origin; never relayed.
+
+        The probe tells the gateway's page it runs through a satellite, and
+        where its area is: no data, no action. The area's own paths are only
+        served on its origin.
+        """
+        path = scope.get("path", "")
+        if path == PROBE_PATH and self._area is not None:
+            body = json.dumps({"satellite": self._config().name, "area": self._area_url})
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [
+                        (b"content-type", b"application/json"),
+                        (b"cache-control", b"no-store"),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body.encode()})
+            return True
+        if path == AREA_PREFIX or path.startswith(f"{AREA_PREFIX}/"):
+            await _send_page(send, 404, NOT_HERE)
+            return True
+        return False
 
     async def _until_gone(self, scope: Scope, receive: Any, send: Any, path: str) -> None:
         """Relay the exchange, ended as soon as the browser leaves.
@@ -251,6 +302,8 @@ class SatelliteProxy:
         leaving = asyncio.create_task(_until_disconnect(receive, body_read))
         try:
             await asyncio.wait({relaying, leaving}, return_when=asyncio.FIRST_COMPLETED)
+            if relaying.done() and not relaying.cancelled() and relaying.exception():
+                logger.warning("Relaying %s failed", path, exc_info=relaying.exception())
         finally:
             for task in (relaying, leaving):
                 task.cancel()

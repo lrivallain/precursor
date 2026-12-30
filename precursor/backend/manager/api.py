@@ -162,6 +162,15 @@ class ManagerApi:
         if not tray_instances.open_in_browser(tray_instances.row_of(_find(name))):
             raise supervisor.SupervisorError(f"{name} is not running: start it first.")
 
+    def manage_sharing(self, name: str) -> None:
+        """A satellite's own area (what it shares), in a window with a folder picker."""
+        from precursor.backend.manager import sharing
+
+        try:
+            sharing.open_window(_find(name))
+        except sharing.SharingError as exc:
+            raise supervisor.SupervisorError(str(exc)) from exc
+
     def reveal(self, name: str) -> None:
         tray_instances.reveal_data_dir(_find(name))
 

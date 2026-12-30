@@ -105,14 +105,48 @@ class SatelliteLink:
         if loaded is None:
             raise SignedOut("This satellite is not paired yet: run `precursor satellite pair`.")
         self.config = loaded
+        # Set while sharing runs; cleared by a pause from the satellite's area.
+        self._sharing = asyncio.Event()
+        if not loaded.paused:
+            self._sharing.set()
+        self._ws: ClientConnection | None = None
+
+    @property
+    def paused(self) -> bool:
+        return self.config.paused
+
+    async def pause(self) -> None:
+        """Stop sharing: close the link and keep it down, across restarts, until resumed.
+
+        Sharing stops first, whatever happens to the file: a pause that can't
+        be saved still holds until the process ends (``OSError`` says so).
+        """
+        self._sharing.clear()
+        self.config = self.config.with_paused(True)
+        ws = self._ws
+        if ws is not None:
+            await ws.close(code=1000, reason="paused by the satellite")
+        config.save(self._data_dir, self.config)
+
+    def resume(self) -> None:
+        """Share again; saved first, so a failed save leaves it paused."""
+        resumed = self.config.with_paused(False)
+        config.save(self._data_dir, resumed)
+        self.config = resumed
+        self._sharing.set()
 
     async def run_forever(self) -> None:
         """Stay connected; returns only by raising :class:`SignedOut`."""
         attempt = 0
         while True:
+            if not self._sharing.is_set():
+                logger.info("Sharing is paused; the link stays down until resumed.")
+                await self._sharing.wait()
+                attempt = 0
             connected = await self.run_once()
             attempt = 0 if connected else attempt + 1
-            await self._sleep(BACKOFF_SECONDS[min(attempt, len(BACKOFF_SECONDS) - 1)])
+            if self._sharing.is_set():
+                await self._sleep(BACKOFF_SECONDS[min(attempt, len(BACKOFF_SECONDS) - 1)])
 
     async def run_once(self) -> bool:
         """One connection, until it drops; whether it got as far as connecting."""
@@ -129,11 +163,15 @@ class SatelliteLink:
                 ping_timeout=20,
                 open_timeout=30,
             ) as ws:
+                if not self._sharing.is_set():
+                    return True  # paused while connecting
                 logger.info("Connected to the gateway %s as %s.", self.config.url, self.config.name)
+                self._ws = ws
                 self._on_connected(True)
                 try:
                     await self._serve(ws)
                 finally:
+                    self._ws = None
                     self._on_connected(False)
         except ConnectionClosed as exc:
             if exc.rcvd is not None and exc.rcvd.code == REVOKED_CLOSE_CODE:
