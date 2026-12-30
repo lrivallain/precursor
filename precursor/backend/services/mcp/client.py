@@ -838,13 +838,13 @@ class MCPClientManager:
         Unlike :meth:`retire_worker` this only unpools ``worker`` when it is
         *still* the pooled one for ``name``: a concurrent turn may already have
         replaced it with a healthy session, and closing that would break the
-        other turn for no reason. The worker is closed either way, since the
-        caller is abandoning it.
+        other turn for no reason. The worker is retired either way: calls sent
+        on it end there (never cut, never replayed), nothing new is sent (#735).
         """
         async with self._pool_lock:
             if self._workers.get(name) is worker:
                 del self._workers[name]
-        await worker.aclose()
+        worker.retire()
 
     @asynccontextmanager
     async def open_session(

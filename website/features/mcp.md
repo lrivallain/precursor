@@ -96,6 +96,20 @@ are **warmed in the background**, one at a time; servers that need an
 interactive sign-in are skipped. Tune with `PRECURSOR_MCP_WARMUP_*`
 ([configuration](/reference/configuration#mcp-tool-servers)).
 
+### Calls side by side
+
+Every conversation shares one session per server. Calls to an **HTTP** server
+run side by side, up to `PRECURSOR_MCP_HTTP_MAX_CONCURRENT_CALLS` at once (4 by
+default, at most 16), so a slow call, or one waiting on
+[your answer](#when-a-server-asks-you-something), doesn't hold up the others.
+Set it to `1` for a server that can't take parallel requests: calls then go
+one at a time, as they do to a **local (stdio)** server. Precursor's own server
+and [satellites](/features/gateway#how-a-satellite-behaves) take calls side by side without a limit.
+
+When a session drops in the middle of a call, the calls already sent on it end
+there; only calls it hadn't sent yet are retried on a new session, so nothing
+is sent to the server twice.
+
 ### When a server can't be reached
 
 An enabled server that fails to connect (it is down, its command is missing, or
@@ -262,9 +276,10 @@ should send you to its own page.
 The server holds its call open while it waits, so a question doesn't survive a
 restart and isn't kept like an [approval](/features/approvals). It is
 cancelled after `PRECURSOR_MCP_ELICITATION_TIMEOUT_SECONDS` (4 minutes by
-default), or as soon as you press **Stop**. Precursor sends a server one call
-at a time, so while a question waits, other calls to that same server (from
-any conversation) wait behind it: answer or cancel it to let them through.
+default), or as soon as you press **Stop**. Other conversations' calls to an
+HTTP server go on meanwhile (see [calls side by side](#calls-side-by-side));
+a local (stdio) server takes one call at a time, so its other calls wait until
+the question is answered or cancelled.
 
 Scheduled runs and headless turns (plugins, sub-sessions, wake-ups) have
 nobody to ask: they **decline at once**, and the tool result tells
