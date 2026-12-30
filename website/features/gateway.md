@@ -162,7 +162,7 @@ and whether it is connected.
 
 ### This satellite: what it shares, managed on the laptop
 
-The satellite's own settings open at `http://localhost:<its port>/_satellite/`:
+The satellite's own settings open at `http://[::1]:<its port>/_satellite/`:
 from **This satellite** in the persona menu or in Settings (shown only when the
 page runs through a satellite), or with **Manage sharing** on its row in
 Precursor Manager, whose window adds a **Choose…** folder picker.
@@ -175,10 +175,13 @@ Precursor Manager, whose window adds a **Choose…** folder picker.
   satellite as offline, until **Resume**, even after a restart. The gateway's
   UI still opens on the laptop.
 
-This area is served by the satellite itself, on its own origin (`localhost`,
-while the gateway's UI is on `127.0.0.1`), so a page of the gateway can link
-to it but can't change what the laptop shares. On the gateway, **Remote
-access** shows each connected satellite's folders and rights, read only.
+This area is served by the satellite itself, on an origin of its own: the
+other loopback address (`[::1]`) on the same port, while the gateway's UI is on
+`127.0.0.1` (the other way round if the UI is bound to `::1`). A page of the
+gateway can link to it but can't change what the laptop shares. Without IPv6 on
+the laptop, the satellite runs without its area (its log says so); edit
+`policy.json` by hand then. On the gateway, **Remote access** shows each
+connected satellite's folders and rights, read only.
 
 Set the [quick prompt](/features/quick-prompt) to open on the satellite, and a
 prompt sent from the laptop starts a chat or an agent on the gateway.

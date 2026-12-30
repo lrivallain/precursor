@@ -16,6 +16,8 @@ export function SatelliteAreaLink({ className }: { className: string }) {
       rel="noopener noreferrer"
       role="menuitem"
       className={className}
+      // The label shows only on wide screens: name the link for every size.
+      aria-label="This satellite"
       data-tooltip={`What ${here.satellite} shares with this gateway`}
     >
       <Satellite size={14} className="text-muted" />

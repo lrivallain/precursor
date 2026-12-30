@@ -12,7 +12,7 @@ from typing import Any
 
 from precursor.backend import instances, supervisor
 from precursor.backend.instances import Instance
-from precursor.backend.services.satellite_node.area import PREFIX
+from precursor.backend.services.satellite_node.area import area_host_for, area_url
 
 
 class SharingError(RuntimeError):
@@ -48,7 +48,7 @@ def area_address(instance: Instance) -> str:
     state = supervisor.status(cfg=instance.settings()).state
     if state is None:
         raise SharingError(f"{instance.name} is not running: start it first.")
-    return f"http://localhost:{state.port}{PREFIX}/"
+    return area_url(area_host_for(state.host), state.port)
 
 
 def open_window(instance: Instance) -> None:

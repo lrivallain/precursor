@@ -1,10 +1,15 @@
 """The satellite's own area (ADR-0003 §16, issue #719).
 
-Served on ``http://localhost:<port>``, while the gateway's UI is relayed on
-``http://127.0.0.1:<port>``: two origins for the browser, so a page from the
-gateway can link here but can't call this API. The page (``satellite.html``)
-and its assets come from this machine's own install, never from the gateway,
-and nothing here is relayed.
+Served on the *other* loopback family than the gateway's UI, on the same
+port: ``http://[::1]:<port>`` while the UI is relayed on
+``http://127.0.0.1:<port>`` (and the other way round when the UI is bound to
+``::1``). An origin the gateway's UI has never been served on: ``localhost``
+relayed it before this area existed, so a tab or service worker left from
+then would still be same-origin with an area on ``localhost``. The proxy
+dispatches by the socket a request came in on, not by its ``Host``.
+
+The page (``satellite.html``) and its assets come from this machine's own
+install, never from the gateway, and nothing here is relayed.
 
 A change needs this page's exact origin, a header a cross-site form can't
 send, and no cross-site ``Sec-Fetch-Site``.
@@ -17,7 +22,7 @@ import mimetypes
 import posixpath
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from precursor.backend.frontend_assets import frontend_dist_dir
 from precursor.backend.services.loop_lock import LoopLock
@@ -50,14 +55,31 @@ def _header(scope: Scope, name: bytes) -> str:
     return ""
 
 
-def area_url(port: int) -> str:
-    return f"http://localhost:{port}{PREFIX}/"
+def origin_of(host: str, port: int) -> str:
+    return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
 
 
-def is_area_host(scope: Scope) -> bool:
-    """A request addressed to ``localhost`` (with or without a port)."""
-    host = _header(scope, b"host").strip().lower()
-    return host == "localhost" or host.startswith("localhost:")
+def area_host_for(ui_host: str) -> str:
+    """The loopback address the area listens on: the family the UI doesn't use."""
+    return "127.0.0.1" if ":" in ui_host else "::1"
+
+
+def area_url(area_host: str, port: int) -> str:
+    return f"{origin_of(area_host, port)}{PREFIX}/"
+
+
+def on_socket(scope: Scope, host: str) -> bool:
+    """Whether a request came in on the socket bound to ``host``."""
+    server = scope.get("server")
+    return bool(server) and str(server[0]).strip("[]") == host
+
+
+def _host_name(scope: Scope) -> str:
+    raw = _header(scope, b"host").strip().lower()
+    try:
+        return (urlsplit(f"//{raw}").hostname or "") if raw else ""
+    except ValueError:
+        return ""
 
 
 async def _respond(
@@ -86,10 +108,10 @@ async def _read_json(receive: Any) -> object:
     return json.loads(body or b"null")
 
 
-def _own_page(scope: Scope, port: int) -> bool:
+def _own_page(scope: Scope, origin_expected: str) -> bool:
     """A change sent by this area's page, not by another site or the gateway's UI."""
     origin = _header(scope, b"origin")
-    if origin != f"http://localhost:{port}":
+    if origin != origin_expected:
         return False
     if not _header(scope, AREA_HEADER):
         return False
@@ -97,19 +119,28 @@ def _own_page(scope: Scope, port: int) -> bool:
 
 
 class SatelliteArea:
-    """The area's ASGI app, for requests ``is_area_host`` sends here."""
+    """The area's ASGI app, for requests that came in on its own socket."""
 
-    def __init__(self, link: SatelliteLink, data_dir: str | Path, port: int) -> None:
+    def __init__(
+        self, link: SatelliteLink, data_dir: str | Path, *, host: str, port: int, ui_origin: str
+    ) -> None:
         self._link = link
         self._data_dir = data_dir
-        self._port = port
+        self.host = host
+        self._origin = origin_of(host, port)
+        self._ui_origin = ui_origin
         self._saving = LoopLock()
 
     async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
         path = scope.get("path", "")
         method = scope.get("method", "GET")
+        if _host_name(scope) != self.host:
+            # Reached by another name (``localhost`` resolving here): the area
+            # answers only on its own origin; the rest is the gateway's UI.
+            await self._to_ui(scope, send)
+            return
         if path.startswith(f"{API}/"):
-            if method in _UNSAFE and not _own_page(scope, self._port):
+            if method in _UNSAFE and not _own_page(scope, self._origin):
                 await _json(send, 403, {"detail": "Only this satellite's own page may change it."})
                 return
             await self._api(path[len(API) :], method, receive, send)
@@ -127,11 +158,13 @@ class SatelliteArea:
         if asset is not None:
             await _serve_file(asset, send)
             return
-        # Anything else on localhost is the gateway's UI: on its own origin.
+        await self._to_ui(scope, send)
+
+    async def _to_ui(self, scope: Scope, send: Any) -> None:
+        """Anything but the area is the gateway's UI: on its own origin."""
+        path = scope.get("path", "")
         query = scope.get("query_string") or b""
-        target = f"http://127.0.0.1:{self._port}{path}" + (
-            f"?{query.decode('latin-1')}" if query else ""
-        )
+        target = f"{self._ui_origin}{path}" + (f"?{query.decode('latin-1')}" if query else "")
         await _respond(send, 302, b"", "text/plain", [(b"location", target.encode("latin-1"))])
 
     async def _static(self, relative: str, send: Any) -> None:
@@ -193,7 +226,7 @@ class SatelliteArea:
     def state(self) -> dict[str, Any]:
         cfg = self._link.config
         link = read_link_state(self._data_dir)
-        current, problem = policy.read_for_edit(self._data_dir)
+        current, problem, version = policy.read_for_edit(self._data_dir)
         return {
             "name": cfg.name,
             "gateway": cfg.url,
@@ -201,9 +234,9 @@ class SatelliteArea:
             "paused": cfg.paused,
             "policy": current,
             "policy_error": problem,
-            "policy_version": policy.file_version(self._data_dir),
+            "policy_version": version,
             "policy_file": str(policy.path_in(self._data_dir)),
-            "gateway_ui": f"http://127.0.0.1:{self._port}/",
+            "gateway_ui": f"{self._ui_origin}/",
         }
 
 

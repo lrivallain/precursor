@@ -30,7 +30,7 @@ from precursor.backend.services.remote_access.classify import (
 )
 from precursor.backend.services.remote_access.gate import COOKIE_NAME
 from precursor.backend.services.satellite_node.area import PREFIX as AREA_PREFIX
-from precursor.backend.services.satellite_node.area import is_area_host
+from precursor.backend.services.satellite_node.area import SatelliteArea, on_socket
 from precursor.backend.services.satellite_node.config import SatelliteConfig
 
 logger = logging.getLogger(__name__)
@@ -104,7 +104,7 @@ RELAY_REFUSED = _page(
 )
 NOT_HERE = _page(
     "Not on this address",
-    "This satellite's own settings open on <strong>localhost</strong>: use "
+    "This satellite's own settings open on an address of their own: use "
     "<em>This satellite</em> in the settings.",
 )
 FORBIDDEN = _page(
@@ -226,12 +226,12 @@ class SatelliteProxy:
         self,
         config: Callable[[], SatelliteConfig],
         client: httpx.AsyncClient | None = None,
-        area: ASGIApp | None = None,
+        area: SatelliteArea | None = None,
         area_url: str = "",
     ) -> None:
         self._config = config
         self._client = client or httpx.AsyncClient(timeout=_TIMEOUT, trust_env=False)
-        # The satellite's own area on `localhost` (ADR-0003 §16), and its address.
+        # The satellite's own area, on its own socket (ADR-0003 §16), and its address.
         self._area = area
         self._area_url = area_url
 
@@ -247,7 +247,7 @@ class SatelliteProxy:
         if not addresses_loopback(scope):
             await _send_page(send, 403, FORBIDDEN)
             return
-        if self._area is not None and is_area_host(scope):
+        if self._area is not None and on_socket(scope, self._area.host):
             await self._area(scope, receive, send)
             return
         if not (origin_is_loopback(scope) and _same_site(scope)):

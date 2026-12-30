@@ -16,8 +16,11 @@ export function SatelliteApp() {
   return (
     <Shell>
       <LinkCard area={area} />
-      <SharedFolders area={area} policy={area.draft} />
-      <Limits area={area} policy={area.draft} />
+      {/* Frozen while a save is on its way: its answer replaces the draft. */}
+      <fieldset disabled={area.busy} className="space-y-6">
+        <SharedFolders area={area} policy={area.draft} />
+        <Limits area={area} policy={area.draft} />
+      </fieldset>
       <SaveBar area={area} />
     </Shell>
   );
@@ -199,10 +202,10 @@ function SaveBar({ area }: { area: SatelliteArea }) {
     <footer className="flex items-center justify-end gap-3 border-t border-border pt-4">
       {area.error && <p className="flex-1 text-xs text-red-500">{area.error}</p>}
       <span className="text-xs text-muted break-all">{area.state!.policy_file}</span>
-      <button type="button" className="text-xs underline" disabled={!area.dirty} onClick={area.discard}>
+      <button type="button" className="text-xs underline" disabled={!area.changed || area.busy} onClick={area.discard}>
         Discard
       </button>
-      <button type="button" className={BUTTON} disabled={!area.dirty || invalid || area.busy} onClick={save}>
+      <button type="button" className={BUTTON} disabled={!area.savable || invalid || area.busy} onClick={save}>
         Save
       </button>
     </footer>

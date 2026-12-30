@@ -7,21 +7,28 @@ import { removesEverything, samePolicy, toPolicy, type Policy } from "./policyFo
 
 const POLL_MS = 5_000;
 
+/** The policy the draft started from, and the file version it was read at: always together. */
+interface Baseline {
+  policy: Policy;
+  version: string;
+}
+
 export function useSatelliteArea() {
   const [state, setState] = useState<AreaState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<Policy | null>(null);
+  const [baseline, setBaseline] = useState<Baseline | null>(null);
   const [draft, setDraft] = useState<Policy | null>(null);
   const [native, setNative] = useState<NativeBridge | null>(null);
   const { busy, error, run } = useBusyAction();
   // The poll adopts a change made elsewhere (by hand, another window) unless
-  // the user is editing: then the save is refused and says to reload.
+  // the user is editing: then the baseline stays, and the save is refused.
   const editing = useRef(false);
 
   const adopt = useCallback((next: AreaState) => {
+    setLoadError(null);
     setState(next);
     const policy = toPolicy(next.policy);
-    setSaved(policy);
+    setBaseline({ policy, version: next.policy_version });
     setDraft(policy);
   }, []);
 
@@ -38,25 +45,29 @@ export function useSatelliteArea() {
     [],
   );
 
-  const dirty = !!saved && !!draft && !samePolicy(saved, draft);
-  editing.current = dirty;
-  // Read at the version the draft started from: a change since makes the save fail.
-  const [version, setVersion] = useState("");
+  const changed = !!baseline && !!draft && !samePolicy(baseline.policy, draft);
+  // A broken file is saved as the draft shows it, even unchanged: that repairs it.
+  const savable = changed || (!!state?.policy_error && !!draft);
   useEffect(() => {
-    if (state && !dirty) setVersion(state.policy_version);
-  }, [state, dirty]);
+    editing.current = changed || busy;
+  }, [changed, busy]);
   return {
     state,
     loadError,
     draft,
     setDraft,
-    dirty,
+    changed,
+    savable,
     busy,
     error,
     native,
-    wouldRemoveAll: !!saved && !!draft && removesEverything(saved, draft),
-    save: () => draft && void run(async () => adopt(await areaApi.savePolicy(draft, version))),
-    discard: () => saved && setDraft(saved),
+    wouldRemoveAll: !!baseline && !!draft && removesEverything(baseline.policy, draft),
+    save: () =>
+      draft &&
+      baseline &&
+      void run(async () => adopt(await areaApi.savePolicy(draft, baseline.version))),
+    discard: () => baseline && setDraft(baseline.policy),
+    // The link's state only: the baseline stays as it was read.
     pause: () => void run(async () => setState(await areaApi.pause())),
     resume: () => void run(async () => setState(await areaApi.resume())),
   };

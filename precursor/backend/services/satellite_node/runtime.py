@@ -27,7 +27,12 @@ from precursor.backend import instances
 from precursor.backend.clock import utcnow
 from precursor.backend.config import get_settings
 from precursor.backend.logging_config import log_path
-from precursor.backend.services.satellite_node.area import SatelliteArea, area_url
+from precursor.backend.services.satellite_node.area import (
+    SatelliteArea,
+    area_host_for,
+    area_url,
+    origin_of,
+)
 from precursor.backend.services.satellite_node.link import SatelliteLink, SignedOut
 from precursor.backend.services.satellite_node.proxy import SatelliteProxy
 from precursor.backend.services.satellite_node.runtime_state import LinkState as LinkState
@@ -94,6 +99,24 @@ def _bind(host: str, port: int) -> socket.socket:
     return sock
 
 
+def _area(
+    link: SatelliteLink, data_dir: str | Path, ui_host: str, port: int
+) -> tuple[SatelliteArea | None, socket.socket | None]:
+    """The satellite's own area, on the loopback family the UI doesn't use.
+
+    Without that address (IPv6 off, say), the satellite still runs; only its
+    area is missing, and the log says why.
+    """
+    host = area_host_for(ui_host)
+    try:
+        sock = _bind(host, port)
+    except SatelliteRunError as exc:
+        logger.warning("No area for this satellite on %s: %s", host, exc.__cause__ or exc)
+        return None, None
+    area = SatelliteArea(link, data_dir, host=host, port=port, ui_origin=origin_of(ui_host, port))
+    return area, sock
+
+
 async def _started(server: uvicorn.Server, serving: asyncio.Task[None]) -> None:
     while not server.started:
         if serving.done():
@@ -111,8 +134,14 @@ async def serve(data_dir: str | Path, port: int, host: str = HOST) -> None:
     )
     # Not connected until the link says so: a crash may have left "connected".
     publish_link_state(data_dir, link, connected=False)
-    area = SatelliteArea(link, data_dir, port)
-    proxy = SatelliteProxy(lambda: link.config, area=area, area_url=area_url(port))
+    url = f"{origin_of(host, port)}/"
+    sock = _bind(host, port)
+    area, area_sock = _area(link, data_dir, host, port)
+    proxy = SatelliteProxy(
+        lambda: link.config,
+        area=area,
+        area_url=area_url(area.host, port) if area else "",
+    )
     config = uvicorn.Config(
         proxy,
         host=host,
@@ -124,10 +153,9 @@ async def serve(data_dir: str | Path, port: int, host: str = HOST) -> None:
         timeout_graceful_shutdown=get_settings().shutdown_grace_seconds,
     )
     server = uvicorn.Server(config)
-    sock = _bind(host, port)
-    serving = asyncio.create_task(server.serve(sockets=[sock]))
+    sockets = [sock] if area_sock is None else [sock, area_sock]
+    serving = asyncio.create_task(server.serve(sockets=sockets))
     linking: asyncio.Task[None] | None = None
-    url = f"http://[{host}]:{port}/" if ":" in host else f"http://{host}:{port}/"
     try:
         await _started(server, serving)
         _write_state(
@@ -157,7 +185,8 @@ async def serve(data_dir: str | Path, port: int, host: str = HOST) -> None:
         with contextlib.suppress(BaseException):
             await serving
         await proxy.aclose()
-        sock.close()
+        for each in sockets:
+            each.close()
         _clear_state(only_if_pid=os.getpid())
         with contextlib.suppress(OSError):
             state_path(data_dir).unlink()

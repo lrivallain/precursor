@@ -295,7 +295,7 @@ the link is up, for Manager), `runtime.json` while it runs (its local URL), and
 | `max_write_bytes` | `1000000` | Largest file written (1000 to 5000000). |
 
 An unknown key is an error, not ignored. The satellite's own area,
-`http://localhost:<port>/_satellite/`, edits this file (and pauses sharing)
+`http://[::1]:<port>/_satellite/`, edits this file (and pauses sharing)
 without opening it by hand.
 
 ### Sub-sessions

@@ -173,21 +173,34 @@ def as_json(policy: Policy) -> dict[str, Any]:
     }
 
 
-def read_for_edit(data_dir: str | Path) -> tuple[dict[str, Any], str | None]:
-    """What an editor starts from, and why the file doesn't load if it doesn't.
+def read_for_edit(data_dir: str | Path) -> tuple[dict[str, Any], str | None, str]:
+    """What an editor starts from, why the file doesn't load if it doesn't, and
+    the version of those very bytes (read once: a change in between can't pair
+    an old policy with a new version, which would let a save overwrite it).
 
     A file that is JSON but breaks a rule comes back as written, so the user
     fixes it rather than starting over; one that isn't JSON gives the template.
     """
     path = path_in(data_dir)
     try:
-        return as_json(load(data_dir)), None
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return as_json(Policy()), None, ""
+    except OSError as exc:
+        return dict(TEMPLATE), f"{path} can't be read: {exc}", ""
+    version = _digest(data)
+    try:
+        raw = json.loads(data.decode("utf-8"))
+    except ValueError as exc:
+        return dict(TEMPLATE), f"{path}: {exc}", version
+    try:
+        return as_json(parse(raw)), None, version
     except PolicyError as exc:
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = None
-        return (raw if isinstance(raw, dict) else dict(TEMPLATE)), str(exc)
+        return (raw if isinstance(raw, dict) else dict(TEMPLATE)), f"{path}: {exc}", version
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
 
 
 def file_version(data_dir: str | Path) -> str:
@@ -196,7 +209,7 @@ def file_version(data_dir: str | Path) -> str:
         data = path_in(data_dir).read_bytes()
     except FileNotFoundError:
         return ""
-    return hashlib.sha256(data).hexdigest()[:16]
+    return _digest(data)
 
 
 def save(data_dir: str | Path, raw: object) -> Policy:
