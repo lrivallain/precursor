@@ -8,6 +8,7 @@ import {
   type WsDiscussionRef,
   type WsRoute,
 } from "./routes";
+import { SATELLITE_SLUG, satelliteFilesUrl } from "./satelliteFiles";
 import { useRouteSource } from "./useRoute";
 import type { Workspace } from "./types";
 import { workspaceFileUrl, type OpenWorkspaceFileDetail } from "./workspaceLink";
@@ -33,6 +34,9 @@ export interface WorkspacesController {
   workspaceInitialPath: string | null;
   loadWorkspaces: () => Promise<Workspace[]>;
   handleSelectWorkspace: (ws: Workspace) => void;
+  /** The satellite whose shared folders are open in Files (#703), if any. */
+  activeSatellite: string | null;
+  handleSelectSatellite: (name: string) => void;
   /** `discussion` undefined keeps the open one while the workspace stays the same. */
   navigateWorkspace: (
     slug: string | null,
@@ -84,6 +88,7 @@ export function useWorkspacesController(
   // The route path only applies to the workspace named in the URL.
   const workspaceInitialPath =
     activeWorkspace && activeWorkspace.slug === wsRoute.slug ? wsRoute.path : null;
+  const activeSatellite = wsRoute.slug === SATELLITE_SLUG ? wsRoute.path : null;
 
   async function loadWorkspaces(): Promise<Workspace[]> {
     const list = await api.workspaces.list();
@@ -104,6 +109,14 @@ export function useWorkspacesController(
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidebarMode]);
+
+  // A satellite's folders (#703) take the main pane; the workspace stays picked,
+  // so Files comes back to it once the satellite is left.
+  function handleSelectSatellite(name: string): void {
+    closeMobileNav();
+    route.navigate(satelliteFilesUrl(name, null), { replace: true });
+    setWsRoute({ open: true, slug: SATELLITE_SLUG, path: name, discussion: null });
+  }
 
   function handleSelectWorkspace(ws: Workspace): void {
     closeMobileNav();
@@ -159,6 +172,8 @@ export function useWorkspacesController(
     workspaceInitialPath,
     loadWorkspaces,
     handleSelectWorkspace,
+    activeSatellite,
+    handleSelectSatellite,
     navigateWorkspace,
     closeRoute,
     syncFromRoute,
