@@ -113,17 +113,38 @@ def _text(result: Any) -> str:
     return "".join(getattr(part, "text", "") for part in result.content)
 
 
+def _notes(tmp_path: Path) -> Path:
+    """Share ``tmp_path/shared`` read-only, with a ``notes.txt`` in it."""
+    shared = tmp_path / "shared"
+    _share(tmp_path / "sat", shared)
+    (shared / "notes.txt").write_text("hello from the satellite")
+    return shared
+
+
+@asynccontextmanager
+async def _online(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    factory: Callable[[str | Path], MCPServer] | None = None,
+) -> AsyncIterator[str]:
+    """A gateway with satellite ``mac`` paired and connected; yields its origin."""
+    async with _gateway(monkeypatch) as (origin, _tunnel):
+        await _pair(origin, tmp_path / "sat")
+        extra = {} if factory is None else {"server_factory": factory}
+        link = satellite_link.SatelliteLink(tmp_path / "sat", **extra)
+        runner = asyncio.create_task(link.run_once())
+        await _until(lambda: get_hub().online("mac"))
+        try:
+            yield origin
+        finally:
+            runner.cancel()
+
+
 async def test_a_paired_satellite_serves_its_tools_within_its_policy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    shared = tmp_path / "shared"
-    async with _gateway(monkeypatch) as (origin, _tunnel):
-        await _pair(origin, tmp_path / "sat")
-        _share(tmp_path / "sat", shared)
-        (shared / "notes.txt").write_text("hello from the satellite")
-        runner = asyncio.create_task(satellite_link.SatelliteLink(tmp_path / "sat").run_once())
-        await _until(lambda: get_hub().online("mac"))
-
+    async with _online(monkeypatch, tmp_path):
+        shared = _notes(tmp_path)
         manager = get_mcp_client_manager()
         bundle = await manager.acquire(["mac"])
         try:
@@ -145,7 +166,6 @@ async def test_a_paired_satellite_serves_its_tools_within_its_policy(
         await _until(
             lambda: (config.load(tmp_path / "sat") or _never()).connect_token == "connect-1"
         )
-        runner.cancel()
 
 
 def _never() -> config.SatelliteConfig:
@@ -187,13 +207,7 @@ async def test_a_call_whose_connection_drops_is_never_replayed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     started, calls = asyncio.Event(), []
-    async with _gateway(monkeypatch) as (origin, _tunnel):
-        await _pair(origin, tmp_path / "sat")
-        sat = satellite_link.SatelliteLink(
-            tmp_path / "sat", server_factory=_slow_server(started, calls)
-        )
-        runner = asyncio.create_task(sat.run_once())
-        await _until(lambda: get_hub().online("mac"))
+    async with _online(monkeypatch, tmp_path, _slow_server(started, calls)):
         bundle = await get_mcp_client_manager().acquire(["mac"])
         try:
             call = asyncio.create_task(bundle.call_tool("mac", "slow", {}))
@@ -206,7 +220,6 @@ async def test_a_call_whose_connection_drops_is_never_replayed(
             assert calls == ["slow"]
         finally:
             await bundle.aclose()
-            runner.cancel()
 
 
 async def test_after_a_reconnect_a_call_goes_through_the_new_link(
