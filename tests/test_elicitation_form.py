@@ -78,6 +78,29 @@ def test_a_multi_select_default_keeps_only_offered_choices() -> None:
     assert fields is not None and fields[0].default == ["a"]
 
 
+def test_a_required_field_takes_an_empty_answer_where_the_schema_allows_it() -> None:
+    schema = {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string"},
+            "short": {"type": "string", "minLength": 1},
+            "tags": {"type": "array", "items": {"enum": ["a"]}},
+            "pick": {"type": "string", "enum": ["a"]},
+        },
+        "required": ["text", "short", "tags", "pick"],
+    }
+    fields = parse_form(schema)
+    assert fields is not None
+    answer = {"text": "", "short": "x", "tags": [], "pick": "a"}
+    assert check_content(fields, answer) == answer
+    with pytest.raises(ValueError, match="at least 1"):
+        check_content(fields, {**answer, "short": ""})
+    with pytest.raises(ValueError, match="offered choices"):
+        check_content(fields, {**answer, "pick": ""})
+    with pytest.raises(ValueError, match="text is required"):
+        check_content(fields, {k: v for k, v in answer.items() if k != "text"})
+
+
 def test_checks_and_keeps_only_known_values() -> None:
     fields = parse_form(SCHEMA)
     assert fields is not None

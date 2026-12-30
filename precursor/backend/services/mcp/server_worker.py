@@ -157,7 +157,7 @@ class ServerWorker:
             if isinstance(item, _ListTools):
                 result: Any = await self._manager._fetch_tools(self.name, session)
             else:
-                with elicitation.serving(self.name, item.scope):
+                with elicitation.serving(session, item.scope):
                     result = await session.call_tool(item.raw_name, item.args)
         except Exception as exc:
             if not item.future.done():

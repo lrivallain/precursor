@@ -159,26 +159,46 @@ async def ask(item: Pending, *, ended: asyncio.Event) -> Answer:
 
     ``cancel`` when it times out or ``ended`` is set (the call it belongs to is over).
     """
-    item.answer = asyncio.get_running_loop().create_future()
+    return (await ask_all([item], ended=ended))[0]
+
+
+async def ask_all(items: list[Pending], *, ended: asyncio.Event) -> list[Answer]:
+    """Show ``items`` (one conversation's) together and wait for each answer in turn.
+
+    All are open from the start, so a server's completion notice for any of them
+    is taken whatever the order. The first answer that isn't ``accept`` ends the
+    rest with ``cancel``, as do the shared timeout and ``ended``.
+    """
+    loop = asyncio.get_running_loop()
     timeout = timeout_seconds()
-    item.expires_at = item.created_at + timedelta(seconds=timeout)
-    _PENDING[item.id] = item
+    deadline = loop.time() + timeout
+    for item in items:
+        item.answer = loop.create_future()
+        item.expires_at = item.created_at + timedelta(seconds=timeout)
+        _PENDING[item.id] = item
     ended_wait = asyncio.ensure_future(ended.wait())
+    answers: list[Answer] = []
     try:
-        await _publish(item.owner)
-        waits: set[asyncio.Future[Any]] = {item.answer, ended_wait}
-        await asyncio.wait(waits, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
-        if item.answer.done() and not item.answer.cancelled():
-            return item.answer.result()
-        return Answer("cancel")
+        await _publish(items[0].owner)
+        for item in items:
+            assert item.answer is not None
+            waits: set[asyncio.Future[Any]] = {item.answer, ended_wait}
+            remaining = max(0.0, deadline - loop.time())
+            await asyncio.wait(waits, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+            done = item.answer.done() and not item.answer.cancelled()
+            answers.append(item.answer.result() if done else Answer("cancel"))
+            if answers[-1].action != "accept":
+                break
+        return answers + [Answer("cancel")] * (len(items) - len(answers))
     finally:
         ended_wait.cancel()
-        if not item.answer.done():
-            item.answer.cancel()
-        _PENDING.pop(item.id, None)
+        for item in items:
+            if item.answer is not None and not item.answer.done():
+                item.answer.cancel()
+            _PENDING.pop(item.id, None)
         # The SDK cancels this task when the session closes: tell the windows anyway.
         with anyio.CancelScope(shield=True):
-            await _publish(item.owner)
+            await _publish(items[0].owner)
 
 
 def pending() -> list[Pending]:

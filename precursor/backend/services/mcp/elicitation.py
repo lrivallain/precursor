@@ -63,8 +63,10 @@ class CallScope:
 
 
 _SCOPE: ContextVar[CallScope | None] = ContextVar("elicitation_call_scope", default=None)
-# server -> the calls its worker is running now (the stdio fallback).
-_SERVING: dict[str, list[CallScope]] = {}
+# session -> the calls running on it now, ``None`` for a call no turn made (the
+# stdio fallback). Per session, not per server: with pooling off, two workers of
+# one server run side by side, and a question comes from the session it asks on.
+_SERVING: dict[object, list[CallScope | None]] = {}
 
 
 def current_scope() -> CallScope | None:
@@ -78,20 +80,17 @@ def detach() -> None:
 
 
 @contextmanager
-def serving(server: str, scope: CallScope | None) -> Iterator[None]:
-    """Run a call of ``server`` for ``scope`` (inside the server's worker task)."""
+def serving(session: object, scope: CallScope | None) -> Iterator[None]:
+    """Run a call on ``session`` for ``scope`` (inside the server's worker task)."""
     token = _SCOPE.set(scope)
-    calls = _SERVING.setdefault(server, [])
-    if scope is not None:
-        calls.append(scope)
+    calls = _SERVING.setdefault(session, [])
+    calls.append(scope)
     try:
         yield
     finally:
-        if scope is not None:
-            calls.remove(scope)
-        # Only this list: another worker of the same name may have started a new one.
-        if not calls and _SERVING.get(server) is calls:
-            del _SERVING[server]
+        calls.remove(scope)
+        if not calls:
+            del _SERVING[session]
         _SCOPE.reset(token)
 
 
@@ -100,14 +99,17 @@ def _quote(message: str) -> str:
     return text if len(text) <= _QUOTE else f"{text[: _QUOTE - 1]}…"
 
 
-def _resolve(server: str) -> CallScope | None:
+def _resolve(server: str, session: object) -> CallScope | None:
     scope = _SCOPE.get()
     if scope is not None and scope.server == server and not scope.ended.is_set():
         return scope
-    calls = [c for c in _SERVING.get(server, []) if not c.ended.is_set()]
+    # A call no turn made counts too: the question may be its own.
+    calls = [c for c in _SERVING.get(session, []) if c is None or not c.ended.is_set()]
     if len(calls) == 1:
         return calls[0]
     for call in calls:
+        if call is None:
+            continue
         call.notes.append(
             f"{server} asked for input during a call, but Precursor couldn't tell which "
             "conversation it was for, so it declined."
@@ -155,7 +157,7 @@ def _pending(scope: CallScope, params: types.ElicitRequestParams) -> Pending | s
 async def _on_elicit(
     server: str, context: ClientRequestContext, params: types.ElicitRequestParams
 ) -> types.ElicitResult | types.ErrorData:
-    scope = _resolve(server)
+    scope = _resolve(server, context.session)
     if scope is None:
         logger.info("Declined an elicitation from %s: no conversation to ask", server)
         return types.ElicitResult(action="decline")
@@ -203,19 +205,24 @@ async def _complete_urls(scope: CallScope, required: UrlElicitationRequiredError
     """Show each link the call needs and wait until it's done; why not, if it isn't."""
     if scope.owner is None or not scope.owner.attended:
         return "this run is unattended and nobody could open it"
-    for params in required.elicitations:
-        if elicitations.url_host(params.url) is None:
-            return "its link isn't a safe https address"
-        item = Pending(
+    if not required.elicitations:
+        return "it named no link"
+    if any(elicitations.url_host(p.url) is None for p in required.elicitations):
+        return "its link isn't a safe https address"
+    items = [
+        Pending(
             owner=scope.owner,
             kind="required",
             server=scope.server,
             tool=scope.tool,
-            message=params.message[:MAX_MESSAGE],
-            url=params.url,
-            elicitation_id=params.elicitation_id,
+            message=p.message[:MAX_MESSAGE],
+            url=p.url,
+            elicitation_id=p.elicitation_id,
         )
-        answer = await elicitations.ask(item, ended=scope.ended)
+        for p in required.elicitations
+    ]
+    # All shown at once: the server may report them done in any order.
+    for answer in await elicitations.ask_all(items, ended=scope.ended):
         if answer.action != "accept":
             return f"the user {_OUTCOMES[answer.action]}"
     return None

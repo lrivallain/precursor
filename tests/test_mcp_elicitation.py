@@ -212,18 +212,33 @@ async def test_calls_of_two_conversations_each_ask_their_own(http_pool: ActiveTo
 async def test_a_stopped_stdio_call_is_not_asked_for() -> None:
     stopped = elicitation.CallScope(owner=None, server="s", tool="t")
     stopped.ended.set()
-    with elicitation.serving("s", stopped):
+    session = object()
+    with elicitation.serving(session, stopped):
         elicitation.detach()
-        assert elicitation._resolve("s") is None
-    assert "s" not in elicitation._SERVING
+        assert elicitation._resolve("s", session) is None
+    assert session not in elicitation._SERVING
+
+
+async def test_the_fallback_counts_only_calls_on_the_asking_session() -> None:
+    mine = elicitation.CallScope(owner=None, server="s", tool="t")
+    asking, other = object(), object()
+    elicitation.detach()
+    # A call no turn made, on another worker of the same server, isn't a candidate.
+    with elicitation.serving(asking, mine), elicitation.serving(other, None):
+        assert elicitation._resolve("s", asking) is mine
+    # On the asking session, it is: the question may be its own, so nobody is asked.
+    with elicitation.serving(asking, mine), elicitation.serving(asking, None):
+        assert elicitation._resolve("s", asking) is None
+    assert "couldn't tell which conversation" in mine.notes[0]
 
 
 async def test_a_stdio_question_with_two_calls_in_flight_is_declined() -> None:
     a = elicitation.CallScope(owner=None, server="s", tool="t")
     b = elicitation.CallScope(owner=None, server="s", tool="t")
-    with elicitation.serving("s", a), elicitation.serving("s", b):
+    session = object()
+    with elicitation.serving(session, a), elicitation.serving(session, b):
         elicitation.detach()
-        assert elicitation._resolve("s") is None
+        assert elicitation._resolve("s", session) is None
     assert "couldn't tell which conversation" in a.notes[0]
 
 
@@ -245,9 +260,13 @@ async def test_url_required_waits_for_the_server_to_complete_then_retries(
     http_pool: ActiveTools,
 ) -> None:
     call = asyncio.ensure_future(_call(http_pool, "needs_link"))
-    [card] = await _card()
-    assert card.read().kind == "required" and card.elicitation_id == "e-2"
-    # The user went through the page: the server says so on its own.
+    cards = await _card(2)
+    assert [(c.read().kind, c.elicitation_id) for c in cards] == [
+        ("required", "e-2"),
+        ("required", "e-3"),
+    ]
+    # The user went through both pages: the server says so on its own, the
+    # second one first.
     assert _text(await _call(http_pool, "finish_link")) == "finished"
     result = await asyncio.wait_for(call, 10)
     assert _text(result) == "done"
@@ -300,9 +319,9 @@ async def test_http_carries_the_call_with_the_request_and_stdio_falls_back(
     seen: list[elicitation.CallScope | None] = []
     resolve = elicitation._resolve
 
-    def spy(server: str) -> elicitation.CallScope | None:
+    def spy(server: str, session: object) -> elicitation.CallScope | None:
         seen.append(elicitation.current_scope())
-        return resolve(server)
+        return resolve(server, session)
 
     monkeypatch.setattr(elicitation, "_resolve", spy)
     async with _pool(transport) as bundle:

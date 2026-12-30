@@ -219,7 +219,9 @@ def check_content(
     checked: dict[str, FieldValue] = {}
     for field in fields:
         value = content.get(field.name)
-        if value is None or value == "" or value == []:
+        # Required means present, not nonempty: a required field's "" or [] is an
+        # answer, checked like any other; an optional one's is no answer.
+        if value is None or (not field.required and value in ("", [])):
             if field.required:
                 raise ValueError(f"{field.title} is required.")
             continue

@@ -57,7 +57,10 @@ async def needs_link() -> str:
     """Fail until the user went through a page."""
     if _needs_link["pending"]:
         raise UrlElicitationRequiredError(
-            [ElicitRequestURLParams(message="Sign the form", url=LINK, elicitation_id="e-2")]
+            [
+                ElicitRequestURLParams(message="Sign the form", url=LINK, elicitation_id="e-2"),
+                ElicitRequestURLParams(message="Pay", url=LINK, elicitation_id="e-3"),
+            ]
         )
     return "done"
 
@@ -66,6 +69,7 @@ async def needs_link() -> str:
 async def finish_link(ctx: Context) -> str:
     """The page was gone through: tell the client."""
     _needs_link["pending"] = False
+    await ctx.request_context.session.send_elicit_complete("e-3")
     await ctx.request_context.session.send_elicit_complete("e-2")
     return "finished"
 

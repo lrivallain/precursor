@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formErrors, initialValues, toContent } from "./elicitationForm";
+import { formErrors, initialValues, localInput, toContent } from "./elicitationForm";
 import { elicitationsOf, linkHost, type Elicitation, type ElicitationField } from "./elicitationStore";
 
 function field(over: Partial<ElicitationField> & Pick<ElicitationField, "name" | "type">): ElicitationField {
@@ -43,6 +43,34 @@ describe("elicitation form", () => {
     expect(formErrors(FIELDS, { ...values, email: "x@y.z", count: "9", tags: [] })).toEqual({
       count: "At most 3.",
     });
+  });
+
+  it("shows a timestamp default as the local time it sends", () => {
+    const when = [field({ name: "at", type: "string", format: "date-time", default: "2026-12-30T14:05:00Z" })];
+    const values = initialValues(when);
+    expect(values.at).toBe(localInput("2026-12-30T14:05:00Z"));
+    expect(toContent(when, values)).toEqual({ at: "2026-12-30T14:05:00.000Z" });
+    expect(localInput("not a date")).toBe("");
+  });
+
+  it("counts characters as the server does", () => {
+    const short = [field({ name: "t", type: "string", max_length: 1, min_length: 1 })];
+    expect(formErrors(short, { t: "😀" })).toEqual({});
+    expect(formErrors(short, { t: "😀😀" })).toEqual({ t: "At most 1 characters." });
+  });
+
+  it("sends a required field's empty answer where the schema allows it", () => {
+    const fields = [
+      field({ name: "text", type: "string", required: true }),
+      field({ name: "tags", type: "multi_enum", required: true, options: [{ value: "a", title: "A" }] }),
+      field({ name: "pick", type: "enum", required: true, options: [{ value: "a", title: "A" }] }),
+      field({ name: "mail", type: "string", format: "email", required: true }),
+      field({ name: "opt", type: "string" }),
+    ];
+    const values = initialValues(fields);
+    expect(formErrors(fields, values)).toEqual({ pick: "Required.", mail: "Required." });
+    const answered = { ...values, pick: "a", mail: "x@y.z" };
+    expect(toContent(fields, answered)).toEqual({ text: "", tags: [], pick: "a", mail: "x@y.z" });
   });
 
   it("sends a local date and time with its offset", () => {
