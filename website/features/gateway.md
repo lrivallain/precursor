@@ -186,29 +186,33 @@ and whether it is connected.
 
 ### This satellite: what it shares, managed on the laptop
 
-The satellite's own settings show in **Settings → This satellite** (and from
-**This satellite** in the persona menu), only when the page runs through a
-satellite. They are also at `http://[::1]:<its port>/_satellite/` (**Open in
-its own window** in that tab), and **Manage sharing** on its row in Precursor
-Manager opens them with a **Choose…** folder picker.
+Through a satellite, **Settings → This satellite** (also in the persona menu)
+manages what the laptop shares, as a tab of the app:
 
 - **Shared folders**: add a folder by its path (checked as you type), turn
-  **Writing** and **Commands** on or off for each, remove it. **Save** checks
-  the policy and applies it at once.
+  **Writing** and **Commands** on or off for each, remove it.
 - **Limits**: the longest command, the largest read and write.
 - **Pause sharing**: closes the link to the gateway, which then sees the
   satellite as offline, until **Resume**, even after a restart. The gateway's
   UI still opens on the laptop.
 
-This area is served by the satellite itself, on an origin of its own: the
-other loopback address (`[::1]`) on the same port, while the gateway's UI is on
-`127.0.0.1` (the other way round if the UI is bound to `::1`). A page of the
-gateway can show it (Settings frames it) but can't change what the laptop
-shares by itself. Shown in a frame, though, a compromised gateway could try to
-trick your clicks there; to rule that out, use it in its own window or in
-Precursor Manager. Without IPv6 on
-the laptop, the satellite runs without its area (its log says so); edit
-`policy.json` by hand then. On the gateway, **Remote access** shows each
+A change that **shares less** (pausing, removing a folder, turning a right off,
+lowering a limit) applies at once. A change that **shares more** (adding a
+folder, turning Writing or Commands on, raising a limit, resuming) asks first:
+the satellite opens a small window of its own showing exactly what changes,
+and applies it only once you choose **Approve** there. What counts is what
+each path ends up with: removing a read-only folder inside a writable one makes
+its contents writable, so it asks too.
+
+That window, and the satellite's own settings page
+(`http://[::1]:<its port>/_satellite/`, **Open on this machine** in the tab, or
+**Manage sharing** in Precursor Manager with a **Choose…** folder picker), are
+served by the satellite on an origin the gateway's UI has never used, and no
+other page can show them in a frame. So the gateway can read what the laptop
+shares and take rights away, but it can't share more without you approving it
+on the laptop. Without IPv6 on the laptop, the satellite runs without its own
+page (its log says so): the tab still reads and narrows, and sharing more means
+editing `policy.json` by hand. On the gateway, **Remote access** shows each
 connected satellite's folders and rights, read only.
 
 Set the [quick prompt](/features/quick-prompt) to open on the satellite, and a

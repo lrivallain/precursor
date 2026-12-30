@@ -12,7 +12,9 @@ import pytest
 from precursor.backend.services.satellite_node import config, policy
 from precursor.backend.services.satellite_node.area import SatelliteArea
 from precursor.backend.services.satellite_node.link import SatelliteLink
+from precursor.backend.services.satellite_node.local_api import SatelliteLocalApi
 from precursor.backend.services.satellite_node.proxy import PROBE_PATH, SatelliteProxy
+from precursor.backend.services.satellite_node.settings_service import SatelliteSettings
 
 PORT = 9002
 AREA = f"http://[::1]:{PORT}"
@@ -36,11 +38,14 @@ def _setup(tmp_path: Path) -> tuple[httpx.AsyncClient, _Gateway, SatelliteLink]:
     config.save(tmp_path, config.SatelliteConfig("https://gw.example", "mac", "s", "c"))
     link = SatelliteLink(tmp_path)
     gateway = _Gateway()
+    settings = SatelliteSettings(link, tmp_path, ui_origin=UI)
+    area = SatelliteArea(settings, host="::1", port=PORT)
     proxy = SatelliteProxy(
         lambda: link.config,
         client=httpx.AsyncClient(transport=httpx.MockTransport(gateway.handler)),
-        area=SatelliteArea(link, tmp_path, host="::1", port=PORT, ui_origin=UI),
+        area=area,
         area_url=f"{AREA}/_satellite/",
+        local_api=SatelliteLocalApi(settings, area.confirm_url),
     )
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=proxy, client=("127.0.0.1", 5000)))
     return client, gateway, link
@@ -55,10 +60,11 @@ async def test_the_area_is_on_localhost_only_and_never_relayed(tmp_path: Path) -
     async with client:
         state = await client.get(_on(AREA, "/_satellite/api/state"))
         assert state.status_code == 200 and state.json()["name"] == "mac"
-        # Framed only by itself and the gateway's UI on this machine (its Settings).
-        assert state.headers["content-security-policy"] == f"frame-ancestors 'self' {UI}"
-        assert "x-frame-options" not in state.headers
-        assert state.json()["embeddable"] is True
+        # Nobody frames it, the gateway's UI included (#726).
+        assert state.headers["content-security-policy"] == "frame-ancestors 'none'"
+        assert state.headers["x-frame-options"] == "DENY"
+        # Whoever opened the confirmation window keeps no handle on it.
+        assert state.headers["cross-origin-opener-policy"] == "same-origin"
         # The gateway's origin: the area's paths answer 404 here, not relayed.
         hidden = await client.get(_on(UI, "/_satellite/api/state"))
         assert hidden.status_code == 404
@@ -80,7 +86,7 @@ async def test_the_probe_says_where_the_area_is_and_nothing_more(tmp_path: Path)
     client, gateway, _link = _setup(tmp_path)
     async with client:
         probe = await client.get(_on(UI, PROBE_PATH))
-    assert probe.json() == {"satellite": "mac", "area": f"{AREA}/_satellite/", "embeddable": True}
+    assert probe.json() == {"satellite": "mac", "area": f"{AREA}/_satellite/"}
     assert gateway.paths == []
 
 
@@ -231,26 +237,175 @@ def test_the_area_sends_to_the_ui_where_it_really_listens(tmp_path: Path) -> Non
     assert origin_of("::1", 9002) == "http://[::1]:9002"
     assert area_url("127.0.0.1", 9002) == "http://127.0.0.1:9002/_satellite/"
     config.save(tmp_path, config.SatelliteConfig("https://gw.example", "mac", "s", "c"))
-    area = SatelliteArea(
-        SatelliteLink(tmp_path),
-        tmp_path,
-        host="127.0.0.1",
-        port=9002,
-        ui_origin=origin_of("::1", 9002),
+    settings = SatelliteSettings(
+        SatelliteLink(tmp_path), tmp_path, ui_origin=origin_of("::1", 9002)
     )
-    assert area.state()["gateway_ui"] == "http://[::1]:9002/"
+    assert settings.state()["gateway_ui"] == "http://[::1]:9002/"
 
 
-def test_with_the_ui_on_ipv6_the_area_is_not_framed() -> None:
-    from precursor.backend.services.satellite_node.area import frame_policy
+# --- the native tab's API on the UI's origin (#726) -----------------------------------
 
-    # CSP can't name an IPv6 literal: refuse framing rather than allow everyone.
-    assert frame_policy("http://[::1]:9002") == b"frame-ancestors 'self'"
+UI_PAGE = {"Origin": UI, "X-Client-Id": "settings"}
 
 
-async def test_a_page_opened_by_another_name_is_not_offered_the_frame(tmp_path: Path) -> None:
-    client, _gateway, _link = _setup(tmp_path)
+async def _state(client: httpx.AsyncClient) -> dict[str, Any]:
+    return (await client.get(_on(UI, "/_satellite-api/state"))).json()
+
+
+async def _put(client: httpx.AsyncClient, raw: dict[str, Any], version: str) -> httpx.Response:
+    return await client.put(
+        _on(UI, "/_satellite-api/policy"), json={"policy": raw, "version": version}, headers=UI_PAGE
+    )
+
+
+async def test_the_ui_narrows_at_once_and_only_proposes_widening(tmp_path: Path) -> None:
+    client, gateway, _link = _setup(tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    policy.save(tmp_path, {"roots": [{"path": str(shared), "write": True}]})
     async with client:
-        named = await client.get(_on(UI, PROBE_PATH), headers={"Host": f"localhost:{PORT}"})
-    # The area lets only the UI's own origin frame it: this page gets the link.
-    assert named.json()["embeddable"] is False
+        start = await _state(client)
+        narrowed = await _put(client, {"roots": [{"path": str(shared)}]}, start["policy_version"])
+        assert (
+            narrowed.status_code == 200 and narrowed.json()["policy"]["roots"][0]["write"] is False
+        )
+        widened = await _put(
+            client,
+            {"roots": [{"path": str(shared), "commands": True}]},
+            narrowed.json()["policy_version"],
+        )
+        assert widened.status_code == 202
+        body = widened.json()
+        assert body["confirm_url"] == f"{AREA}/_satellite/confirm?p={body['proposal']}"
+        # Nothing applied until the satellite's own page approves.
+        assert policy.load(tmp_path).roots[0].commands is False
+        status = await client.get(_on(UI, f"/_satellite-api/proposals/{body['proposal']}/status"))
+        assert status.json()["status"] == "pending"
+    assert gateway.paths == []
+
+
+async def test_only_the_area_approves_a_proposal(tmp_path: Path) -> None:
+    client, _gateway, _link = _setup(tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    async with client:
+        start = await _state(client)
+        proposed = (
+            await _put(client, {"roots": [{"path": str(shared)}]}, start["policy_version"])
+        ).json()
+        pid = proposed["proposal"]
+        # From the UI's origin: the area's routes aren't there, and its origin is refused.
+        hidden = await client.post(
+            _on(UI, f"/_satellite/api/proposals/{pid}/approve"), headers=UI_PAGE
+        )
+        assert hidden.status_code == 404
+        forged = await client.post(
+            _on(AREA, f"/_satellite/api/proposals/{pid}/approve"),
+            headers={"Origin": UI, "X-Satellite-Area": "1"},
+        )
+        assert forged.status_code == 403
+        shown = await client.get(_on(AREA, f"/_satellite/api/proposals/{pid}"))
+        assert shown.json()["change"]["widening"] == [str(shared.resolve())]
+        approved = await client.post(
+            _on(AREA, f"/_satellite/api/proposals/{pid}/approve"), headers=OWN
+        )
+        assert approved.status_code == 200
+        status = await client.get(_on(UI, f"/_satellite-api/proposals/{pid}/status"))
+        assert status.json()["status"] == "approved"
+    assert [str(r.path) for r in policy.load(tmp_path).roots] == [str(shared.resolve())]
+
+
+async def test_a_rejected_or_stale_proposal_applies_nothing(tmp_path: Path) -> None:
+    client, _gateway, _link = _setup(tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    async with client:
+        version = (await _state(client))["policy_version"]
+        first = (await _put(client, {"roots": [{"path": str(shared)}]}, version)).json()["proposal"]
+        rejected = await client.post(
+            _on(AREA, f"/_satellite/api/proposals/{first}/reject"), headers=OWN
+        )
+        assert rejected.status_code == 200
+        second = (await _put(client, {"roots": [{"path": str(shared)}]}, version)).json()[
+            "proposal"
+        ]
+        policy.path_in(tmp_path).write_text(json.dumps({"roots": []}))  # changed meanwhile
+        stale = await client.post(
+            _on(AREA, f"/_satellite/api/proposals/{second}/approve"), headers=OWN
+        )
+        assert stale.status_code == 409
+    assert policy.load(tmp_path).roots == ()
+
+
+async def test_a_new_proposal_replaces_the_one_waiting(tmp_path: Path) -> None:
+    client, _gateway, _link = _setup(tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    async with client:
+        version = (await _state(client))["policy_version"]
+        first = (await _put(client, {"roots": [{"path": str(shared)}]}, version)).json()["proposal"]
+        await _put(client, {"roots": [{"path": str(shared), "write": True}]}, version)
+        gone = await client.get(_on(UI, f"/_satellite-api/proposals/{first}/status"))
+    assert gone.json()["status"] == "gone"
+
+
+async def test_the_ui_pauses_at_once_but_resuming_needs_approval(tmp_path: Path) -> None:
+    client, _gateway, link = _setup(tmp_path)
+    async with client:
+        paused = await client.post(_on(UI, "/_satellite-api/pause"), headers=UI_PAGE)
+        assert paused.status_code == 200 and link.paused
+        resumed = await client.post(_on(UI, "/_satellite-api/resume"), headers=UI_PAGE)
+        assert resumed.status_code == 202 and link.paused
+        pid = resumed.json()["proposal"]
+        await client.post(_on(AREA, f"/_satellite/api/proposals/{pid}/approve"), headers=OWN)
+    assert not link.paused
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Origin": "https://evil.example", "X-Client-Id": "x"},
+        {"Origin": UI},  # a form can't add the header
+        {**UI_PAGE, "Sec-Fetch-Site": "cross-site"},
+    ],
+)
+async def test_another_site_cannot_narrow_or_pause(tmp_path: Path, headers: dict[str, str]) -> None:
+    client, _gateway, link = _setup(tmp_path)
+    async with client:
+        reply = await client.post(_on(UI, "/_satellite-api/pause"), headers=headers)
+    assert reply.status_code in (403,) and not link.paused
+
+
+async def test_without_its_own_page_a_satellite_refuses_to_widen(tmp_path: Path) -> None:
+    client, _gateway, link = _setup(tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    settings = SatelliteSettings(link, tmp_path, ui_origin=UI)
+    settings.approvals = False
+    proxy = SatelliteProxy(
+        lambda: link.config,
+        local_api=SatelliteLocalApi(settings, lambda _id: None),
+    )
+    bare = httpx.AsyncClient(transport=httpx.ASGITransport(app=proxy, client=("127.0.0.1", 5000)))
+    async with bare:
+        version = (await _state(bare))["policy_version"]
+        refused = await _put(bare, {"roots": [{"path": str(shared)}]}, version)
+    assert refused.status_code == 409 and "policy.json" in refused.json()["detail"]
+    await client.aclose()
+
+
+async def test_approving_saves_what_the_window_showed(tmp_path: Path) -> None:
+    client, _gateway, _link = _setup(tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    async with client:
+        version = (await _state(client))["policy_version"]
+        raw = {"roots": [{"path": str(shared / ".." / "shared")}]}
+        pid = (await _put(client, raw, version)).json()["proposal"]
+        shown = (await client.get(_on(AREA, f"/_satellite/api/proposals/{pid}"))).json()
+        await client.post(_on(AREA, f"/_satellite/api/proposals/{pid}/approve"), headers=OWN)
+    saved = json.loads(policy.path_in(tmp_path).read_text())
+    # Resolved when proposed, as shown: not resolved again at approval.
+    assert saved["roots"][0]["path"] == str(shared.resolve())
+    assert shown["change"]["paths"][0]["path"] == str(shared.resolve())

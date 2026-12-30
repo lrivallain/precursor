@@ -32,6 +32,7 @@ from precursor.backend.services.remote_access.gate import COOKIE_NAME
 from precursor.backend.services.satellite_node.area import PREFIX as AREA_PREFIX
 from precursor.backend.services.satellite_node.area import SatelliteArea, on_socket
 from precursor.backend.services.satellite_node.config import SatelliteConfig
+from precursor.backend.services.satellite_node.local_api import SatelliteLocalApi
 
 logger = logging.getLogger(__name__)
 
@@ -228,12 +229,15 @@ class SatelliteProxy:
         client: httpx.AsyncClient | None = None,
         area: SatelliteArea | None = None,
         area_url: str = "",
+        local_api: SatelliteLocalApi | None = None,
     ) -> None:
         self._config = config
         self._client = client or httpx.AsyncClient(timeout=_TIMEOUT, trust_env=False)
         # The satellite's own area, on its own socket (ADR-0003 §16), and its address.
         self._area = area
         self._area_url = area_url
+        # Its settings for the gateway's UI here, answered on this origin (#726).
+        self._local_api = local_api
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -253,7 +257,7 @@ class SatelliteProxy:
         if not (origin_is_loopback(scope) and _same_site(scope)):
             await _send_page(send, 403, FORBIDDEN)
             return
-        if await self._local(scope, send):
+        if await self._local(scope, receive, send):
             return
         path = (scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
         if not path.startswith("/"):
@@ -263,25 +267,20 @@ class SatelliteProxy:
             return
         await self._until_gone(scope, receive, send, path)
 
-    async def _local(self, scope: Scope, send: Any) -> bool:
+    async def _local(self, scope: Scope, receive: Any, send: Any) -> bool:
         """Paths the satellite answers itself on the gateway's origin; never relayed.
 
         The probe tells the gateway's page it runs through a satellite, and
-        where its area is: no data, no action. The area's own paths are only
-        served on its origin.
+        where its area is. ``/_satellite-api/`` is its settings for the native
+        tab (read, narrow, propose). The area's own paths are only served on
+        its origin.
         """
         path = scope.get("path", "")
+        if self._local_api is not None and self._local_api.handles(path):
+            await self._local_api(scope, receive, send)
+            return True
         if path == PROBE_PATH and self._area is not None:
-            body = json.dumps(
-                {
-                    "satellite": self._config().name,
-                    "area": self._area_url,
-                    # Only the UI's own origin may frame the area: a page opened
-                    # by another name (localhost) gets the link instead.
-                    "embeddable": self._area.embeddable
-                    and f"http://{_header(scope, b'host')}" == self._area.ui_origin,
-                }
-            )
+            body = json.dumps({"satellite": self._config().name, "area": self._area_url})
             await send(
                 {
                     "type": "http.response.start",

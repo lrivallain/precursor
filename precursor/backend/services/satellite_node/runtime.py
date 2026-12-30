@@ -34,6 +34,7 @@ from precursor.backend.services.satellite_node.area import (
     origin_of,
 )
 from precursor.backend.services.satellite_node.link import SatelliteLink, SignedOut
+from precursor.backend.services.satellite_node.local_api import SatelliteLocalApi
 from precursor.backend.services.satellite_node.proxy import SatelliteProxy
 from precursor.backend.services.satellite_node.runtime_state import LinkState as LinkState
 from precursor.backend.services.satellite_node.runtime_state import (
@@ -43,6 +44,7 @@ from precursor.backend.services.satellite_node.runtime_state import state_path a
 from precursor.backend.services.satellite_node.runtime_state import (
     write_link_state as write_link_state,
 )
+from precursor.backend.services.satellite_node.settings_service import SatelliteSettings
 
 logger = logging.getLogger(__name__)
 
@@ -101,20 +103,21 @@ def _bind(host: str, port: int) -> socket.socket:
 
 def _area(
     link: SatelliteLink, data_dir: str | Path, ui_host: str, port: int
-) -> tuple[SatelliteArea | None, socket.socket | None]:
-    """The satellite's own area, on the loopback family the UI doesn't use.
+) -> tuple[SatelliteSettings, SatelliteArea | None, socket.socket | None]:
+    """Its settings, and its own area on the loopback family the UI doesn't use.
 
     Without that address (IPv6 off, say), the satellite still runs; only its
-    area is missing, and the log says why.
+    area is missing (and with it, approving a widening), as the log says.
     """
+    settings = SatelliteSettings(link, data_dir, ui_origin=origin_of(ui_host, port))
     host = area_host_for(ui_host)
     try:
         sock = _bind(host, port)
     except SatelliteRunError as exc:
         logger.warning("No area for this satellite on %s: %s", host, exc.__cause__ or exc)
-        return None, None
-    area = SatelliteArea(link, data_dir, host=host, port=port, ui_origin=origin_of(ui_host, port))
-    return area, sock
+        settings.approvals = False
+        return settings, None, None
+    return settings, SatelliteArea(settings, host=host, port=port), sock
 
 
 async def _started(server: uvicorn.Server, serving: asyncio.Task[None]) -> None:
@@ -136,11 +139,12 @@ async def serve(data_dir: str | Path, port: int, host: str = HOST) -> None:
     publish_link_state(data_dir, link, connected=False)
     url = f"{origin_of(host, port)}/"
     sock = _bind(host, port)
-    area, area_sock = _area(link, data_dir, host, port)
+    settings, area, area_sock = _area(link, data_dir, host, port)
     proxy = SatelliteProxy(
         lambda: link.config,
         area=area,
         area_url=area_url(area.host, port) if area else "",
+        local_api=SatelliteLocalApi(settings, area.confirm_url if area else lambda _id: None),
     )
     config = uvicorn.Config(
         proxy,

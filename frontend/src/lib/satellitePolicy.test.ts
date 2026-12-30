@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addRoot, limitProblem, removeRoot, removesEverything, samePolicy, toPolicy, updateRoot } from "./policyForm";
+import { addRoot, limitProblem, removeRoot, removesEverything, samePolicy, toPolicy, updateRoot } from "./satellitePolicy";
 
 describe("toPolicy", () => {
   it("keeps what is valid and defaults the rest, whatever the file held", () => {
