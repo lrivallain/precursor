@@ -52,7 +52,8 @@ describe("a step waiting for a satellite", () => {
   });
 
   it("dates a deadline that isn't today", () => {
-    const today = new Date("2026-12-30T10:00:00Z");
+    // "Today" is the deadline's own local day, whatever the time zone.
+    const today = new Date(step.waiting_until as string);
     expect(waitingDetail(step, today)).not.toMatch(/\d{4}|\//);
     const later = { ...step, waiting_until: "2027-01-02T14:05:00Z" };
     expect(waitingDetail(later, today)).toMatch(/until .*(2027|\/).* /);

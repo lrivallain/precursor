@@ -261,10 +261,12 @@ def wake_message(wakeup: Wakeup, satellite_online: bool | None = None) -> str:
     head = f"⏰ Self wake-up (scheduled at {paused})"
     if wakeup.satellite:
         name = wakeup.satellite
+        # Not "the wait ran out": a Wake now, or a reconnect followed by a drop
+        # while the conversation was busy, wakes it before its time too.
         why = (
             f"satellite '{name}' is back"
             if satellite_online
-            else f"satellite '{name}' is still offline, the wait ran out"
+            else f"satellite '{name}' is still offline"
         )
         head = f"{head}, {why}"
     return f"{head}: {wakeup.prompt}"

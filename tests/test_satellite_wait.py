@@ -97,13 +97,32 @@ def test_the_offline_answer_says_how_to_wait() -> None:
 
 
 async def _waiting_step(
-    mac: set[str], *, scope: str | None = "mac", **step: object
+    mac: set[str], *, scope: str | None = "mac", earlier_current: bool = False, **step: object
 ) -> tuple[int, int, _FakeWorkflowManager]:
-    """A workflow on a step scoped to ``scope``, launched; returns (workflow, run, manager)."""
-    wf_id, _agents = await _seed_linear_workflow(
+    """A workflow on a step scoped to ``scope``, launched; returns (workflow, run, manager).
+
+    ``earlier_current``: the agent's current run is an earlier execution of the
+    same workflow run (as after a gate loop-back) when the step is launched.
+    """
+    wf_id, agents = await _seed_linear_workflow(
         kinds=["task", "task"], step_kwargs=[{"mcp_servers": scope, **step}, {}]
     )
     run_id = await _open_run_for(wf_id)
+    if earlier_current:
+        from precursor.backend.models import AgentSession
+
+        async with SessionLocal() as session:
+            earlier = (
+                await session.execute(
+                    select(AgentRun).where(
+                        AgentRun.workflow_run_id == run_id, AgentRun.agent_id == agents[0]
+                    )
+                )
+            ).scalar_one()
+            agent = await session.get(AgentSession, agents[0])
+            assert agent is not None
+            agent.current_run_id = earlier.id
+            await session.commit()
     manager = _FakeWorkflowManager()
     async with SessionLocal() as session:
         workflow = await session.get(Workflow, wf_id)
@@ -370,3 +389,37 @@ async def test_a_resume_and_a_connect_at_once_start_the_step_once(mac: set[str])
 
     await asyncio.gather(resume(), release())
     assert len(manager.calls) == 1  # the step's agent runs once
+
+
+async def test_a_satellite_back_after_the_deadline_doesnt_start_the_step(mac: set[str]) -> None:
+    """Reconnected between two ticks, or while the gateway was down: too late."""
+    _wf, run_id, manager = await _waiting_step(mac)
+    async with SessionLocal() as session:
+        row = await session.get(WorkflowRunStep, (await _attempts(run_id))[-1].id)
+        assert row is not None
+        row.waiting_until = datetime.now(UTC) - timedelta(seconds=1)
+        await session.commit()
+    mac.add("mac")
+    async with SessionLocal() as session:
+        assert await satellite_wait.release_waiting(session, manager, "mac") == 1
+    assert manager.calls == []
+    failed = (await _attempts(run_id))[0]
+    assert failed.status == "failed" and "'mac' stayed offline" in (failed.output_summary or "")
+
+
+async def test_no_turn_ending_meanwhile_completes_a_waiting_step(mac: set[str]) -> None:
+    """Not even one of an earlier execution of the same workflow run."""
+    from precursor.backend.models import AgentSession
+    from precursor.backend.services.agents.workflow_engine.advance import _consume_trace
+
+    wf_id, run_id, _manager = await _waiting_step(mac, earlier_current=True)
+    waiting = (await _attempts(run_id))[-1]
+    async with SessionLocal() as session:
+        agent = await session.get(AgentSession, waiting.agent_id)
+        # The earlier execution of this workflow run isn't put back as the agent's.
+        assert agent is not None and agent.current_run_id is None
+        workflow = await session.get(Workflow, wf_id)
+        assert workflow is not None
+        step = await session.get(WorkflowStep, workflow.current_step_id)
+        assert step is not None
+        assert await _consume_trace(session, workflow, step, None) is False

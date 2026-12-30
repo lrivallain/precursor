@@ -96,7 +96,11 @@ async def hold(
         return False  # waiting is off: the step runs and its calls say "offline"
     agent = await session.get(AgentSession, agent_run.agent_id)
     if agent is not None and agent.current_run_id == agent_run.id:
-        agent.current_run_id = previous_run_id
+        previous = await session.get(AgentRun, previous_run_id) if previous_run_id else None
+        same_run = previous is not None and previous.workflow_run_id == agent_run.workflow_run_id
+        # An earlier execution of this same workflow run (a gate loop-back) is
+        # not put back either: a reply on it would read as this step's.
+        agent.current_run_id = None if same_run else previous_run_id
     run_step.status = WAITING
     run_step.waiting_for = missing
     run_step.waiting_until = utcnow() + timedelta(seconds=wait)
@@ -170,16 +174,20 @@ async def _settle(
         await _fail(session, manager, workflow, run_step, agent_run, "Its run was stopped.")
         return True
     missing = _offline(needed(agent_run))
-    if missing is None:
+    until = _aware(run_step.waiting_until)
+    expired = until is not None and utcnow() >= until
+    if missing is None and not expired:
         await _start(session, manager, workflow, run_step, agent_run)
         return True
-    until = _aware(run_step.waiting_until)
-    if until is not None and utcnow() < until:
+    if not expired:
         if missing != run_step.waiting_for:
             run_step.waiting_for = missing
             await session.commit()
             await _publish(workflow)
         return False
+    # Past its deadline, even if the satellite is back now (it reconnected
+    # between two ticks, or while the gateway was down): its policy decides.
+    missing = missing or run_step.waiting_for or "?"
     started = _aware(run_step.started_at) or utcnow()
     minutes = max(1, round((utcnow() - started).total_seconds() / 60))
     reason = f"Satellite '{missing}' stayed offline for {minutes} min: the step didn't run."
