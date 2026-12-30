@@ -2256,6 +2256,19 @@ export interface SatellitePairingRead {
   expires_at: string;
 }
 
+export interface SatelliteShare {
+  path: string;
+  write: boolean;
+  commands: boolean;
+}
+
+/** What a satellite shares, as it says itself; changed only on the satellite. */
+export interface SatelliteSharesRead {
+  online: boolean;
+  roots: SatelliteShare[];
+  error: string | null;
+}
+
 export interface ScheduleRead {
   enabled: boolean;
   interval_seconds: number;
@@ -5090,6 +5103,12 @@ export interface Operations {
   "POST /api/remote/satellites/pairing": {
     body: SatellitePairingCreate;
     response: SatellitePairingRead;
+  };
+  "GET /api/remote/satellites/{name}/shares": {
+    path: {
+      name: string;
+    };
+    response: SatelliteSharesRead;
   };
   "DELETE /api/remote/sessions": {
     response: void;

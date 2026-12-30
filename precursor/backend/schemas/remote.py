@@ -120,3 +120,17 @@ class SatellitePair(BaseModel):
 class SatellitePairRead(BaseModel):
     name: str
     token: str = Field(description="The satellite's session token, shown once.")
+
+
+class SatelliteShare(BaseModel):
+    path: str
+    write: bool
+    commands: bool
+
+
+class SatelliteSharesRead(BaseModel):
+    """What a satellite shares, as it says itself; changed only on the satellite."""
+
+    online: bool
+    roots: list[SatelliteShare] = Field(default_factory=list)
+    error: str | None = None

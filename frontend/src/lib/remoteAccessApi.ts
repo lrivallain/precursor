@@ -9,6 +9,7 @@ export type PairingCode = Api.PairingCodeRead;
 export type TunnelStatus = Api.TunnelStatusRead;
 export type RemoteLink = Api.RemoteLinkRead;
 export type SatellitePairing = Api.SatellitePairingRead;
+export type SatelliteShares = Api.SatelliteSharesRead;
 
 export const remoteApi = {
   access: () => call("GET /api/remote/access"),
@@ -25,4 +26,6 @@ export const remoteApi = {
   context: () => call("GET /api/remote/context"),
   // A pairing link for a satellite lending its tools (ADR-0003).
   satellitePairing: (name: string) => call("POST /api/remote/satellites/pairing", { body: { name } }),
+  // What a satellite shares, read only: changed on the satellite (ADR-0003 §16).
+  satelliteShares: (name: string) => call("GET /api/remote/satellites/{name}/shares", { path: { name } }),
 };

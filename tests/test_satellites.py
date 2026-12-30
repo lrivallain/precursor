@@ -335,3 +335,27 @@ async def test_a_pairing_link_needs_a_usable_name_and_dies_with_remote_access(
             (await client.put("/api/remote/access", json={"enabled": True})).raise_for_status()
         with pytest.raises(satellite_link.PairingFailed, match="expired or was already used"):
             await satellite_link.pair(link)
+
+
+async def test_the_gateway_shows_what_a_satellite_shares_read_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    shared = tmp_path / "shared"
+    async with _gateway(monkeypatch) as (origin, _tunnel):
+        await _pair(origin, tmp_path / "sat")
+        async with httpx.AsyncClient(base_url=origin) as client:
+            offline = (await client.get("/api/remote/satellites/mac/shares")).json()
+            assert offline["online"] is False
+            assert (await client.get("/api/remote/satellites/nope/shares")).status_code == 404
+            _share(tmp_path / "sat", shared, write=True)
+            runner = asyncio.create_task(satellite_link.SatelliteLink(tmp_path / "sat").run_once())
+            await _until(lambda: get_hub().online("mac"))
+            online = (await client.get("/api/remote/satellites/mac/shares")).json()
+            runner.cancel()
+    assert online["online"] is True and online["error"] is None
+    [root] = online["roots"]
+    assert (
+        root["path"] == str(shared.resolve())
+        and root["write"] is True
+        and root["commands"] is False
+    )

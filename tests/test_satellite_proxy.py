@@ -218,6 +218,11 @@ async def test_the_runtime_records_its_url_and_clears_it_on_stop(tmp_path: Path)
     assert state is not None and state.url == f"http://127.0.0.1:{port}/"
     async with httpx.AsyncClient() as client:
         page = await client.get(state.url)
+        probe = (await client.get(f"{state.url}_satellite-probe")).json()
+        # The area on its own socket, the other loopback family (ADR-0003 §16).
+        assert probe["area"] == f"http://[::1]:{port}/_satellite/"
+        area = await client.get(f"http://[::1]:{port}/_satellite/api/state")
+        assert area.status_code == 200 and area.json()["gateway_ui"] == state.url
     assert page.status_code == 502  # the UI is up, its gateway isn't
     serving.cancel()
     with pytest.raises(asyncio.CancelledError):

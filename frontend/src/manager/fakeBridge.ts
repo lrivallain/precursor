@@ -113,6 +113,7 @@ export function fakeBridge(): ManagerBridge {
   return {
     snapshot: async () => snapshot(),
     quick_prompt: async () => quick,
+    manage_sharing: async () => null,
     set_quick_prompt: async (enabled, shortcut, target) => {
       await new Promise((r) => setTimeout(r, DELAY_MS));
       quick = { ...quick, enabled, shortcut, target, label: shortcutLabel(shortcut, true), state: enabled ? "active" : "off", error: null };

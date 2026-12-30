@@ -26,9 +26,15 @@ class SatelliteConfig:
     connect_token: str
     connect_valid_until: str = ""  # ISO time, from the gateway's last token frame
     tunnel_id: str = ""
+    # Sharing paused from the satellite's own area: the link stays down
+    # until resumed, across restarts (ADR-0003 §16).
+    paused: bool = False
 
     def with_connect_token(self, token: str, valid_until: str) -> SatelliteConfig:
         return replace(self, connect_token=token, connect_valid_until=valid_until)
+
+    def with_paused(self, paused: bool) -> SatelliteConfig:
+        return replace(self, paused=paused)
 
 
 def path_in(data_dir: str | Path) -> Path:
@@ -47,7 +53,8 @@ def load(data_dir: str | Path) -> SatelliteConfig | None:
     if not isinstance(raw, dict):
         raise ConfigError(f"{path} is damaged; pair this satellite again.")
     try:
-        config = SatelliteConfig(**{k: str(v) for k, v in raw.items()})
+        texts = {k: str(v) for k, v in raw.items() if k != "paused"}
+        config = SatelliteConfig(**texts, paused=raw.get("paused") is True)
     except TypeError as exc:
         raise ConfigError(f"{path} is damaged; pair this satellite again.") from exc
     if not (config.url and config.name and config.session_token):
