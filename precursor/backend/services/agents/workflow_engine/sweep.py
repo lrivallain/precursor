@@ -100,6 +100,8 @@ async def sweep_stalled_steps(session: AsyncSession, manager: AgentManager) -> i
             ).scalar_one_or_none()
             if open_step is None or open_step.started_at is None:
                 continue
+            if open_step.status == "waiting":
+                continue  # not started: it waits for a satellite, with its own deadline
             started = open_step.started_at
             if started.tzinfo is None:
                 started = started.replace(tzinfo=UTC)

@@ -110,7 +110,9 @@ and parked approvals.
     Tools go away only when the satellite is unpaired.
 13. **Background turns fail clearly.** A workflow step or headless turn that
     calls an offline satellite gets the same error in v1. Waiting for the
-    satellite to come back (through wakeups) is a later option.
+    satellite to come back (through wakeups) is a later option, delivered in
+    v3 (#703): a wakeup can wait for a satellite, and a workflow step that
+    names one waits for it before it starts.
 14. **The quick prompt bar's target is chosen per machine.** There is one
     global shortcut per machine; the Precursor Manager sets which instance it
     opens. On a laptop that is usually its satellite, which relays to the

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wakeupCountdown, wakeupHint, type Wakeup } from "./wakeupStore";
+import { wakeupCountdown, wakeupHint, wakeupWhen, type Wakeup } from "./wakeupStore";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const at = (seconds: number) => new Date(NOW + seconds * 1000).toISOString();
@@ -23,6 +23,7 @@ describe("wakeupHint", () => {
     wake_at: at(600),
     prompt: "Check the CI",
     reason: null,
+    satellite: null,
     created_at: at(0),
   };
 
@@ -31,5 +32,11 @@ describe("wakeupHint", () => {
     expect(wakeupHint({ ...wakeup, reason: "Waiting for the build" }, NOW)).toMatch(
       /\nWaiting for the build$/,
     );
+  });
+
+  it("says a wakeup waits for a satellite, with its deadline", () => {
+    expect(wakeupWhen(wakeup, NOW)).toBe("wakes up in 10 min");
+    expect(wakeupWhen({ ...wakeup, satellite: "mac" }, NOW)).toBe("waits for mac, at most in 10 min");
+    expect(wakeupHint({ ...wakeup, satellite: "mac" }, NOW)).toMatch(/^Paused: waits for mac, at most/);
   });
 });
