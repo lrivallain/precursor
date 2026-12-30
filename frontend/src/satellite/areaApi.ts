@@ -12,6 +12,8 @@ export interface AreaState {
   policy_version: string;
   policy_file: string;
   gateway_ui: string;
+  /** Whether the gateway's UI here may show this page in its Settings. */
+  embeddable: boolean;
 }
 
 const API = "/_satellite/api";

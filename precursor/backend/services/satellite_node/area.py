@@ -40,9 +40,8 @@ AREA_HEADER = b"x-satellite-area"
 _MAX_BODY = 256 * 1024
 _NOT_HERE = frozenset({"/sw.js", "/manifest.webmanifest"})
 _UNSAFE = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+# Framing: see `frame_policy` (added per response by the area itself).
 _SECURITY_HEADERS = [
-    (b"x-frame-options", b"SAMEORIGIN"),
-    (b"content-security-policy", b"frame-ancestors 'self'"),
     (b"x-content-type-options", b"nosniff"),
     (b"cache-control", b"no-store"),
 ]
@@ -53,6 +52,20 @@ def _header(scope: Scope, name: bytes) -> str:
         if key.lower() == name:
             return str(value.decode("latin-1"))
     return ""
+
+
+def frame_policy(ui_origin: str) -> bytes:
+    """Who may show the area in a frame: itself, and the gateway's UI on this
+    machine, whose Settings embed it (the maintainer's choice, ADR-0003 §16).
+
+    That page could trick clicks in the frame (clickjacking): the trade-off
+    the ADR records. No other site may frame it. CSP can't name an IPv6
+    literal, so with the UI on ``::1`` the frame is refused and Settings
+    links to the area instead.
+    """
+    if "[" in ui_origin:
+        return b"frame-ancestors 'self'"
+    return f"frame-ancestors 'self' {ui_origin}".encode("latin-1")
 
 
 def origin_of(host: str, port: int) -> str:
@@ -133,7 +146,22 @@ class SatelliteArea:
         self._ui_origin = ui_origin
         self._saving = LoopLock()
 
+    @property
+    def embeddable(self) -> bool:
+        """Whether the gateway's UI here may show the area in a frame (its Settings)."""
+        return b"'self' http" in frame_policy(self._ui_origin)
+
     async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
+        policy_header = (b"content-security-policy", frame_policy(self._ui_origin))
+
+        async def framed(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", []), policy_header]}
+            await send(message)
+
+        await self._serve(scope, receive, framed)
+
+    async def _serve(self, scope: Scope, receive: Any, send: Any) -> None:
         path = scope.get("path", "")
         method = scope.get("method", "GET")
         if _host_name(scope) != self.host:
@@ -239,6 +267,7 @@ class SatelliteArea:
             "policy_version": version,
             "policy_file": str(policy.path_in(self._data_dir)),
             "gateway_ui": f"{self._ui_origin}/",
+            "embeddable": self.embeddable,
         }
 
 

@@ -162,10 +162,11 @@ and whether it is connected.
 
 ### This satellite: what it shares, managed on the laptop
 
-The satellite's own settings open at `http://[::1]:<its port>/_satellite/`:
-from **This satellite** in the persona menu or in Settings (shown only when the
-page runs through a satellite), or with **Manage sharing** on its row in
-Precursor Manager, whose window adds a **Choose…** folder picker.
+The satellite's own settings show in **Settings → This satellite** (and from
+**This satellite** in the persona menu), only when the page runs through a
+satellite. They are also at `http://[::1]:<its port>/_satellite/` (**Open in
+its own window** in that tab), and **Manage sharing** on its row in Precursor
+Manager opens them with a **Choose…** folder picker.
 
 - **Shared folders**: add a folder by its path (checked as you type), turn
   **Writing** and **Commands** on or off for each, remove it. **Save** checks
@@ -178,7 +179,10 @@ Precursor Manager, whose window adds a **Choose…** folder picker.
 This area is served by the satellite itself, on an origin of its own: the
 other loopback address (`[::1]`) on the same port, while the gateway's UI is on
 `127.0.0.1` (the other way round if the UI is bound to `::1`). A page of the
-gateway can link to it but can't change what the laptop shares. Without IPv6 on
+gateway can show it (Settings frames it) but can't change what the laptop
+shares by itself. Shown in a frame, though, a compromised gateway could try to
+trick your clicks there; to rule that out, use it in its own window or in
+Precursor Manager. Without IPv6 on
 the laptop, the satellite runs without its area (its log says so); edit
 `policy.json` by hand then. On the gateway, **Remote access** shows each
 connected satellite's folders and rights, read only.

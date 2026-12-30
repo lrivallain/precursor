@@ -55,7 +55,10 @@ async def test_the_area_is_on_localhost_only_and_never_relayed(tmp_path: Path) -
     async with client:
         state = await client.get(_on(AREA, "/_satellite/api/state"))
         assert state.status_code == 200 and state.json()["name"] == "mac"
-        assert state.headers["x-frame-options"] == "SAMEORIGIN"
+        # Framed only by itself and the gateway's UI on this machine (its Settings).
+        assert state.headers["content-security-policy"] == f"frame-ancestors 'self' {UI}"
+        assert "x-frame-options" not in state.headers
+        assert state.json()["embeddable"] is True
         # The gateway's origin: the area's paths answer 404 here, not relayed.
         hidden = await client.get(_on(UI, "/_satellite/api/state"))
         assert hidden.status_code == 404
@@ -77,7 +80,7 @@ async def test_the_probe_says_where_the_area_is_and_nothing_more(tmp_path: Path)
     client, gateway, _link = _setup(tmp_path)
     async with client:
         probe = await client.get(_on(UI, PROBE_PATH))
-    assert probe.json() == {"satellite": "mac", "area": f"{AREA}/_satellite/"}
+    assert probe.json() == {"satellite": "mac", "area": f"{AREA}/_satellite/", "embeddable": True}
     assert gateway.paths == []
 
 
@@ -236,3 +239,10 @@ def test_the_area_sends_to_the_ui_where_it_really_listens(tmp_path: Path) -> Non
         ui_origin=origin_of("::1", 9002),
     )
     assert area.state()["gateway_ui"] == "http://[::1]:9002/"
+
+
+def test_with_the_ui_on_ipv6_the_area_is_not_framed() -> None:
+    from precursor.backend.services.satellite_node.area import frame_policy
+
+    # CSP can't name an IPv6 literal: refuse framing rather than allow everyone.
+    assert frame_policy("http://[::1]:9002") == b"frame-ancestors 'self'"

@@ -3,10 +3,12 @@ import { parseProbe } from "./satelliteProbe";
 
 describe("parseProbe", () => {
   it("takes a satellite's answer", () => {
-    expect(parseProbe({ satellite: "mac", area: "http://[::1]:9002/_satellite/" })).toEqual({
+    expect(parseProbe({ satellite: "mac", area: "http://[::1]:9002/_satellite/", embeddable: true })).toEqual({
       satellite: "mac",
       area: "http://[::1]:9002/_satellite/",
+      embeddable: true,
     });
+    expect(parseProbe({ satellite: "mac", area: "http://[::1]:9002/_satellite/" })?.embeddable).toBe(false);
     expect(parseProbe({ satellite: "mac", area: "http://127.0.0.1:9002/_satellite/" })).not.toBeNull();
   });
 

@@ -8,6 +8,8 @@ export interface SatelliteHere {
   satellite: string;
   /** The satellite's own area, on its own origin (http://[::1]:<port>/_satellite/). */
   area: string;
+  /** Whether this page may show the area in a frame (Settings); else it links to it. */
+  embeddable: boolean;
 }
 
 export const PROBE_PATH = "/_satellite-probe";
@@ -15,10 +17,12 @@ export const PROBE_PATH = "/_satellite-probe";
 /** The probe's answer if it is one; anything else (an SPA page, an error) is null. */
 export function parseProbe(raw: unknown): SatelliteHere | null {
   if (!raw || typeof raw !== "object") return null;
-  const { satellite, area } = raw as Record<string, unknown>;
+  const { satellite, area, embeddable } = raw as Record<string, unknown>;
   if (typeof satellite !== "string" || typeof area !== "string") return null;
   // Loopback only, on the other family than this page (ADR-0003 §16).
-  return /^http:\/\/(\[::1\]|127\.0\.0\.1):\d+\/_satellite\/$/.test(area) ? { satellite, area } : null;
+  return /^http:\/\/(\[::1\]|127\.0\.0\.1):\d+\/_satellite\/$/.test(area)
+    ? { satellite, area, embeddable: embeddable === true }
+    : null;
 }
 
 const changed = new Emitter();

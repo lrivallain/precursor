@@ -1,27 +1,30 @@
 import { Satellite } from "lucide-react";
+import { useContext } from "react";
 import { useSatelliteHere } from "../lib/satelliteProbe";
+import { ShellContext } from "./shell/shellContext";
 
 /**
- * "This satellite": where this machine's satellite manages what it shares.
- * Shown only on a page that runs through a satellite; it opens the area the
- * satellite serves itself (ADR-0003 §16), never a page of the gateway.
+ * "This satellite" in the persona menu: opens Settings on the satellite's own
+ * area (ADR-0003 §16). Shown only on a page that runs through a satellite.
  */
-export function SatelliteAreaLink({ className }: { className: string }) {
+export function SatelliteAreaLink({ className, onDone }: { className: string; onDone?: () => void }) {
   const here = useSatelliteHere();
-  if (!here) return null;
+  const shell = useContext(ShellContext);
+  if (!here || !shell) return null;
   return (
-    <a
-      href={here.area}
-      target="_blank"
-      rel="noopener noreferrer"
+    <button
+      type="button"
       role="menuitem"
       className={className}
-      // The label shows only on wide screens: name the link for every size.
       aria-label="This satellite"
       data-tooltip={`What ${here.satellite} shares with this gateway`}
+      onClick={() => {
+        onDone?.();
+        shell.openSettings("satellite");
+      }}
     >
       <Satellite size={14} className="text-muted" />
       <span>This satellite</span>
-    </a>
+    </button>
   );
 }

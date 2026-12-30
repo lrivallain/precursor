@@ -5,6 +5,10 @@ import { areaApi } from "./areaApi";
 import { addRoot, LIMITS, limitProblem, removeRoot, updateRoot, type LimitKey, type Policy } from "./policyForm";
 import { useSatelliteArea, type SatelliteArea } from "./useSatelliteArea";
 
+// Shown inside the gateway UI's Settings (a frame): no page header, no link
+// back to the gateway it already sits in.
+const EMBEDDED = window.self !== window.top;
+
 const BUTTON =
   "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm border border-border bg-bg hover:bg-border disabled:opacity-50";
 
@@ -27,6 +31,7 @@ export function SatelliteApp() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
+  if (EMBEDDED) return <main className="space-y-6 p-4">{children}</main>;
   return (
     <main className="mx-auto max-w-2xl space-y-6 p-6">
       <header className="flex items-center gap-2">
@@ -55,9 +60,11 @@ function LinkCard({ area }: { area: SatelliteArea }) {
         Lends its tools to <span className="font-mono">{s.gateway}</span>.{" "}
         {/* A window of its own: this page must stay the area's (and in
             Precursor Manager, its folder picker only answers the area). */}
-        <a className="underline" href={s.gateway_ui} target="_blank" rel="noopener noreferrer">
-          Open the gateway
-        </a>
+        {!EMBEDDED && (
+          <a className="underline" href={s.gateway_ui} target="_blank" rel="noopener noreferrer">
+            Open the gateway
+          </a>
+        )}
       </p>
       <div className="flex justify-end">
         {s.paused ? (

@@ -272,7 +272,13 @@ class SatelliteProxy:
         """
         path = scope.get("path", "")
         if path == PROBE_PATH and self._area is not None:
-            body = json.dumps({"satellite": self._config().name, "area": self._area_url})
+            body = json.dumps(
+                {
+                    "satellite": self._config().name,
+                    "area": self._area_url,
+                    "embeddable": self._area.embeddable,
+                }
+            )
             await send(
                 {
                     "type": "http.response.start",
