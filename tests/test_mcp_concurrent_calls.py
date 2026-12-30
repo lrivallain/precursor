@@ -228,3 +228,16 @@ async def test_an_oauth_style_provider_still_lets_calls_run_side_by_side() -> No
         finally:
             await manager.aclose()
     assert auth.requests > 3
+
+
+async def test_shutdown_ends_a_draining_worker_at_once() -> None:
+    async with _pool("http") as bundle:
+        worker = bundle.workers["asker"]
+        hold = asyncio.ensure_future(worker.call("hold", {"seconds": 30}))
+        await asyncio.sleep(0.2)
+        await bundle.manager.recycle_worker("asker", worker)
+        # Shutdown: the manager closes draining workers too, without waiting them out.
+        await asyncio.wait_for(bundle.manager.aclose(), 5)
+        assert worker._task.done()
+        with pytest.raises(RuntimeError, match="session closed"):
+            await asyncio.wait_for(hold, 5)

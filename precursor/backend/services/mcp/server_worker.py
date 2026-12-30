@@ -151,6 +151,12 @@ class ServerWorker:
     async def aclose(self) -> None:
         if self._task.done():
             return
+        if self._draining:
+            # Its read loop is gone, so nothing would read the sentinel: end it now.
+            self._task.cancel()
+            with contextlib.suppress(BaseException):
+                await self._task
+            return
         await self._queue.put(None)  # graceful-shutdown sentinel
         try:
             await asyncio.wait_for(asyncio.shield(self._task), timeout=10)
