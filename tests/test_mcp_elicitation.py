@@ -10,47 +10,27 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import socket
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-import uvicorn
 from mcp.types import CallToolResult
 
 from precursor.backend.services import elicitations
 from precursor.backend.services.mcp import elicitation
 from precursor.backend.services.mcp.client import ActiveTools, MCPClientManager
 from tests import mcp_elicitation_server
+from tests.support import serve_asgi
 
 SERVER = Path(mcp_elicitation_server.__file__)
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 @contextlib.asynccontextmanager
 async def _serve_http() -> AsyncIterator[str]:
-    port = _free_port()
-    config = uvicorn.Config(
-        mcp_elicitation_server.http_app(), host="127.0.0.1", port=port, log_level="warning"
-    )
-    server = uvicorn.Server(config)
-    task = asyncio.create_task(server.serve())
-    try:
-        while not server.started:
-            if task.done():
-                task.result()
-            await asyncio.sleep(0.05)
-        yield f"http://127.0.0.1:{port}/mcp"
-    finally:
-        server.should_exit = True
-        await asyncio.wait_for(task, timeout=15)
+    async with serve_asgi(mcp_elicitation_server.http_app()) as origin:
+        yield f"{origin}/mcp"
 
 
 @contextlib.asynccontextmanager
