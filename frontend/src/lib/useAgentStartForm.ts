@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useDictation } from "./useDictation";
 import { useResizableHeight } from "./useResizableHeight";
+import { ON_GATEWAY, type RunOn } from "./runOn";
 import type { AgentApprovalPolicy } from "./types";
 
 export interface AgentStartForm {
@@ -28,6 +29,9 @@ export interface AgentStartForm {
    */
   start: boolean;
   toggleStart: () => void;
+  /** Where it runs: this gateway, or a satellite's folder (#703). Kept across tasks. */
+  runOn: RunOn;
+  setRunOn: (value: RunOn) => void;
   /** Clear the per-task fields after a successful create. */
   reset: () => void;
 }
@@ -44,6 +48,7 @@ export function useAgentStartForm(agentId: number | null, draftTopicId: number |
   const [maxSteps, setMaxSteps] = useState(12);
   const [approvalPolicy, setApprovalPolicy] = useState<AgentApprovalPolicy | "">("");
   const [start, setStart] = useState(true);
+  const [runOn, setRunOn] = useState<RunOn>(ON_GATEWAY);
 
   // Preselect the originating topic when opened via "/agent" from a topic
   // (only while no session is selected).
@@ -73,6 +78,8 @@ export function useAgentStartForm(agentId: number | null, draftTopicId: number |
     setApprovalPolicy,
     start,
     toggleStart: () => setStart((s) => !s),
+    runOn,
+    setRunOn,
     reset,
   };
 }

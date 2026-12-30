@@ -89,6 +89,7 @@ from precursor.backend.routers import (
     workspace_moves,
     workspaces,
 )
+from precursor.backend.services.agents.host_check import HostError
 from precursor.backend.services.definitions import overlay as definition_overlay
 from precursor.backend.services.definitions.migration import (
     adopt_files_if_fresh,
@@ -402,6 +403,12 @@ def create_app() -> FastAPI:
             status_code=status.HTTP_502_BAD_GATEWAY,
             content={"detail": exc.detail},
         )
+
+    @app.exception_handler(HostError)
+    async def _host_refused(_request: Request, exc: HostError) -> JSONResponse:
+        # Where an agent or a step runs (#703): a satellite not paired, a folder
+        # that can't be one: the user's input, shown as it is.
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
 
     @app.exception_handler(LLMError)
     async def _llm_error(_request: Request, exc: LLMError) -> JSONResponse:

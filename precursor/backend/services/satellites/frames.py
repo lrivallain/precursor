@@ -2,7 +2,8 @@
 
 Text frames, one JSON object each, with a ``type``:
 
-- ``hello`` (satellite to gateway, first): ``name``, ``version``, ``policy``.
+- ``hello`` (satellite to gateway, first): ``name``, ``version``, ``policy``,
+  ``agents`` (``{"cli": bool}``: whether a Copilot CLI is there for agents).
 - ``token`` (gateway to satellite): a fresh tunnel connect ``token`` and its
   ``expires_at``, so the satellite still passes the relay after 24 hours.
 - ``open`` / ``close`` (gateway to satellite): start or end MCP session

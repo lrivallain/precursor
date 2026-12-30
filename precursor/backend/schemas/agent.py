@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -246,6 +247,13 @@ class AgentSessionCreate(BaseModel):
     max_retries: int = Field(default=0, ge=0, le=10)
     # Stamp the new agent from this blueprint (fields below still override).
     blueprint_id: int | None = None
+    # Run on a satellite, in this absolute folder there (#703); null = this gateway.
+    satellite: str | None = Field(default=None, max_length=32)
+    satellite_folder: str | None = Field(default=None, max_length=4096)
+
+    def host(self) -> dict[str, str | None]:
+        return {"satellite": self.satellite, "satellite_folder": self.satellite_folder}
+
     # Whether to launch immediately. ``False`` parks the agent in the ``waiting``
     # state until a trigger fires (a parent completing, a webhook, or a manual
     # "Start now") — letting you wire a fleet up front and arm it later.
@@ -639,6 +647,11 @@ class AgentMetrics(BaseModel):
 
 # Resolve forward refs used by AgentSessionRead (sub-models defined below it).
 AgentSessionRead.model_rebuild()
+
+
+# An absolute path on a Mac, Linux or Windows machine (a drive or a UNC share):
+# where an agent or a workflow step works on a satellite (#703).
+ABSOLUTE_PATH = re.compile(r"^(/|[A-Za-z]:[\\/]|\\\\)")
 
 
 class AgentHostUpdate(BaseModel):

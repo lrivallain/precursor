@@ -1,3 +1,4 @@
+import { RunOnChip } from "./agent/RunOnPicker";
 import {
   ArrowUpRight,
   Archive as ArchiveIcon,
@@ -72,6 +73,7 @@ export function AgentsHeader({
             inputClassName="min-w-0 flex-1 rounded border border-accent/60 bg-bg px-1.5 py-0.5 text-sm font-medium outline-none"
           />
           <AgentStatusBadge status={activeAgent.status} />
+          <RunOnChip host={activeAgent} />
           {activeAgent.topic_id != null && (
             <button
               type="button"

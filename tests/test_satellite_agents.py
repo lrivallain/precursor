@@ -549,9 +549,16 @@ def test_a_run_on_a_satellite_works_in_its_folder_with_its_servers_here(
     run = SimpleNamespace(id=7, satellite="mac", satellite_folder="/Users/me/work")
     hosts.adapt(run, kwargs)  # type: ignore[arg-type]
     assert kwargs["working_directory"] == "/Users/me/work"
-    # precursor runs here, through the pipe; the gateway's other servers stay out.
-    assert list(kwargs["mcp"]["servers"]) == ["precursor"]
-    assert fake.pipes == [(["python", "-m", "precursor"], {"A": "1"}, None)]
+    # Each server runs here, through the pipe: precursor as its command, an HTTP
+    # one through the bridge, its URL and headers in its environment here.
+    assert list(kwargs["mcp"]["servers"]) == ["precursor", "github"]
+    assert fake.pipes[0] == (["python", "-m", "precursor"], {"A": "1"}, None)
+    argv, env, cwd = fake.pipes[1]
+    assert argv[1:] == ["-m", "precursor.backend.services.satellites.http_bridge"]
+    assert (env["PRECURSOR_BRIDGE_URL"], env["PRECURSOR_BRIDGE_HEADERS"], cwd) == ("u", "{}", None)
+    sse: dict[str, Any] = {"mcp": {"servers": {"old": {"type": "sse", "url": "u"}}}}
+    hosts.adapt(run, sse)  # type: ignore[arg-type]
+    assert "mcp" not in sse  # a transport the bridge doesn't speak is left out
     local: dict[str, Any] = {"working_directory": "/w"}
     hosts.adapt(SimpleNamespace(id=8, satellite=None, satellite_folder=None), local)  # type: ignore[arg-type]
     assert local == {"working_directory": "/w"}

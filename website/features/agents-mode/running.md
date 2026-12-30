@@ -155,6 +155,15 @@ While the agent isn't running, what was not created or modified there for
 before this folder did starts in it on its next run, so a relative path from an
 earlier turn no longer resolves.
 
+### Run on a satellite
+
+**Run on**, in the start form and the agent's settings, moves an agent to a
+[satellite](/features/gateway#an-agent-that-runs-on-the-laptop): it then works
+in a folder of that laptop, with its shell, files and tools there, while its
+timeline, approvals and budget stay here. Its header reads
+"on mac · /Users/me/projects/x". Moving it starts a new conversation there on
+its next turn; stop it first if it runs.
+
 ## Unread badges & notifications
 
 When a background or scheduled agent replies while you aren't looking, its card

@@ -12,6 +12,9 @@ import type {
   WorkflowStepRejectPolicy,
 } from "../lib/types";
 import { McpScopePicker } from "./McpScopePicker";
+import { RunOnPicker } from "./agent/RunOnPicker";
+import { runOnOf } from "../lib/runOn";
+import { newDraft, stepHost, stepHostError, type DraftStep } from "../lib/workflowDrafts";
 import { useEscapeKey } from "../lib/useEscapeKey";
 
 /**
@@ -26,81 +29,6 @@ import { useEscapeKey } from "../lib/useEscapeKey";
  * drafts and decides when to save, because saving replaces the whole step list
  * server-side — so a keystroke-level autosave would churn every row's id.
  */
-
-export interface DraftStep {
-  key: string;
-  /**
-   * Where this step's brain comes from: an agent picked from the Agents section,
-   * a reusable agent created here (which joins that section on save), or a
-   * one-off prompt owned by the step. Only "existing" carries a reference —
-   * the other two author a prompt, and the agent behind them is minted on save.
-   */
-  mode: "existing" | "new" | "inline";
-  agentId: number | null;
-  name: string;
-  task: string;
-  /** Name of the agent when authoring a reusable one; the referenced agent's own title otherwise. */
-  title: string;
-  model: string;
-  kind: WorkflowStepKind;
-  /** 1-based step number to retry on gate FAIL / approval reject; empty = previous. */
-  onFail: string;
-  /** Extra mandate for this step only, layered on the agent's objective. */
-  instructions: string;
-  /** What to do when this step fails or stalls. */
-  onError: WorkflowStepErrorPolicy;
-  /** Retry budget when onError is "retry". */
-  maxRetries: number;
-  /** Approval steps: what a rejection does next. */
-  onReject: WorkflowStepRejectPolicy;
-  /** What this step is fed. */
-  contextMode: WorkflowStepContextMode;
-  /** For "selected": comma-separated 1-based step numbers shown to the user. */
-  contextSources: string;
-  /** Capability overrides; null = inherit the agent's own setting. */
-  useMcp: boolean | null;
-  useSkills: boolean | null;
-  useMemory: boolean | null;
-  /**
-   * MCP server allowlist. `null` = every enabled server (what a step did before
-   * scoping existed); a list = only those; an *empty* list = no tools at all,
-   * the same thing as `useMcp: false`. Tool schemas are a fixed per-turn context
-   * cost, so narrowing this is how a step stops paying for tools it never calls.
-   */
-  mcpServers: string[] | null;
-}
-
-let draftSeq = 0;
-
-/**
- * A blank step. It starts as an **inline** one-off rather than an empty agent
- * picker: writing what the step should do is the shortest path to a working
- * pipeline, and a step that deserves a reusable agent can say so afterwards.
- */
-export function newDraft(): DraftStep {
-  draftSeq += 1;
-  return {
-    key: `d${draftSeq}`,
-    mode: "inline",
-    agentId: null,
-    name: "",
-    task: "",
-    title: "",
-    model: "",
-    kind: "inline",
-    onFail: "",
-    instructions: "",
-    onError: "fail",
-    maxRetries: 1,
-    onReject: "rework",
-    contextMode: "auto",
-    contextSources: "",
-    useMcp: null,
-    useSkills: null,
-    useMemory: null,
-    mcpServers: null,
-  };
-}
 
 /** Hydrate editable drafts from a saved workflow (or one blank step for a new one). */
 export function draftsFromWorkflow(workflow: Workflow | null): DraftStep[] {
@@ -154,6 +82,7 @@ export function draftsFromWorkflow(workflow: Workflow | null): DraftStep[] {
             .split(",")
             .map((p) => p.trim())
             .filter(Boolean),
+    runOn: runOnOf(s),
   }));
 }
 
@@ -165,6 +94,7 @@ export function draftsFromWorkflow(workflow: Workflow | null): DraftStep[] {
 export function draftsToPayload(steps: DraftStep[]): WorkflowStepInput[] | null {
     const out: WorkflowStepInput[] = [];
     for (const [idx, s] of steps.entries()) {
+      if (stepHostError(s)) return null; // a satellite with no folder: incomplete
       // A gate's on-fail target: parse the 1-based field to a 0-based position;
       // blank or invalid falls back to null (backend uses the previous step).
       let onFail: number | null = null;
@@ -196,6 +126,7 @@ export function draftsToPayload(steps: DraftStep[]): WorkflowStepInput[] | null 
         // `null` = every enabled server, `""` = none at all. Both are sent, so
         // clearing a scope back to "all" actually reaches the server.
         mcp_servers: s.mcpServers === null ? null : s.mcpServers.join(","),
+        ...stepHost(s),
       };
       if (s.kind === "approval") {
         // A human checkpoint runs no agent — send it bare, with its own policy.
@@ -701,6 +632,11 @@ export function WorkflowStepEditModal({
                   servers={mcpServers}
                 />
               )}
+              <RunOnPicker
+                value={step.runOn}
+                onChange={(runOn) => patch({ runOn })}
+                gatewayLabel="Where its agent runs"
+              />
             </Section>
           )}
 

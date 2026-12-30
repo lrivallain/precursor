@@ -12,12 +12,15 @@ class SatelliteFilesItem(BaseModel):
 
     name: str
     online: bool
+    # Online, with a Copilot CLI there for this gateway's agents (#703).
+    agents: bool = False
 
 
 class SatelliteRoot(BaseModel):
     path: str
     write: bool = False
     commands: bool = False
+    agents: bool = False
 
 
 class SatelliteRootsRead(BaseModel):

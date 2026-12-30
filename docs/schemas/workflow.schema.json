@@ -1,6 +1,30 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "RunsOn": {
+      "additionalProperties": false,
+      "description": "A paired satellite, and a folder there whose root lets agents run (#703).",
+      "properties": {
+        "satellite": {
+          "description": "The satellite's name.",
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        "folder": {
+          "description": "An absolute path on the satellite.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "satellite",
+        "folder"
+      ],
+      "title": "RunsOn",
+      "type": "object"
+    },
     "StepCapabilities": {
       "additionalProperties": false,
       "description": "Per-step overrides; an omitted toggle inherits the step's agent.",
@@ -161,6 +185,18 @@
           ],
           "default": null,
           "description": "Model for `prompt`."
+        },
+        "runs_on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunsOn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Run this step on a satellite, in this folder. Omit for where its agent runs."
         },
         "instructions": {
           "anyOf": [

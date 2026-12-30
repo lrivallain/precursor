@@ -102,6 +102,16 @@ ServerFactory = Callable[[str | Path], MCPServer]
 Connector = Callable[..., Any]
 
 
+def _has_cli() -> bool:
+    """Whether a Copilot CLI is here for the gateway's agents (told in ``hello``)."""
+    from precursor.backend.services.agents.runtime import runtime_binary_path
+
+    try:
+        return runtime_binary_path() is not None
+    except Exception:  # a probe: never what stops the link
+        return False
+
+
 class SatelliteLink:
     def __init__(
         self,
@@ -260,7 +270,13 @@ class SatelliteLink:
         except policy.PolicyError as exc:
             logger.warning("%s", exc)
             shared = {"roots": [], "error": str(exc)}
-        return frames.encode("hello", name=self.config.name, version=__version__, policy=shared)
+        return frames.encode(
+            "hello",
+            name=self.config.name,
+            version=__version__,
+            policy=shared,
+            agents={"cli": _has_cli()},
+        )
 
     async def _handle(
         self, frame: dict[str, Any], mux: McpMux, sessions: dict[str, asyncio.Task[None]]

@@ -71,6 +71,11 @@ async def _hello(ws: WebSocket, name: str) -> dict[str, object] | None:
     return frame
 
 
+def _agents_cli(hello: dict[str, object]) -> bool:
+    agents = hello.get("agents")
+    return isinstance(agents, dict) and agents.get("cli") is True
+
+
 async def serve(ws: WebSocket, token: str, session: store.RemoteSession) -> None:
     """Run an accepted satellite connection until it closes."""
     hello = await _hello(ws, session.label)
@@ -82,6 +87,7 @@ async def serve(ws: WebSocket, token: str, session: store.RemoteSession) -> None
         send=_sender(ws),
         close=functools.partial(close_socket, ws),
         version=str(hello.get("version") or "")[:40],
+        agents_cli=_agents_cli(hello),
     )
     hub = get_hub()
     old = await hub.attach(link)
