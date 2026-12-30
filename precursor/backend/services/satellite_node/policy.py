@@ -208,6 +208,21 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
 
 
+def load_with_version(data_dir: str | Path) -> tuple[Policy | None, str]:
+    """The policy (``None`` if the file doesn't load) and the version of the same bytes."""
+    path = path_in(data_dir)
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return Policy(), ""
+    except OSError:
+        return None, ""
+    try:
+        return parse(json.loads(data.decode("utf-8"))), _digest(data)
+    except ValueError:
+        return None, _digest(data)
+
+
 def file_version(data_dir: str | Path) -> str:
     """What the file holds now, as a short digest (\"\" when there is none)."""
     try:
