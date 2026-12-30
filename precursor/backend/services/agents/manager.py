@@ -434,8 +434,10 @@ class AgentManager:
     async def _load_run(self, run_id: int) -> tuple[AgentRun, AgentSession] | None:
         return await self._runs.load_run(run_id)
 
-    async def _patch_run(self, run_id: int, **values: Any) -> None:
-        await self._runs.patch_run(run_id, **values)
+    async def _patch_run(
+        self, run_id: int, *, unless_status: tuple[str, ...] = (), **values: Any
+    ) -> bool:
+        return await self._runs.patch_run(run_id, unless_status=unless_status, **values)
 
     # ------------------------------------------------------------------ sessions
 

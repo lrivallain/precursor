@@ -269,25 +269,12 @@ class EventHandler:
                 # or continues autonomously; it mutates ``patch`` and reposts only
                 # at rest transitions.
                 await m._on_idle(agent, fresh, patch)
-                if await self._interrupted(run.id):
-                    return False
         elif name in ("AbortData",):
             patch["status"] = "cancelled"
             patch["finished_at"] = utcnow()
         elif name in ("ErrorData", "SessionErrorData"):
             return await self._on_error(run.id, agent.id, live, data, patch)
         return True
-
-    async def _interrupted(self, run_id: int) -> bool:
-        """Whether the watchdog interrupted the run while its idle was handled.
-
-        The goal loop awaits (reposts, artifacts) between reading the run and
-        writing its resting status, and the watchdog does not take the event
-        lock. Checking again after it leaves only the final write to race the
-        watchdog, instead of the whole goal loop.
-        """
-        current = await self._manager._run(run_id)
-        return current is not None and current.status == "interrupted"
 
     def _on_message(self, run_id: int, data: Any, patch: dict[str, Any]) -> None:
         content = getattr(data, "content", None)
@@ -342,7 +329,12 @@ class EventHandler:
     ) -> None:
         """Write the event's outcome, announce it, and advance a resting run's workflow."""
         m = self._manager
-        await m._patch_run(run_id, **patch)
+        # The watchdog takes no event lock, and the goal loop awaits (reposts,
+        # artifacts) between reading the run and deciding its status: an
+        # interrupt that landed meanwhile wins over that stale decision.
+        guard = ("interrupted",) if "status" in patch else ()
+        if not await m._patch_run(run_id, unless_status=guard, **patch):
+            return
         after = await m._run(run_id)
         # Re-read the definition: ``_patch_run`` expired it, and the notification
         # needs its current topic/chat routing.

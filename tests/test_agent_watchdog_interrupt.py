@@ -105,6 +105,29 @@ async def test_watchdog_interrupt_during_the_idle_wins() -> None:
     assert advanced == []
 
 
+async def test_watchdog_interrupt_just_before_the_write_wins() -> None:
+    """The resting status is written only if the run is still not interrupted."""
+    await _ensure_schema()
+    _agent_id, run_id = await _stalled_run()
+    advanced: list[int] = []
+    mgr = _manager(advanced)
+    patch_run = mgr._patch_run
+
+    async def _interrupted_first(rid: int, **values):
+        if values.get("status") == "idle":
+            mgr._patch_run = patch_run  # type: ignore[method-assign]
+            await mgr._watchdog_sweep()
+        return await patch_run(rid, **values)
+
+    mgr._patch_run = _interrupted_first  # type: ignore[method-assign]
+    await mgr._handle_event_locked(run_id, SessionIdleData())
+
+    run = await _run_row(run_id)
+    assert run.status == "interrupted"
+    assert run.active_prompt == "collect"
+    assert advanced == []
+
+
 async def test_a_resumed_run_rests_at_idle_again() -> None:
     await _ensure_schema()
     _agent_id, run_id = await _stalled_run()

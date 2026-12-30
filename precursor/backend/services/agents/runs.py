@@ -10,6 +10,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from precursor.backend.clock import utcnow
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import (
@@ -17,6 +20,7 @@ from precursor.backend.models import (
     AgentSession,
 )
 from precursor.backend.services.definitions import overlay as definition_overlay
+from precursor.backend.services.retention_sweep import rowcount
 
 if TYPE_CHECKING:
     from precursor.backend.services.agents.manager import AgentManager
@@ -154,7 +158,9 @@ class RunStore:
                 return None
             return run, agent
 
-    async def patch_run(self, run_id: int, **values: Any) -> None:
+    async def patch_run(
+        self, run_id: int, *, unless_status: tuple[str, ...] = (), **values: Any
+    ) -> bool:
         """Write execution state to a run and mirror it onto its agent.
 
         The run is authoritative; ``AgentSession`` keeps a denormalised copy of
@@ -166,9 +172,13 @@ class RunStore:
 
         The mirror is skipped when the run is no longer the agent's current one:
         a finished workflow step must not overwrite whatever is running now.
+
+        ``unless_status`` writes nothing when the run is in one of those
+        statuses, checked in the same statement as the write so a concurrent
+        writer can't slip between them. Returns whether the patch was written.
         """
         if not values:
-            return
+            return False
         run_only = {k: v for k, v in values.items() if k in _RUN_ONLY_FIELDS}
         mirrored = {k: v for k, v in values.items() if k in _MIRRORED_RUN_FIELDS}
         agent_only = {
@@ -177,9 +187,13 @@ class RunStore:
             if k not in _RUN_ONLY_FIELDS and k not in _MIRRORED_RUN_FIELDS
         }
         async with SessionLocal() as session:
+            if unless_status and not await _write_unless(
+                session, run_id, unless_status, {**run_only, **mirrored}
+            ):
+                return False
             run = await session.get(AgentRun, run_id)
             if run is None:
-                return
+                return False
             for key, value in {**run_only, **mirrored}.items():
                 setattr(run, key, value)
             agent = await session.get(AgentSession, run.agent_id)
@@ -190,6 +204,7 @@ class RunStore:
                     for key, value in mirrored.items():
                         setattr(agent, key, value)
             await session.commit()
+            return True
 
     async def load_agent(self, agent_id: int) -> AgentSession | None:
         async with SessionLocal() as session:
@@ -205,3 +220,18 @@ class RunStore:
             for key, value in values.items():
                 setattr(agent, key, value)
             await session.commit()
+
+
+async def _write_unless(
+    session: AsyncSession, run_id: int, statuses: tuple[str, ...], fields: dict[str, Any]
+) -> bool:
+    """Write ``fields`` to the run unless it is in ``statuses``; ``True`` if it was.
+
+    Done before anything is read in ``session``: on SQLite a transaction that
+    read first can't write after another connection committed.
+    """
+    stmt = update(AgentRun).where(AgentRun.id == run_id, AgentRun.status.not_in(statuses))
+    result = await session.execute(
+        stmt.values(**fields) if fields else stmt.values(status=AgentRun.status)
+    )
+    return rowcount(result) > 0
