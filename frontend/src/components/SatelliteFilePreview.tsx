@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
-import { satelliteFilesApi, satelliteRawUrl, type SatelliteFileRead } from "../lib/satelliteFiles";
+import {
+  baseName,
+  satelliteFilesApi,
+  satelliteRawUrl,
+  type SatelliteFileRead,
+} from "../lib/satelliteFiles";
 import { isEditable, isHtml, isImage, isMarkdown, isPdf, isSvg } from "../lib/workspaceFileTypes";
 import { Markdown } from "./Markdown";
 
@@ -30,7 +35,7 @@ export function SatelliteFilePreview({ name, path }: { name: string; path: strin
         ) : isHtml(path) ? (
           // Sandboxed twice: no script here, and the server sends CSP sandbox.
           <iframe title={path} src={satelliteRawUrl(name, path)} sandbox="" className="h-full w-full border-0 bg-white" />
-        ) : isEditable(path) ? (
+        ) : isEditable(baseName(path)) ? (
           <TextView name={name} path={path} />
         ) : (
           <p className="p-6 text-sm text-muted">No preview for this kind of file: download it.</p>

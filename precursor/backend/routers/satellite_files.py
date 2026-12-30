@@ -21,12 +21,10 @@ from precursor.backend.schemas.satellite_files import (
     SatelliteDirRead,
     SatelliteFileRead,
     SatelliteFilesItem,
-    SatelliteRoot,
     SatelliteRootsRead,
 )
 from precursor.backend.services.satellites import files, reading
 from precursor.backend.services.satellites.hub import SatelliteOffline
-from precursor.backend.services.satellites.shares import read_shares
 
 router = APIRouter(prefix="/api/satellite-files", tags=["satellites"])
 
@@ -62,14 +60,7 @@ async def list_satellites() -> list[SatelliteFilesItem]:
 @router.get("/{name}/roots", response_model=SatelliteRootsRead)
 async def satellite_roots(name: str) -> SatelliteRootsRead:
     with _answers():
-        await files.check(name)
-    shares = await read_shares(name)
-    if not shares.online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Satellite '{name}' is offline.")
-    if shares.error is not None:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, shares.error)
-    roots = [SatelliteRoot(path=r.path, write=r.write, commands=r.commands) for r in shares.roots]
-    return SatelliteRootsRead(roots=roots)
+        return SatelliteRootsRead(roots=await files.roots(name))
 
 
 @router.get("/{name}/list", response_model=SatelliteDirRead)

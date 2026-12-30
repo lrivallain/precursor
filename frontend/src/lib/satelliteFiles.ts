@@ -64,6 +64,32 @@ export function baseName(path: string): string {
   return parts[parts.length - 1] ?? path;
 }
 
+/** Which folder listings belong to the tree on screen; a Reload starts a new tree. */
+export class FolderRequests {
+  private tree = new Set<string>();
+
+  /** The tree a listing of ``dir`` belongs to; null when it is already asked for. */
+  begin(dir: string): ReadonlySet<string> | null {
+    if (this.tree.has(dir)) return null;
+    this.tree.add(dir);
+    return this.tree;
+  }
+
+  /** Whether an answer for ``tree`` still belongs on screen (else it is dropped). */
+  isCurrent(tree: ReadonlySet<string>): boolean {
+    return tree === this.tree;
+  }
+
+  /** A listing failed: opening the folder again asks again. */
+  failed(tree: ReadonlySet<string>, dir: string): void {
+    if (tree === this.tree) this.tree.delete(dir);
+  }
+
+  reset(): void {
+    this.tree = new Set();
+  }
+}
+
 class SatelliteListStore extends ListResourceStore<SatelliteFilesItem> {
   protected readonly label = "satellites";
 

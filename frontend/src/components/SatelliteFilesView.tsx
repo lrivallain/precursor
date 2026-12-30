@@ -1,5 +1,6 @@
-import { ChevronDown, ChevronRight, File, Folder, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, File, Folder, RefreshCw } from "lucide-react";
 import { baseName, childPath, satelliteFilesUrl } from "../lib/satelliteFiles";
+import { useIsNarrow } from "../lib/useMediaQuery";
 import { useResizableWidth } from "../lib/useResizableWidth";
 import { useRoute, useRouteSource } from "../lib/useRoute";
 import { useSatelliteTree, type SatelliteTree } from "../lib/useSatelliteTree";
@@ -20,11 +21,19 @@ export function SatelliteFilesView({ name }: { name: string }) {
   });
   const open = (path: string | null) =>
     route.navigate(satelliteFilesUrl(name, path), { replace: true });
+  // On a phone the folders and the file can't share the screen: a list, then
+  // the file with a way back, as in a workspace.
+  const narrow = useIsNarrow();
+  const showTree = !narrow || !openFile;
+  const showFile = !narrow || !!openFile;
 
   return (
     <div className="flex h-full min-h-0">
-      <div className="relative flex shrink-0 flex-col border-r border-border" style={{ width }}>
-        <ResizeHandle onMouseDown={onMouseDown} side="right" />
+      <div
+        className={`relative flex flex-col border-r border-border ${showTree ? "" : "hidden"} ${narrow ? "flex-1" : "shrink-0"}`}
+        style={narrow ? undefined : { width }}
+      >
+        {!narrow && <ResizeHandle onMouseDown={onMouseDown} side="right" />}
         <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-xs">
           <span className="flex-1 truncate font-medium">Shared by {name}</span>
           <button
@@ -41,7 +50,16 @@ export function SatelliteFilesView({ name }: { name: string }) {
           <Roots tree={tree} selected={openFile} onOpen={open} />
         </div>
       </div>
-      <div className="min-w-0 flex-1">
+      <div className={`flex min-w-0 flex-1 flex-col ${showFile ? "" : "hidden"}`}>
+        {narrow && openFile && (
+          <button
+            type="button"
+            onClick={() => open(null)}
+            className="flex items-center gap-1 border-b border-border px-3 py-1.5 text-left text-xs text-accent"
+          >
+            <ArrowLeft size={12} aria-hidden="true" /> Folders
+          </button>
+        )}
         {openFile ? (
           <SatelliteFilePreview name={name} path={openFile} />
         ) : (

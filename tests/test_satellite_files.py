@@ -173,6 +173,10 @@ async def test_a_large_read_fits_the_link_once(
     (shared / "photo.png").write_bytes(PNG + b"\0" * 4_500_000)
     photo = await client.get(BASE + "/mac/raw", params={"path": str(shared / "photo.png")})
     assert photo.status_code == 200 and len(photo.content) == len(PNG) + 4_500_000
+    # A text file too: read_file would send it twice, over the frame.
+    (shared / "log.txt").write_text("x" * 4_500_000, encoding="utf-8")
+    text = await client.get(BASE + "/mac/read", params={"path": str(shared / "log.txt")})
+    assert text.status_code == 200 and len(text.json()["content"]) == 4_500_000
 
 
 @pytest.mark.parametrize(
@@ -197,6 +201,8 @@ async def test_failures_become_answers_the_page_shows(
     monkeypatch.setattr(reading, "read", fail)
     answer = await client.get(BASE + "/mac/list", params={"path": str(shared)})
     assert answer.status_code == code and answer.json()["detail"] == str(raised)
+    roots = await client.get(BASE + "/mac/roots")
+    assert roots.status_code == code and roots.json()["detail"] == str(raised)
 
 
 async def test_an_answer_over_any_satellite_s_limit_is_refused(

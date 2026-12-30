@@ -18,6 +18,7 @@ from precursor.backend.schemas.satellite_files import (
     SatelliteDirRead,
     SatelliteFileRead,
     SatelliteFilesItem,
+    SatelliteRoot,
 )
 from precursor.backend.services.satellites import reading
 from precursor.backend.services.satellites.hub import get_hub
@@ -60,9 +61,31 @@ async def list_dir(name: str, path: str) -> SatelliteDirRead:
     return _parse(SatelliteDirRead, await reading.read(name, "list_dir", {"path": path}))
 
 
-async def read_text(name: str, path: str) -> SatelliteFileRead:
+async def roots(name: str) -> list[SatelliteRoot]:
+    """What it shares, with the typed failures of the other reads (its refusal, a timeout)."""
+    from precursor.backend.services.satellites.shares import _roots
+
     await check(name)
-    return _parse(SatelliteFileRead, await reading.read(name, "read_file", {"path": path}))
+    payload = await reading.read(name, "list_roots")
+    try:
+        return [
+            SatelliteRoot(path=r.path, write=r.write, commands=r.commands) for r in _roots(payload)
+        ]
+    except ValueError as exc:
+        raise reading.ReadFailed("The satellite's answer couldn't be read.") from exc
+
+
+async def read_text(name: str, path: str) -> SatelliteFileRead:
+    """A text file, through ``read_bytes``: ``read_file`` sends its text twice (as
+    JSON text and structured), which crosses the link's frame from about 4 MB."""
+    data, answer = await read_bytes(name, path)
+    return SatelliteFileRead(
+        path=answer.path,
+        size=answer.size,
+        offset=answer.offset,
+        content=data.decode("utf-8", errors="replace"),
+        truncated=answer.truncated,
+    )
 
 
 async def read_bytes(name: str, path: str) -> tuple[bytes, SatelliteBytes]:

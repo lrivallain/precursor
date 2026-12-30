@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseWsRoute } from "./routes";
+import { isEditable } from "./workspaceFileTypes";
 import {
+  FolderRequests,
   baseName,
   childPath,
   foldersTo,
@@ -49,5 +51,31 @@ describe("satellite URLs", () => {
   it("fetch a file's bytes, inline or to download", () => {
     expect(satelliteRawUrl("mac", "/a/b.png")).toBe("/api/satellite-files/mac/raw?path=%2Fa%2Fb.png");
     expect(satelliteRawUrl("mac", "/a/b.png", true)).toMatch(/&download=true$/);
+  });
+});
+
+describe("a satellite's dotfiles", () => {
+  it("read as text by their own name, whatever the separator", () => {
+    expect(isEditable(baseName("/Users/me/project/.gitignore"))).toBe(true);
+    expect(isEditable(baseName("C:\\project\\.env"))).toBe(true);
+  });
+});
+
+describe("FolderRequests", () => {
+  it("drops a listing that comes back after a Reload", () => {
+    const requests = new FolderRequests();
+    const old = requests.begin("/a");
+    expect(old).not.toBeNull();
+    expect(requests.begin("/a")).toBeNull(); // asked once
+    requests.reset(); // Reload
+    const fresh = requests.begin("/a");
+    expect(fresh).not.toBeNull();
+    // The old answer, late: dropped, and its failure can't unmark the new one.
+    expect(requests.isCurrent(old!)).toBe(false);
+    requests.failed(old!, "/a");
+    expect(requests.begin("/a")).toBeNull();
+    expect(requests.isCurrent(fresh!)).toBe(true);
+    requests.failed(fresh!, "/a");
+    expect(requests.begin("/a")).not.toBeNull(); // a failure asks again
   });
 });

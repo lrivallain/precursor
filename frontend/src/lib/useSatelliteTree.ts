@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { foldersTo, satelliteFilesApi, type SatelliteDirEntry } from "./satelliteFiles";
+import {
+  FolderRequests,
+  foldersTo,
+  satelliteFilesApi,
+  type SatelliteDirEntry,
+} from "./satelliteFiles";
 
 /** One folder of a satellite as the tree has it: listed on demand, one level. */
 export interface SatelliteFolder {
@@ -28,21 +33,25 @@ export function useSatelliteTree(name: string, openFile: string | null): Satelli
   const [folders, setFolders] = useState<Record<string, SatelliteFolder>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [generation, setGeneration] = useState(0);
-  const requested = useRef(new Set<string>());
+  const requests = useRef(new FolderRequests());
 
   const load = useCallback(
     (dir: string) => {
-      if (requested.current.has(dir)) return;
-      requested.current.add(dir);
+      const tree = requests.current.begin(dir);
+      if (tree === null) return;
       setFolders((f) => ({ ...f, [dir]: { entries: null, truncated: false, error: null } }));
+      // An answer for a tree a Reload replaced is dropped, not written over the new one.
       satelliteFilesApi.listDir(name, dir).then(
-        (read) =>
+        (read) => {
+          if (!requests.current.isCurrent(tree)) return;
           setFolders((f) => ({
             ...f,
             [dir]: { entries: read.entries, truncated: read.truncated, error: null },
-          })),
+          }));
+        },
         (err: unknown) => {
-          requested.current.delete(dir); // opened again, it tries again
+          if (!requests.current.isCurrent(tree)) return;
+          requests.current.failed(tree, dir);
           setFolders((f) => ({ ...f, [dir]: { entries: [], truncated: false, error: message(err) } }));
         },
       );
@@ -52,7 +61,7 @@ export function useSatelliteTree(name: string, openFile: string | null): Satelli
 
   useEffect(() => {
     let live = true;
-    requested.current = new Set();
+    requests.current.reset();
     setRoots(null);
     setRootsError(null);
     setFolders({});
