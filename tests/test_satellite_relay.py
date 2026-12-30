@@ -169,6 +169,7 @@ async def test_a_request_sent_again_in_its_session_runs_the_call_once(
         return types.CallToolResult(content=[types.TextContent(type="text", text="ok")])
 
     monkeypatch.setattr(relay, "call", fake_call)
+    monkeypatch.setattr(relay, "_calls", relay._Calls())
     params = types.CallToolRequestParams(name="run_command", arguments={"command": "make"})
     first = asyncio.create_task(relay._call_tool(_ctx("s1"), params))
     again = asyncio.create_task(relay._call_tool(_ctx("s1"), params))
@@ -180,7 +181,36 @@ async def test_a_request_sent_again_in_its_session_runs_the_call_once(
     results = await asyncio.gather(first, again, other, bare)
     assert [_text(r) for r in results] == ["ok"] * 4
     assert runs == ["run_command"] * 3
-    assert not relay._inflight
+    # Sent again after it ended (its response was lost): the same result.
+    assert _text(await relay._call_tool(_ctx("s1"), params)) == "ok"
+    assert runs == ["run_command"] * 3
+
+
+async def test_a_late_retry_never_runs_the_call_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    runs: list[int] = []
+
+    async def fake_call(name: str, tool: str, args: dict[str, Any]) -> types.CallToolResult:
+        runs.append(len(runs))
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=f"run {len(runs)}")]
+        )
+
+    monkeypatch.setattr(relay, "call", fake_call)
+    monkeypatch.setattr(relay, "_calls", relay._Calls())
+    monkeypatch.setattr(relay, "_MAX_RESULTS", 1)
+    params = types.CallToolRequestParams(name="run_command", arguments={"command": "make"})
+    assert _text(await relay._call_tool(_ctx("s1", 1), params)) == "run 1"
+    assert _text(await relay._call_tool(_ctx("s1", 2), params)) == "run 2"
+    # The first result gave way to the newer one, but its call is still known.
+    late = await relay._call_tool(_ctx("s1", 1), params)
+    assert late.is_error and "already ran" in _text(late)
+    assert _text(await relay._call_tool(_ctx("s1", 2), params)) == "run 2"
+    monkeypatch.setattr(relay, "_RESULT_SECONDS", 0)
+    assert "already ran" in _text(await relay._call_tool(_ctx("s1", 2), params))
+    assert runs == [0, 1]
+    # Once its session can no longer exist, the request id is forgotten.
+    monkeypatch.setattr(relay, "_SESSION_IDLE_SECONDS", 0)
+    assert _text(await relay._call_tool(_ctx("s1", 1), params)) == "run 3"
 
 
 async def test_a_real_client_session_is_told_apart_by_its_header(

@@ -20,7 +20,10 @@ import hashlib
 import hmac
 import logging
 import secrets
+import time
+from collections import OrderedDict
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any
 
 import mcp_types as types
@@ -43,9 +46,17 @@ _SECRET = secrets.token_bytes(32)
 # of its live session, which a long workflow step may hold for hours. It is
 # also how long a session its client never closed (a crashed CLI) is kept.
 _SESSION_IDLE_SECONDS = 24 * 3600
-# A request id seen twice in one MCP session waits for the first call:
-# (MCP session id, satellite, JSON-RPC request id) -> the call.
-_inflight: dict[tuple[str, str, Any], asyncio.Task[types.CallToolResult]] = {}
+# A request sent again in one MCP session (a client retrying after a lost
+# response) never runs twice: its call is remembered, first with its result,
+# then as a "ran already" mark, for as long as the session may live.
+_RESULT_SECONDS = 15 * 60
+_MAX_RESULTS = 200  # results may be large: the oldest give way to a mark
+_MAX_SEEN = 10_000
+_RAN_ALREADY = (
+    "This call already ran on the satellite, and its result is no longer kept. "
+    "Precursor doesn't run it again: check its outcome on the satellite."
+)
+Key = tuple[str, str, Any]  # (MCP session id, satellite, JSON-RPC request id)
 
 
 def relay_token(name: str) -> str:
@@ -129,7 +140,7 @@ async def call(name: str, tool: str, arguments: dict[str, Any]) -> types.CallToo
     return _error(f"{name}.{tool} gave an answer that isn't a tool result.")
 
 
-def _repeat_key(ctx: Any, name: str) -> tuple[str, str, Any] | None:
+def _repeat_key(ctx: Any, name: str) -> Key | None:
     """What tells a request sent again from a new one: its MCP session and id.
 
     The SDK builds a fresh ``ServerSession`` per request, so the session is
@@ -146,15 +157,67 @@ def _repeat_key(ctx: Any, name: str) -> tuple[str, str, Any] | None:
 async def _call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
     name = _satellite(ctx)
     key = _repeat_key(ctx, name)
-    task = _inflight.get(key) if key is not None else None
+    seen = _calls.get(key) if key is not None else None
+    if seen is not None and seen.task is None:
+        return _ran_already()
+    task = seen.task if seen is not None else None
     if task is None:
         task = asyncio.create_task(call(name, params.name, dict(params.arguments or {})))
         if key is not None:
-            _inflight[key] = task
-            task.add_done_callback(lambda _done: _inflight.pop(key, None))
+            _calls.add(key, task)
     # Shielded: the call isn't cancelled with one of the requests waiting on it.
     # Stopping an agent doesn't stop a command already sent: it runs to its end.
     return await asyncio.shield(task)
+
+
+@dataclass
+class _Seen:
+    task: asyncio.Task[types.CallToolResult] | None  # ``None`` once only marked
+    done_at: float | None = None
+
+
+class _Calls:
+    """Calls by request: the one running, its result for a while, then a mark."""
+
+    def __init__(self) -> None:
+        self._seen: OrderedDict[Key, _Seen] = OrderedDict()
+
+    def __len__(self) -> int:
+        return len(self._seen)
+
+    def get(self, key: Key) -> _Seen | None:
+        self._prune()
+        return self._seen.get(key)
+
+    def add(self, key: Key, task: asyncio.Task[types.CallToolResult]) -> None:
+        seen = _Seen(task)
+        self._seen[key] = seen
+        task.add_done_callback(lambda _done: setattr(seen, "done_at", time.monotonic()))
+
+    def _prune(self) -> None:
+        now = time.monotonic()
+        done = [(k, s) for k, s in self._seen.items() if s.done_at is not None]
+        kept = 0
+        for key, seen in reversed(done):  # newest first
+            age = now - (seen.done_at or now)
+            if age > _SESSION_IDLE_SECONDS:
+                del self._seen[key]  # its session is gone: nothing can send it again
+            elif seen.task is not None:
+                kept += 1
+                if age > _RESULT_SECONDS or kept > _MAX_RESULTS:
+                    seen.task = None
+        while len(self._seen) > _MAX_SEEN:
+            oldest = next(iter(self._seen))
+            if self._seen[oldest].done_at is None:
+                break  # still running: never forgotten
+            del self._seen[oldest]
+
+
+_calls = _Calls()
+
+
+def _ran_already() -> types.CallToolResult:
+    return _error(_RAN_ALREADY)
 
 
 def build_server() -> Server[Any]:
