@@ -144,12 +144,33 @@ and parked approvals.
     that area but cannot call it. The gateway shows what each satellite
     shares, read only, from its `hello`. Added with issue #719.
 
-    The gateway's UI on the laptop shows the area inside its Settings, in a
-    frame (the area allows exactly that origin to frame it, and no other).
-    The frame's page and API stay the satellite's, so the gateway's scripts
-    still can't call it; what the frame gives up is protection against
-    clickjacking by that page (see Consequences). Chosen by the maintainer
-    for a settings tab rather than a separate window.
+    *Amended with issue #726.* The gateway's UI on the laptop gets a native
+    **This satellite** tab, built with its own components, and the
+    satellite's API is split by what a change can do:
+
+    - **Read** (link state, shared folders, rights, limits) and **narrow**
+      are answered by the satellite's proxy on the UI's origin, never
+      relayed. Whatever the gateway runs there (its bundle, its plugins, its
+      canvases) can use them: reading tells it nothing `list_roots` doesn't,
+      and narrowing can only take rights away.
+    - **Widen** can only be *proposed* from the UI's origin. The satellite
+      shows the exact change in a confirmation window of its own (its page,
+      on its own origin, top-level, not frameable), whose Approve button
+      waits a moment after the window gets focus. The gateway can propose,
+      never approve.
+
+    Narrow and widen are judged by **effective** rights, not by the edit:
+    a change narrows only when no path ends up readable, writable or open to
+    commands that wasn't before, and no limit goes up; anything else widens,
+    and so does resuming. The deepest shared folder decides a path's rights,
+    so removing a read-only folder nested in a writable one *widens* (its
+    contents become writable) and needs approval, although it looks like a
+    removal. Pausing, turning a right off and lowering a limit always narrow;
+    removing a folder narrows unless a more permissive shared folder holds it.
+
+    The satellite's own area stays, for use outside the UI and in Precursor
+    Manager. It is no longer shown in a frame of the gateway's UI (#725 did,
+    which gave up protection against clickjacking).
 
 ## Consequences
 
@@ -166,22 +187,22 @@ and parked approvals.
 - The satellite's own area (§16) is a second origin on the laptop. A browser
   can't hand a page a chosen folder's path, so the web page takes typed paths;
   the same page opened in Precursor Manager adds a native folder picker.
-- Framed in the gateway UI's Settings, the area can be clickjacked by a
-  compromised gateway: its page could hide the frame under a decoy and have
-  the user's clicks turn on a folder's commands and save. The gateway still
-  can't change the policy on its own, and every change is visible in the
-  area afterwards. A user who wants none of this opens the area in its own
-  window (Settings links to it, and Precursor Manager opens it natively),
-  where no other page can frame it.
+- A compromised gateway can read what a satellite shares and narrow it (or
+  pause it) without asking: an annoyance, never an exposure. It can also open
+  confirmation windows at will; it can't approve them, and their Approve
+  button ignores a click timed to their opening.
+- Until #726 ships, the area is framed in Settings (#725) and can be
+  clickjacked by a compromised gateway's page; its own window and Precursor
+  Manager aren't exposed to that.
 - With desktop capabilities free (§11), two satellites on one machine can
   collide. If that proves to be a problem in use, a machine-wide lock like
   `claim_data_dir` can be added later.
 
 ## Open questions
 
-- Whether the gateway can propose a change to a satellite's policy that the
-  satellite's user accepts locally (decision 16 gives that acceptance its
-  place: the satellite's own area).
+- Whether a widening's confirmation should also be offered as a native
+  dialog on the satellite's machine (decision 16 settles it as a window of
+  the satellite's own page).
 - Whether the gateway's own machine needs a satellite at all (its local tools
   already run in-process), for example to run them with fewer rights.
 - How the satellite gets its tunnel connect token without the user copying it:
