@@ -51,6 +51,7 @@ from precursor.backend.services.agents.directives import (
     RESULT_SUMMARY_CAP,
     strip_control_directives,
 )
+from precursor.backend.services.work_dirs import agent_dir_in_use
 
 if TYPE_CHECKING:
     from precursor.backend.services.agents.manager import AgentManager
@@ -310,6 +311,18 @@ async def rewind(
     mode: AgentRewindMode = "conversation",
 ) -> AgentRewindResult:
     """Drop the prompt ``event_id`` and everything after it from the current session."""
+    agent = await manager._load(agent_id)
+    if agent is None:
+        raise RewindError("Agent not found.", status_code=404)
+    # The run stays idle throughout, so only this keeps the folder sweep off
+    # the files a "conversation-and-files" rewind restores.
+    async with agent_dir_in_use(agent.public_id):
+        return await _rewind_held(manager, agent_id, event_id, mode)
+
+
+async def _rewind_held(
+    manager: AgentManager, agent_id: int, event_id: str, mode: AgentRewindMode
+) -> AgentRewindResult:
     target = await _prepare(manager, agent_id, event_id)
     files = mode == "conversation-and-files"
     if files and not target.file_tracking:

@@ -204,7 +204,7 @@ Poll cadences: `PRECURSOR_TOOL_RESULT_RETENTION_POLL_SECONDS`,
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `PRECURSOR_WORK_DIR_RETENTION_DAYS` | `30` | In the [working folder](/features/storage#working-folders) of an agent that isn't running, delete each file or folder not created or modified for this many days. `0` keeps them. A deleted agent's folder goes a week after its last change either way; MCP servers' folders are never swept. Runs with the agent-timeline sweep. |
+| `PRECURSOR_WORK_DIR_RETENTION_DAYS` | `30` | In the [working folder](/features/storage#working-folders) of an agent that isn't running, delete each file or folder not created or modified for this many days. `0` keeps them. A deleted agent's folder goes a week after the sweep first finds its agent gone either way; MCP servers' folders are never swept. Runs with the agent-timeline sweep. |
 
 ## Precursor IQ
 

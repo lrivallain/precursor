@@ -91,6 +91,11 @@ async def _agents(*statuses: str, older_run: str | None = None) -> list[str]:
         return [row.public_id for row in rows]
 
 
+def _seen_orphaned(folder: Path) -> None:
+    """As if an earlier sweep had first found ``folder`` orphaned 40 days ago."""
+    _write(folder / work_dirs._ORPHAN_MARKER, old=True)
+
+
 def _link(link: Path, target: Path) -> None:
     link.parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
@@ -144,6 +149,7 @@ async def test_sweep_removes_deleted_agents_and_stale_entries(tmp_path: Path) ->
     settings = _settings(tmp_path)
     agents = tmp_path / "work" / "agents"
     gone = _write(agents / "deleted-agent" / "a.txt", old=True)
+    _seen_orphaned(gone.parent)
     recent_orphan = _write(agents / "maybe-other-db" / "a.txt")
     old = _write(agents / done / "out" / "old.png", old=True)
     old_file = _write(agents / done / "old.txt", old=True)
@@ -153,11 +159,12 @@ async def test_sweep_removes_deleted_agents_and_stale_entries(tmp_path: Path) ->
     mcp_old = _write(tmp_path / "work" / "mcp" / "server" / "state.json", old=True)
 
     preview = await prune_work_dirs(dry_run=True, settings=settings)
-    assert (preview.rows, preview.bytes) == (3, 30)
+    # The orphan's marker file counts as one of them.
+    assert (preview.rows, preview.bytes) == (4, 40)
     assert gone.exists() and old.exists()
 
     result = await prune_work_dirs(settings=settings)
-    assert result.rows == 3
+    assert result.rows == 4
     assert not gone.parent.exists()
     assert recent_orphan.exists()  # a week's grace: maybe another database
     assert not old.parent.exists() and not old_file.exists()
@@ -170,10 +177,11 @@ async def test_zero_retention_keeps_files_but_drops_deleted_agents(tmp_path: Pat
     (done,) = await _agents("completed")
     agents = tmp_path / "work" / "agents"
     gone = _write(agents / "deleted-agent" / "a.txt", old=True)
+    _seen_orphaned(gone.parent)
     old = _write(agents / done / "old.txt", old=True)
 
     result = await prune_work_dirs(settings=_settings(tmp_path, days=0))
-    assert result.rows == 1
+    assert result.rows == 2  # the file and the orphan marker
     assert not gone.exists() and old.exists()
 
 
@@ -319,3 +327,46 @@ async def test_a_turn_in_setup_keeps_the_folder(tmp_path: Path) -> None:
     # Released after the commit: the plan made during the setup still skips it.
     assert work_dirs._apply(plan, dry_run=False).rows == 0
     assert old.exists()
+
+
+async def test_an_old_folder_of_another_database_waits_a_week(tmp_path: Path) -> None:
+    # Started once on another database: this agent's folder is old, but its
+    # agent was only just found missing.
+    await _agents("completed")
+    other = _write(tmp_path / "work" / "agents" / "from-the-real-db" / "a.txt", old=True)
+    settings = _settings(tmp_path, days=0)
+
+    assert (await prune_work_dirs(dry_run=True, settings=settings)).rows == 0
+    assert not (other.parent / work_dirs._ORPHAN_MARKER).exists()  # a preview marks nothing
+    assert (await prune_work_dirs(settings=settings)).rows == 0
+    assert other.exists() and (other.parent / work_dirs._ORPHAN_MARKER).exists()
+    _seen_orphaned(other.parent)  # a week and more later
+    assert (await prune_work_dirs(settings=settings)).rows == 2
+    assert not other.parent.exists()
+
+
+async def test_an_agent_that_turns_up_again_loses_its_orphan_mark(tmp_path: Path) -> None:
+    (agent,) = await _agents("completed")
+    folder = tmp_path / "work" / "agents" / agent
+    _seen_orphaned(folder)  # missing from the database the app ran on last week
+    await prune_work_dirs(settings=_settings(tmp_path, days=0))
+    assert folder.is_dir() and not (folder / work_dirs._ORPHAN_MARKER).exists()
+
+
+async def test_a_rewind_holds_the_folder(monkeypatch: Any) -> None:
+    from precursor.backend.services.agents import rewind
+
+    (agent,) = await _agents("completed")
+    seen: list[bool] = []
+
+    async def held(*_args: Any) -> Any:
+        seen.append(folder_name(agent) in work_dirs._active)
+        return "done"
+
+    class _Manager:
+        async def _load(self, _agent_id: int) -> Any:
+            return SimpleNamespace(public_id=agent)
+
+    monkeypatch.setattr(rewind, "_rewind_held", held)
+    assert await rewind.rewind(_Manager(), 1, "x") == "done"  # type: ignore[arg-type]
+    assert seen == [True] and folder_name(agent) not in work_dirs._active

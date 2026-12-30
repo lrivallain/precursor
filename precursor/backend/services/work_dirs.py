@@ -14,15 +14,15 @@ read ``.env`` and the relative defaults (``./precursor.db`` in a checkout) from
 it.
 
 :func:`prune_work_dirs` bounds the agents' side: it removes the folders of
-deleted agents a week after their last change, and in the others whatever
-nobody created or modified for
-``work_dir_retention_days``. MCP folders are left alone, since a server may keep
+deleted agents a week after it first finds them gone, and in the others
+whatever nobody created or modified for ``work_dir_retention_days``. MCP folders are left alone, since a server may keep
 its state there.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import os
@@ -287,9 +287,34 @@ def _drop_stale_entries(folder: Path, cutoff: float, dry_run: bool) -> SweepResu
     return result
 
 
-# A folder whose agent isn't in the database waits this long after its last
-# change: the app may have been started once on another database.
+# A folder whose agent isn't in the database waits this long after the sweep
+# first saw it so, whatever its files' age: the app may have been started once
+# on another database. The first sighting is a marker file in the folder (it
+# survives a restart); it goes again if the agent turns up.
 _ORPHAN_GRACE_DAYS = 7
+_ORPHAN_MARKER = ".precursor-orphaned"
+
+
+def _orphaned_since(folder: Path, dry_run: bool) -> float | None:
+    """When ``folder`` was first seen orphaned; marks it now on the first sighting."""
+    marker = folder / _ORPHAN_MARKER
+    try:
+        return marker.lstat().st_mtime
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+    if not dry_run:
+        try:
+            marker.touch()
+        except OSError:
+            return None
+    return time.time()
+
+
+def _forget_orphaned(folder: Path) -> None:
+    with contextlib.suppress(OSError):
+        (folder / _ORPHAN_MARKER).unlink()
 
 
 @dataclass(frozen=True)
@@ -298,7 +323,7 @@ class _Plan:
     orphans: list[Path]  # folders of agents that no longer exist
     idle: list[Path]  # folders of agents with no run in progress
     cutoff: float | None  # entries untouched since then are removed
-    orphan_cutoff: float  # orphans untouched since then are removed
+    orphan_cutoff: float  # orphans first seen before then are removed
 
 
 def _agent_folders(agents_dir: Path) -> dict[str, Path]:
@@ -351,8 +376,11 @@ def _sweep_folder(folder: Path, plan: _Plan, dry_run: bool, *, whole: bool) -> S
 def _apply(plan: _Plan, dry_run: bool) -> SweepResult:
     result = SweepResult()
     for folder in plan.orphans:
-        if _measure(folder).newest < plan.orphan_cutoff:
+        since = _orphaned_since(folder, dry_run)
+        if since is not None and since < plan.orphan_cutoff:
             result += _sweep_folder(folder, plan, dry_run, whole=True)
+    for folder in plan.idle:
+        _forget_orphaned(folder)
     if plan.cutoff is not None:
         for folder in plan.idle:
             result += _sweep_folder(folder, plan, dry_run, whole=False)

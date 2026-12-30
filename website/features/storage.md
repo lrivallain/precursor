@@ -37,7 +37,7 @@ They remove bulk, not meaning:
 - **Agents' working folders** — in the folder of an agent with no run in progress,
   each file or folder nobody created or modified within the window is deleted
   as a whole (a `node_modules` or a clone goes entirely or not at all). A
-  deleted agent's folder goes a week after its last change. Links are never
+  deleted agent's folder goes a week after the sweep first finds its agent gone. Links are never
   followed.
 
 ### Working folders
