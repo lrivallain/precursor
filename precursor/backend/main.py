@@ -67,6 +67,7 @@ from precursor.backend.routers import (
     reminders,
     remote,
     roles,
+    satellite_files,
     satellites,
     search,
     sessions,
@@ -483,6 +484,7 @@ def create_app() -> FastAPI:
         telemetry.router,
         remote.router,
         remote.public_router,
+        satellite_files.router,
         satellites.router,
         satellites.public_router,
     ):

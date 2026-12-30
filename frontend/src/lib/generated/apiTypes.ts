@@ -2231,6 +2231,34 @@ export interface RoleUpdate {
   system_prompt?: string | null;
 }
 
+export interface SatelliteDirEntry {
+  name: string;
+  type: "dir" | "file";
+  size: number | null;
+}
+
+/** One folder, one level: the satellite lists at most 500 entries. */
+export interface SatelliteDirRead {
+  path: string;
+  entries: SatelliteDirEntry[];
+  truncated: boolean;
+}
+
+/** A text file, up to the satellite's read limit (``truncated`` past it). */
+export interface SatelliteFileRead {
+  path: string;
+  size: number;
+  offset: number;
+  content: string;
+  truncated: boolean;
+}
+
+/** A paired satellite whose tools are on, as Files lists it. */
+export interface SatelliteFilesItem {
+  name: string;
+  online: boolean;
+}
+
 export interface SatellitePair {
   code: string;
   name: string;
@@ -2254,6 +2282,16 @@ export interface SatellitePairingRead {
   /** What to run on the satellite's machine, in order. */
   commands: string[];
   expires_at: string;
+}
+
+export interface SatelliteRoot {
+  path: string;
+  write: boolean;
+  commands: boolean;
+}
+
+export interface SatelliteRootsRead {
+  roots: SatelliteRoot[];
 }
 
 export interface SatelliteShare {
@@ -5158,6 +5196,46 @@ export interface Operations {
       name: string;
     };
     response: void;
+  };
+  "GET /api/satellite-files": {
+    response: SatelliteFilesItem[];
+  };
+  "GET /api/satellite-files/{name}/list": {
+    path: {
+      name: string;
+    };
+    query: {
+      /** An absolute path on the satellite. */
+      path: string;
+    };
+    response: SatelliteDirRead;
+  };
+  "GET /api/satellite-files/{name}/raw": {
+    path: {
+      name: string;
+    };
+    query: {
+      /** An absolute path on the satellite. */
+      path: string;
+      download?: boolean;
+    };
+    response: string;
+  };
+  "GET /api/satellite-files/{name}/read": {
+    path: {
+      name: string;
+    };
+    query: {
+      /** An absolute path on the satellite. */
+      path: string;
+    };
+    response: SatelliteFileRead;
+  };
+  "GET /api/satellite-files/{name}/roots": {
+    path: {
+      name: string;
+    };
+    response: SatelliteRootsRead;
   };
   "GET /api/search": {
     query?: {

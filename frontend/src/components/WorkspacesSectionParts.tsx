@@ -2,6 +2,8 @@ import { EmptyHero } from "./EmptyHero";
 import { WorkspaceList } from "./WorkspaceList";
 import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
 import { WorkspaceView } from "./WorkspaceView";
+import { SatelliteFilesView } from "./SatelliteFilesView";
+import { SatelliteList } from "./SatelliteList";
 import type { WorkspacesController } from "../lib/useWorkspacesController";
 
 // The workspaces section's pieces of the app shell. Each one renders into a
@@ -10,10 +12,10 @@ import type { WorkspacesController } from "../lib/useWorkspacesController";
 
 // The shared header's workspaces branch.
 export function WorkspacesHeader({ controller }: { controller: WorkspacesController }) {
-  const { activeWorkspace } = controller;
+  const { activeWorkspace, activeSatellite } = controller;
   return (
     <span className="truncate font-medium min-w-0 flex-1">
-      {activeWorkspace ? activeWorkspace.name : "Workspaces"}
+      {activeSatellite ? `${activeSatellite} (satellite)` : activeWorkspace ? activeWorkspace.name : "Workspaces"}
     </span>
   );
 }
@@ -28,6 +30,9 @@ export function WorkspacesMain({ controller }: { controller: WorkspacesControlle
     loadWorkspaces,
     setActiveWorkspaceId,
   } = controller;
+  if (controller.activeSatellite) {
+    return <SatelliteFilesView key={controller.activeSatellite} name={controller.activeSatellite} />;
+  }
   return workspaces === null ? (
     <EmptyHero label="Loading workspaces…" />
   ) : activeWorkspace ? (
@@ -80,8 +85,11 @@ export function WorkspacesSidebarList({ controller }: { controller: WorkspacesCo
   return (
     <WorkspaceList
       workspaces={workspaces}
-      activeId={activeWorkspaceId}
+      activeId={controller.activeSatellite ? null : activeWorkspaceId}
       onSelect={handleSelectWorkspace}
+      satellites={
+        <SatelliteList active={controller.activeSatellite} onSelect={controller.handleSelectSatellite} />
+      }
     />
   );
 }

@@ -9,6 +9,7 @@ search must not stall the link's heartbeat.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import fnmatch
 import os
@@ -58,22 +59,43 @@ def _list_dir(policy: Policy, path: str) -> dict[str, Any]:
     return {"path": str(target), "entries": entries, "truncated": len(children) > _MAX_ENTRIES}
 
 
-def _read_file(policy: Policy, path: str, offset: int, max_bytes: int | None) -> dict[str, Any]:
+def _slice(
+    policy: Policy, path: str, offset: int, max_bytes: int | None
+) -> tuple[Path, int, bytes, bool]:
+    """A file's bytes from ``offset``, up to the policy's limit: (file, offset, data, cut)."""
     target = locate(policy, path)
     if not target.is_file():
         raise PolicyError(f"{path} is not a file.")
     if max_bytes is not None and max_bytes < 1:
         raise PolicyError("max_bytes must be at least 1.")
     cap = min(max_bytes or policy.max_read_bytes, policy.max_read_bytes)
+    start = max(offset, 0)
     with target.open("rb") as handle:
-        handle.seek(max(offset, 0))
+        handle.seek(start)
         data = handle.read(cap + 1)
+    return target, start, data[:cap], len(data) > cap
+
+
+def _read_file(policy: Policy, path: str, offset: int, max_bytes: int | None) -> dict[str, Any]:
+    target, start, data, cut = _slice(policy, path, offset, max_bytes)
     return {
         "path": str(target),
         "size": target.stat().st_size,
-        "offset": max(offset, 0),
-        "content": data[:cap].decode("utf-8", errors="replace"),
-        "truncated": len(data) > cap,
+        "offset": start,
+        "content": data.decode("utf-8", errors="replace"),
+        "truncated": cut,
+    }
+
+
+def _read_bytes(policy: Policy, path: str, offset: int, max_bytes: int | None) -> dict[str, Any]:
+    """Any file, as base64: what the gateway's Files shows an image or a PDF with."""
+    target, start, data, cut = _slice(policy, path, offset, max_bytes)
+    return {
+        "path": str(target),
+        "size": target.stat().st_size,
+        "offset": start,
+        "base64": base64.b64encode(data).decode("ascii"),
+        "truncated": cut,
     }
 
 
@@ -227,6 +249,13 @@ def build_server(data_dir: str | Path) -> MCPServer:
     async def read_file(path: str, offset: int = 0, max_bytes: int | None = None) -> dict[str, Any]:
         """Read a text file from a shared folder, from ``offset``, up to the policy's limit."""
         return await anyio.to_thread.run_sync(_read_file, load(data_dir), path, offset, max_bytes)
+
+    @mcp.tool(annotations=_READ)
+    async def read_bytes(
+        path: str, offset: int = 0, max_bytes: int | None = None
+    ) -> dict[str, Any]:
+        """Read any file from a shared folder as base64 (an image, a PDF), up to the limit."""
+        return await anyio.to_thread.run_sync(_read_bytes, load(data_dir), path, offset, max_bytes)
 
     @mcp.tool(annotations=_READ)
     async def search_files(

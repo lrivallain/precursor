@@ -291,7 +291,7 @@ the link is up, for Manager), `runtime.json` while it runs (its local URL), and
 | `roots[].write` | `false` | `write_file` may create or (with `overwrite`) replace files there. |
 | `roots[].commands` | `false` | `run_command` may run a shell command there, on the host. The root is only its working folder: the command itself can reach anything the user can. |
 | `command_timeout_seconds` | `120` | Longest a command may run (1 to 3600). |
-| `max_read_bytes` | `1000000` | Largest read, and largest file searched (1000 to 5000000). |
+| `max_read_bytes` | `1000000` | Largest read (also what Files shows of a file, and downloads), and largest file searched (1000 to 5000000). |
 | `max_write_bytes` | `1000000` | Largest file written (1000 to 5000000). |
 
 An unknown key is an error, not ignored. The satellite's own area,

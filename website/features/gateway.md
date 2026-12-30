@@ -10,8 +10,9 @@ tools of your laptop whenever it is on.
 ::: warning Experimental
 Satellites ([#701](https://github.com/lrivallain/precursor/issues/701),
 [#702](https://github.com/lrivallain/precursor/issues/702)) are new. Their
-folders in Files and agents run on them
-([#703](https://github.com/lrivallain/precursor/issues/703)) come later.
+folders can be [browsed in Files](/features/workspaces#a-satellite-s-folders);
+agents run on them ([#703](https://github.com/lrivallain/precursor/issues/703))
+come later.
 :::
 
 ## What runs where
@@ -141,7 +142,8 @@ new one), through a backup and [`precursor restore`](/features/restore).
    it is connected. A turn sees its tools. Reading and searching are marked
    read-only; writing a file and running a command are not, so they go through
    your [approval](/features/approvals) policy like any tool that changes
-   something.
+   something. **Files** lists it under **Satellites**: its shared folders,
+   [read only](/features/workspaces#a-satellite-s-folders).
 
 ### The laptop's own window on the gateway
 

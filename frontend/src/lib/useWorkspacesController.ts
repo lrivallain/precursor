@@ -8,6 +8,7 @@ import {
   type WsDiscussionRef,
   type WsRoute,
 } from "./routes";
+import { SATELLITE_SLUG, satelliteFilesUrl } from "./satelliteFiles";
 import { useRouteSource } from "./useRoute";
 import type { Workspace } from "./types";
 import { workspaceFileUrl, type OpenWorkspaceFileDetail } from "./workspaceLink";
@@ -33,6 +34,9 @@ export interface WorkspacesController {
   workspaceInitialPath: string | null;
   loadWorkspaces: () => Promise<Workspace[]>;
   handleSelectWorkspace: (ws: Workspace) => void;
+  /** The satellite whose shared folders are open in Files (#703), if any. */
+  activeSatellite: string | null;
+  handleSelectSatellite: (name: string) => void;
   /** `discussion` undefined keeps the open one while the workspace stays the same. */
   navigateWorkspace: (
     slug: string | null,
@@ -84,6 +88,7 @@ export function useWorkspacesController(
   // The route path only applies to the workspace named in the URL.
   const workspaceInitialPath =
     activeWorkspace && activeWorkspace.slug === wsRoute.slug ? wsRoute.path : null;
+  const activeSatellite = wsRoute.slug === SATELLITE_SLUG ? wsRoute.path : null;
 
   async function loadWorkspaces(): Promise<Workspace[]> {
     const list = await api.workspaces.list();
@@ -100,6 +105,8 @@ export function useWorkspacesController(
       const fromRoute = wsRoute.slug
         ? list.find((w) => w.slug === wsRoute.slug)
         : undefined;
+      // A satellite's folders open on their own: no workspace is picked for them.
+      if (wsRoute.slug === SATELLITE_SLUG) return;
       setActiveWorkspaceId((id) => id ?? fromRoute?.id ?? list[0].id);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,6 +125,13 @@ export function useWorkspacesController(
   // consults the URL on a cold start: by the time a chip is clicked the list
   // is usually loaded and an active workspace already picked. pushState (not
   // replace) so Back returns to the discussion.
+  function handleSelectSatellite(name: string): void {
+    closeMobileNav();
+    setActiveWorkspaceId(null);
+    route.navigate(satelliteFilesUrl(name, null), { replace: true });
+    setWsRoute({ open: true, slug: SATELLITE_SLUG, path: name, discussion: null });
+  }
+
   function openFile({ slug, path, discussion, replace }: OpenWorkspaceFileDetail): void {
     void (async () => {
       const url = workspaceFileUrl(slug, path, discussion);
@@ -159,6 +173,8 @@ export function useWorkspacesController(
     workspaceInitialPath,
     loadWorkspaces,
     handleSelectWorkspace,
+    activeSatellite,
+    handleSelectSatellite,
     navigateWorkspace,
     closeRoute,
     syncFromRoute,
