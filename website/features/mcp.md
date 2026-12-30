@@ -34,7 +34,11 @@ Enabling a server runs a host-dependency **preflight** (Docker, `npx`). With the
 agenda, Teams transcript import) are hidden.
 
 You can add **your own** servers (stdio or streamable HTTP). Plugins can
-contribute servers too, such as Kanban's `kanban.board`. An HTTP server can be
+contribute servers too, such as Kanban's `kanban.board`. A stdio server you add starts
+in its own [working folder](/features/storage#working-folders),
+`<data dir>/work/mcp/<server>-<hash>/`, so a relative path in its arguments or in
+the files it writes resolves there; give absolute paths for anything
+elsewhere. An HTTP server can be
 on another machine: an [always-on gateway](/features/gateway) uses one to reach
 a laptop's tools.
 

@@ -16,6 +16,7 @@ from precursor.backend.models import AgentRun
 from precursor.backend.services.definitions import overlay as definition_overlay
 from precursor.backend.services.definitions import trust as definition_trust
 from precursor.backend.services.events import publish_agent_changed
+from precursor.backend.services.work_dirs import agent_dir_in_use
 
 if TYPE_CHECKING:
     from precursor.backend.services.agents.manager import AgentManager
@@ -73,32 +74,33 @@ class TurnDispatcher:
             # replace them rather than piling up beside stale ones. Scoped to the
             # run, so a concurrent workflow's blackboard is untouched.
             await m._clear_artifacts(run.id)
-            live = await m._ensure_live(agent, run)
-            # A step that named a server it couldn't sign in to must not run: the
-            # agent would answer from its own knowledge and the workflow would
-            # record that as a success. Park it so the run pauses on the sign-in.
-            blocked_on = m._blocked_on_missing_auth(agent, live)
-            if blocked_on:
-                await m._block_turn(run.id, blocked_on)
-                return
-            await m._permissions.release_parked_turn(agent_id, live)
-            await m._model_selection.sync_selected_model(agent, run)
-            live.approval_policy = await m._approval_policy(agent, run)
-            prompt = (agent.task_prompt or "").strip() or None
-            live.pending_prompt = prompt
-            live.pending_answer = None
-            # Fresh human intent → reset the autonomy budget and stall tracking so
-            # the objective run starts from a clean step count.
-            live.stall_count = 0
-            live.last_progress = None
-            await m._patch_run(
-                run.id,
-                status="running",
-                error=None,
-                active_prompt=prompt,
-                step_count=0,
-                blocked_question=None,
-            )
+            async with agent_dir_in_use(agent.public_id):
+                live = await m._ensure_live(agent, run)
+                # A step that named a server it couldn't sign in to must not run: the
+                # agent would answer from its own knowledge and the workflow would
+                # record that as a success. Park it so the run pauses on the sign-in.
+                blocked_on = m._blocked_on_missing_auth(agent, live)
+                if blocked_on:
+                    await m._block_turn(run.id, blocked_on)
+                    return
+                await m._permissions.release_parked_turn(agent_id, live)
+                await m._model_selection.sync_selected_model(agent, run)
+                live.approval_policy = await m._approval_policy(agent, run)
+                prompt = (agent.task_prompt or "").strip() or None
+                live.pending_prompt = prompt
+                live.pending_answer = None
+                # Fresh human intent → reset the autonomy budget and stall tracking so
+                # the objective run starts from a clean step count.
+                live.stall_count = 0
+                live.last_progress = None
+                await m._patch_run(
+                    run.id,
+                    status="running",
+                    error=None,
+                    active_prompt=prompt,
+                    step_count=0,
+                    blocked_question=None,
+                )
             await publish_agent_changed(
                 agent_session_id=agent_id,
                 topic_id=agent.topic_id,
@@ -126,24 +128,25 @@ class TurnDispatcher:
             run = await m._resolve_run(agent_id)
             if run is None:
                 return
-            live = await m._ensure_live(agent, run)
-            await m._model_selection.sync_selected_model(agent, run)
-            live.approval_policy = await m._approval_policy(agent, run)
-            prompt = text.strip() or None
-            live.pending_prompt = prompt
-            live.pending_answer = None
-            # A human message is fresh intent: reset the autonomy budget and, if
-            # the agent had parked itself with a question, clear that block — this
-            # message is the answer that unsticks it.
-            live.stall_count = 0
-            live.last_progress = None
-            await m._patch_run(
-                run.id,
-                status="running",
-                active_prompt=prompt,
-                step_count=0,
-                blocked_question=None,
-            )
+            async with agent_dir_in_use(agent.public_id):
+                live = await m._ensure_live(agent, run)
+                await m._model_selection.sync_selected_model(agent, run)
+                live.approval_policy = await m._approval_policy(agent, run)
+                prompt = text.strip() or None
+                live.pending_prompt = prompt
+                live.pending_answer = None
+                # A human message is fresh intent: reset the autonomy budget and, if
+                # the agent had parked itself with a question, clear that block — this
+                # message is the answer that unsticks it.
+                live.stall_count = 0
+                live.last_progress = None
+                await m._patch_run(
+                    run.id,
+                    status="running",
+                    active_prompt=prompt,
+                    step_count=0,
+                    blocked_question=None,
+                )
             await publish_agent_changed(
                 agent_session_id=agent_id,
                 topic_id=agent.topic_id,
@@ -173,12 +176,13 @@ class TurnDispatcher:
         if not prompt:
             return
         try:
-            live = await m._ensure_live(agent, run)
-            await m._model_selection.sync_selected_model(agent, run)
-            live.approval_policy = await m._approval_policy(agent, run)
-            live.pending_prompt = prompt
-            live.pending_answer = None
-            await m._patch_run(run.id, status="running", error=None)
+            async with agent_dir_in_use(agent.public_id):
+                live = await m._ensure_live(agent, run)
+                await m._model_selection.sync_selected_model(agent, run)
+                live.approval_policy = await m._approval_policy(agent, run)
+                live.pending_prompt = prompt
+                live.pending_answer = None
+                await m._patch_run(run.id, status="running", error=None)
             await publish_agent_changed(
                 agent_session_id=agent_id,
                 topic_id=agent.topic_id,

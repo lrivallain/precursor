@@ -19,6 +19,7 @@ breakdown, largest first.
 | [Workflow](/features/workflows) step inputs | `workflow_run_steps` | `workflow_step_retention_days` (30) | Settings → Workflows |
 | [Live](/features/live-sessions) transcripts | `meeting_segments` | `live_transcript_retention_days` (7) | Settings → Live |
 | [Attachments](/features/attachments) | *(on disk)* | content-addressed blobs + orphan GC | — |
+| [Working folders](#working-folders) of agents | *(on disk)* | `PRECURSOR_WORK_DIR_RETENTION_DAYS` (30) | `.env` |
 
 A value of `0` disables that sweep.
 
@@ -33,6 +34,29 @@ They remove bulk, not meaning:
   insights and notes stay.
 - **Agent timelines** — only the event trace goes; result, artifacts, state and
   posted messages stay. A running agent is never pruned.
+- **Agents' working folders** — in the folder of an agent with no run in progress,
+  each file or folder nobody created or modified within the window is deleted
+  as a whole (a `node_modules` or a clone goes entirely or not at all). A
+  deleted agent's folder goes a week after the sweep first finds its agent gone. Links are never
+  followed.
+
+### Working folders
+
+[Agents](/features/agents-mode) and stdio [MCP servers](/features/mcp) run in
+a folder of their own under `<data dir>/work/`, never in the data directory
+itself, where they would mix their files with the database:
+
+| Folder | Used by |
+| --- | --- |
+| `work/agents/<id>/` | An agent's shell commands and the files it writes with a relative path. The agent is told where it is. Swept as above. |
+| `work/mcp/<server>-<hash>/` | A third-party stdio MCP server, in chats, topics and agents alike: a Playwright screenshot, a script's output. The short hash of the server's exact name keeps two similar names apart. Never swept, since a server may keep its state there: empty it by hand. |
+
+Python module servers of Precursor (`precursor`, `cmd-runner`, `drawio`,
+`fetch`) and of [plugins](/reference/plugins) keep the app's directory, where
+they read its settings. The working folders aren't in the
+[backup](/reference/configuration#backup): keep what matters in a
+[workspace](/features/workspaces). Files that agents and servers wrote to the
+data directory before these folders existed stay where they are.
 
 ### Why agent timelines have two levers
 

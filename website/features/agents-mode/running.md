@@ -140,6 +140,17 @@ started with.
   minute) restarts it. A turn in flight is marked **interrupted**; use
   **Resume**.
 
+## Where an agent works
+
+Each agent runs in its own [working folder](/features/storage#working-folders),
+`<data dir>/work/agents/<id>/`: its shell commands start there and a file it
+writes with a relative path lands there. Its instructions name that folder and
+ask it to keep what you should keep in a [workspace](/features/workspaces).
+While the agent isn't running, what was not created or modified there for
+`PRECURSOR_WORK_DIR_RETENTION_DAYS` (30) days is deleted. An agent that existed
+before this folder did starts in it on its next run, so a relative path from an
+earlier turn no longer resolves.
+
 ## Unread badges & notifications
 
 When a background or scheduled agent replies while you aren't looking, its card

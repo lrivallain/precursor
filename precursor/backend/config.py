@@ -225,6 +225,12 @@ class Settings(BaseSettings):
     # ``scheduler_enabled``; the retention *levers* are Settings → System values.
     agent_event_retention_poll_seconds: int = 86_400
 
+    # Working folders (services/work_dirs.py) — agents and stdio MCP servers run
+    # in ``<data_dir>/work/...``, never in the data dir itself. A daily sweep
+    # deletes what an idle agent hasn't created or modified there for this many
+    # days (0 keeps it); MCP servers' folders are kept.
+    work_dir_retention_days: int = 30
+
     # Precursor IQ (services/iq/) — the retrieval index behind the ``retrieve`` /
     # ``ask`` MCP tools, /api/iq and the ⌘K palette. When off, the palette falls
     # back to the plain substring search and the IQ endpoints answer 404. The

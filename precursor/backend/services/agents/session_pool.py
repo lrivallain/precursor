@@ -41,6 +41,7 @@ from precursor.backend.services.app_settings import (
 )
 from precursor.backend.services.events import publish_agent_changed
 from precursor.backend.services.model_fallbacks import is_model_rejection, resolve_model_category
+from precursor.backend.services.work_dirs import agent_work_dir, claim_agent_dir
 
 if TYPE_CHECKING:
     from precursor.backend.services.agents.manager import AgentManager
@@ -79,6 +80,9 @@ class SessionPool:
         m = self._manager
         await m._ensure_runtime()
         m._require_ready()
+        # Every turn comes through here, reused session or not: the folder
+        # sweep then skips this agent's folder, or finishes with it first.
+        await claim_agent_dir(agent.public_id)
         lock = m._live_locks.setdefault(run.id, asyncio.Lock())
         async with lock:
             return await m._ensure_live_locked(agent, run)
@@ -184,6 +188,10 @@ class SessionPool:
         )
         if run.copilot_session_id:
             kwargs["session_id"] = run.copilot_session_id
+        # Its own folder, so the shell tools never run in the data dir (#715).
+        work_dir = agent_work_dir(agent.public_id)
+        if work_dir is not None:
+            kwargs["working_directory"] = str(work_dir)
         # Lets a rewind put back the files the dropped turns changed. Only a
         # session tracked from its first turn can, so a resumed untracked one
         # stays conversation-only (the SDK reports that).

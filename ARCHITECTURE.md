@@ -84,6 +84,7 @@ scripts/             CI and maintenance scripts (stdlib-only where they run in h
 | A background job that wakes every N seconds | subclass `BackgroundPoll`; expose `get_x = X.instance`; add it to the lifespan list in `main.py` | `services/background_poll.py` |
 | An age-limited cleanup sweep | `cutoff`, `replace_column`, `delete_rows`, `rowcount`, `SessionFactory` | `services/retention_sweep.py` |
 | Report what a sweep did | `SweepResult` | `services/sweep_result.py` |
+| A working directory for a process Precursor starts (an agent's session, a stdio MCP server), never the data dir itself; the sweep that bounds it | `agent_work_dir`, `claim_agent_dir` (before a turn uses the folder), `stdio_cwd` (`mcp_work_dir`, `runs_in_app_dir`), `prune_work_dirs` | `services/work_dirs.py` |
 | An `asyncio` lock kept in a module or a singleton (outlives one event loop: the tests run many) | `LoopLock()`, used like `asyncio.Lock` (`async with`) | `services/loop_lock.py` |
 | Run a conversation turn in the background, stop it, or hand it a message sent while it runs | `lifecycle_stream`, `cancel_running_turns`; `turn_steering.enqueue` | `services/turn_lifecycle.py`, `services/turn_steering.py` |
 | Start a chat or topic turn without racing another (one turn at a time): reserve before the first await, the turn you `track` takes it over | `turn_lifecycle.reserved` (`TurnBusy`), `is_busy`; in a route, `with turn_slot(kind, id):` around all it stores (409) | `services/turn_lifecycle.py`, `routers/deps.py` |

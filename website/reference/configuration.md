@@ -40,7 +40,7 @@ bumping), `--port 0` (any free port), `--open`, `--dev`, `--no-frontend`.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PRECURSOR_DATABASE_URL` | `sqlite+aiosqlite:///./precursor.db` *(checkout)* / `<data dir>/precursor.db` *(installed)* | Async SQLAlchemy URL. PostgreSQL (`postgresql+asyncpg://…`) needs the `postgres` extra. |
-| `PRECURSOR_DATA_DIR` | `.precursor` *(checkout)* / user data dir *(installed)* | Holds `workspaces/`, attachment `blobs/`, `drawio/`, `agents/copilot-home/`, `runtime.json` and `logs/`. Relative paths resolve against the working directory. |
+| `PRECURSOR_DATA_DIR` | `.precursor` *(checkout)* / user data dir *(installed)* | Holds `workspaces/`, attachment `blobs/`, `drawio/`, `agents/copilot-home/`, the [working folders](/features/storage#working-folders) in `work/`, `runtime.json` and `logs/`. Relative paths resolve against the working directory. |
 | `PRECURSOR_SKILLS_DIR` | *(empty)* | [Skills](/features/skills-memory) folder. Unset: `COPILOT_HOME` → `$XDG_CONFIG_HOME/copilot` → `~/.copilot`. |
 | `PRECURSOR_DEFINITIONS_DIR` | `<data dir>/workspaces/definitions` | **WIP.** Folder of [definition files](/features/definitions) (`*.agent.yaml`, `*.workflow.yaml`, `*.summary.yaml`). Replaces the built-in Definitions workspace. |
 | `PRECURSOR_DEFINITIONS_SOURCE` | `database` | **WIP.** `files` forces files mode. Normally set by the [migration wizard](/features/definitions#getting-there-from-today-s-data) instead. |
@@ -201,6 +201,10 @@ Poll cadences: `PRECURSOR_TOOL_RESULT_RETENTION_POLL_SECONDS`,
 `PRECURSOR_LIVE_TRANSCRIPT_RETENTION_POLL_SECONDS`,
 `PRECURSOR_AGENT_EVENT_RETENTION_POLL_SECONDS`, all `86400`, all gated by
 `PRECURSOR_SCHEDULER_ENABLED`.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PRECURSOR_WORK_DIR_RETENTION_DAYS` | `30` | In the [working folder](/features/storage#working-folders) of an agent that isn't running, delete each file or folder not created or modified for this many days. `0` keeps them. A deleted agent's folder goes a week after the sweep first finds its agent gone either way; MCP servers' folders are never swept. Runs with the agent-timeline sweep. |
 
 ## Precursor IQ
 

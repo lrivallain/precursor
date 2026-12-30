@@ -14,6 +14,7 @@ import hashlib
 import logging
 import os
 import sys
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +31,7 @@ from precursor.backend.services.agents.mcp_scope import (
     parse_mcp_scope,
     scope_includes_precursor,
 )
+from precursor.backend.services.work_dirs import mcp_work_dir, runs_in_app_dir
 
 if TYPE_CHECKING:
     from precursor.backend.services.agents.live_session import _Caps, _LiveSession
@@ -45,6 +47,8 @@ _OAUTH_REFRESH_MARGIN = timedelta(minutes=5)
 # Conservative time-to-live when a token's real expiry can't be determined
 # (legacy token saved before we stamped issue time, or no ``expires_in``).
 _OAUTH_FALLBACK_TTL = timedelta(minutes=30)
+
+_PRECURSOR_ARGS = ("-m", "precursor.backend.services.mcp.precursor_server")
 
 
 class MCPConfigBuilder:
@@ -77,11 +81,12 @@ class MCPConfigBuilder:
         config: Any = sdk.MCPStdioServerConfig(
             type="stdio",
             command=sys.executable,
-            args=["-m", "precursor.backend.services.mcp.precursor_server"],
+            args=list(_PRECURSOR_ARGS),
             env=env,
             # Expose all precursor tools — without this the runtime includes none
             # ([] is the default), so the agent can't read/post topic content.
             tools=["*"],
+            **_working_directory(_PRECURSOR_SERVER, True, sys.executable, _PRECURSOR_ARGS),
         )
         return {"precursor": config}
 
@@ -265,6 +270,18 @@ class MCPConfigBuilder:
         announced.intersection_update(pending)
 
 
+def _working_directory(
+    server: str, builtin: bool, command: str, args: Sequence[str]
+) -> dict[str, str]:
+    # Explicit either way: left out, the server would start in the agent's own
+    # folder. Module servers of core and plugins keep the app's directory, where
+    # the ``default`` instance finds its ``.env`` and relative defaults.
+    # Without a folder of its own, the app's directory too: never the agent's,
+    # which the sweep clears.
+    folder = None if runs_in_app_dir(builtin, command, args) else mcp_work_dir(server)
+    return {"working_directory": str(folder) if folder is not None else os.getcwd()}
+
+
 def entry_to_sdk_config(sdk: Any, entry: Any, github_token: str) -> Any:
     """Translate one ``MCPServerEntry`` into an SDK MCP server config.
 
@@ -282,6 +299,7 @@ def entry_to_sdk_config(sdk: Any, entry: Any, github_token: str) -> Any:
             # the venv resolve); user entries always inherit ours.
             env=entry.env if entry.env is not None else dict(os.environ),
             tools=["*"],
+            **_working_directory(entry.name, entry.builtin, entry.command, entry.args),
         )
     if entry.transport == "streamable_http":
         if not entry.url:
