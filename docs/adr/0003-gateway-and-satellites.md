@@ -79,6 +79,15 @@ and parked approvals.
    revoked with the other devices. Revoking it closes its connection and
    removes its tools. On the satellite's machine, the tray can cut the link at
    any time.
+16. **What a satellite shares is managed on the satellite, by its own code.**
+    The UI the laptop opens through its satellite (v2) is the gateway's: its
+    pages and their scripts come from the gateway. So the satellite's settings
+    (its policy, and what it later initiates) live in a **This satellite**
+    area that the satellite serves itself, from its own install, on an origin
+    of its own (another host name or port than the gateway's UI), with a
+    local API its proxy answers and never relays. A gateway page may link to
+    that area but cannot call it. The gateway shows what each satellite
+    shares, read only, from its `hello`. Added with issue #719.
 
 ### Instances
 
@@ -142,14 +151,18 @@ and parked approvals.
 - Satellites add a new R2 surface (pairing, the policy, the channel's
   authentication). Each step that touches them gets a human review of the
   diff.
+- The satellite's own area (§16) is a second origin on the laptop. A browser
+  can't hand a page a chosen folder's path, so the web page takes typed paths;
+  the same page opened in Precursor Manager adds a native folder picker.
 - With desktop capabilities free (§11), two satellites on one machine can
   collide. If that proves to be a problem in use, a machine-wide lock like
   `claim_data_dir` can be added later.
 
 ## Open questions
 
-- The exact shape of a satellite's policy file, and whether the gateway can
-  propose a change to it that the satellite's user accepts locally.
+- Whether the gateway can propose a change to a satellite's policy that the
+  satellite's user accepts locally (decision 16 gives that acceptance its
+  place: the satellite's own area).
 - Whether the gateway's own machine needs a satellite at all (its local tools
   already run in-process), for example to run them with fewer rights.
 - How the satellite gets its tunnel connect token without the user copying it:
