@@ -198,9 +198,11 @@ gateway.
   (answering with an error) any method an agent doesn't use, a session whose
   folder isn't under an `agents` folder or that sets anything else than the
   gateway's usual settings (no extra folders, no plugins or hooks from disk),
-  and any MCP server other than its own pipe back. It refuses a Copilot CLI
-  that doesn't check its connection token, and stops the CLI when the link
-  drops or is paused.
+  and any MCP server other than its own pipe back. An approval only ever
+  answers the one request (never "always allow here"). It refuses a Copilot
+  CLI that doesn't check its connection token, and stops the CLI, with what
+  its agents started, when the link drops or is paused, or when a folder
+  loses **Agents**.
 - **Its tools.** It gets `precursor`, run on the gateway through the
   satellite. The gateway's other MCP servers (and their sign-ins) are left out
   for now.

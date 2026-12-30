@@ -322,7 +322,8 @@ class SatelliteLink:
             streams.drop(stream_id)
             await streams.refuse(stream_id, str(exc))
             return
-        streams.bridge(stream_id, reader, writer, check=self.agents.guard())
+        guard = self.agents.guard()
+        streams.bridge(stream_id, reader, writer, check=guard, split=guard.split)
 
     def _spawn(self, work: Coroutine[Any, Any, None]) -> None:
         task = asyncio.create_task(work)

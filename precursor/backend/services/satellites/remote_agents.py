@@ -43,9 +43,13 @@ class _Pipe:
     argv: tuple[str, ...]
     env: dict[str, str] | None
     cwd: str | None
+    owner: int | None = None  # the agent run it was issued for
 
 
 _pipes: dict[str, _Pipe] = {}
+# Tokens whose server is running: one at a time each, so a token seen on the
+# laptop (it is in the pipe's command line) can't open a second one beside it.
+_live: set[str] = set()
 # The MCP servers running for each satellite's agents, stopped with its runtime.
 _servers: dict[str, set[asyncio.subprocess.Process]] = {}
 
@@ -124,14 +128,21 @@ class RemoteRuntime:
         await get_agent_manager().satellite_lost(self.name)
 
     def pipe_config(
-        self, argv: list[str], env: dict[str, str] | None, cwd: str | None
+        self,
+        argv: list[str],
+        env: dict[str, str] | None,
+        cwd: str | None,
+        owner: int | None = None,
     ) -> dict[str, Any]:
-        """The stdio MCP config that runs ``argv`` here for an agent on the satellite."""
+        """The stdio MCP config that runs ``argv`` here for an agent on the satellite.
+
+        Its token lasts until ``release(owner)`` (the run's session ended) or
+        the runtime resets."""
         if self._pipe is None:
             raise RemoteAgentsError(f"Satellite '{self.name}' isn't ready for agents.")
         command, port = self._pipe
         token = secrets.token_hex(16)
-        _pipes[token] = _Pipe(satellite=self.name, argv=tuple(argv), env=env, cwd=cwd)
+        _pipes[token] = _Pipe(satellite=self.name, argv=tuple(argv), env=env, cwd=cwd, owner=owner)
         return {
             "type": "stdio",
             "command": command[0],
@@ -183,11 +194,18 @@ def runtime_of(name: str) -> RemoteRuntime:
     return _runtimes[name]
 
 
+def release(owner: int) -> None:
+    """The tokens issued for an agent run whose session ended stop working."""
+    for token in [t for t, p in _pipes.items() if p.owner == owner]:
+        _pipes.pop(token, None)
+
+
 async def open_pipe(link: SatelliteLink, frame: dict[str, Any]) -> None:
     """Run the MCP server a ``pipe`` stream names, and bridge it (the stream is taken)."""
     stream_id = str(frame["stream"])
-    pipe = _pipes.get(str(frame.get("token") or ""))
-    if pipe is None or pipe.satellite != link.name:
+    token = str(frame.get("token") or "")
+    pipe = _pipes.get(token)
+    if pipe is None or pipe.satellite != link.name or token in _live:
         link.streams.drop(stream_id)
         await link.streams.refuse(stream_id, "Unknown MCP server.")
         return
@@ -206,15 +224,17 @@ async def open_pipe(link: SatelliteLink, frame: dict[str, Any]) -> None:
         return
     assert process.stdout is not None and process.stdin is not None
     _servers.setdefault(link.name, set()).add(process)
+    _live.add(token)
     link.streams.bridge(stream_id, process.stdout, process.stdin)
-    link.spawn(_reap(link.name, process))
+    link.spawn(_reap(link.name, process, token))
 
 
-async def _reap(name: str, process: asyncio.subprocess.Process) -> None:
+async def _reap(name: str, process: asyncio.subprocess.Process, token: str) -> None:
     """The server ends when its stdin closes (or its runtime stops it)."""
     with contextlib.suppress(Exception):
         await process.wait()
     _servers.get(name, set()).discard(process)
+    _live.discard(token)
 
 
 async def link_closed(link: SatelliteLink) -> None:

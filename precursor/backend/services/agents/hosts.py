@@ -64,7 +64,7 @@ class AgentHosts:
                 continue
             argv = [config["command"], *config.get("args", [])]
             bridged[name] = runtime_of(run.satellite).pipe_config(
-                argv, config.get("env"), config.get("working_directory")
+                argv, config.get("env"), config.get("working_directory"), owner=run.id
             )
         if bridged:
             kwargs["mcp"] = {"servers": bridged}
@@ -76,7 +76,10 @@ class AgentHosts:
             self._remote[run.id] = (run.satellite, client)
 
     def forget(self, run_id: int) -> None:
-        self._remote.pop(run_id, None)
+        if self._remote.pop(run_id, None) is not None:
+            from precursor.backend.services.satellites.remote_agents import release
+
+            release(run_id)
 
     def satellite_of(self, run_id: int) -> str | None:
         found = self._remote.get(run_id)

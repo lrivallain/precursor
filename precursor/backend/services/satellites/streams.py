@@ -93,6 +93,9 @@ class CallMux:
 
 # What a stream's check returns: what to pass on, and what to answer the sender.
 Check = Callable[[bytes], tuple[bytes, bytes]]
+# Cuts what one end writes into whole messages (what is left waits for more),
+# so an answer the other side's check sends back never lands inside one.
+Split = Callable[[bytes], list[bytes]]
 # Bytes a stream may hold for its writer before it is ended (a peer that sends
 # faster than the other end reads can't fill this process's memory).
 MAX_QUEUED_BYTES = 64 * 1024 * 1024
@@ -104,6 +107,8 @@ class _Stream:
     tasks: list[asyncio.Task[None]] = field(default_factory=list)
     queued: int = 0
     on_end: Callable[[], None] | None = None
+    # Held while a whole message, or a check's answer, goes out.
+    sending: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class StreamMux:
@@ -141,12 +146,15 @@ class StreamMux:
         writer: asyncio.StreamWriter,
         check: Check | None = None,
         on_end: Callable[[], None] | None = None,
+        split: Split | None = None,
     ) -> None:
         """Pump the stream both ways until either end closes.
 
         ``check`` sees what arrives from the other side before it is written:
         it returns what to pass on and what to answer back, or raises to end
-        the stream. ``on_end`` is told once the stream is over.
+        the stream; ``split`` (given with it) keeps what goes out in whole
+        messages around those answers. ``on_end`` is told once the stream is
+        over.
         """
         stream = self._streams.get(stream_id)
         if stream is None:
@@ -154,20 +162,32 @@ class StreamMux:
             return
         stream.on_end = on_end
         stream.tasks = [
-            asyncio.create_task(self._outbound(stream_id, reader)),
+            asyncio.create_task(self._outbound(stream_id, stream, reader, split)),
             asyncio.create_task(self._inbound(stream_id, stream, writer, check)),
         ]
 
-    async def _outbound(self, stream_id: str, reader: asyncio.StreamReader) -> None:
+    async def _outbound(
+        self,
+        stream_id: str,
+        stream: _Stream,
+        reader: asyncio.StreamReader,
+        split: Split | None,
+    ) -> None:
         error: str | None = None
         try:
             while chunk := await reader.read(CHUNK_BYTES):
-                data = base64.b64encode(chunk).decode("ascii")
-                await self._send(frames.encode("stream_data", stream=stream_id, data=data))
-        except (OSError, ConnectionError) as exc:
+                for message in split(chunk) if split is not None else [chunk]:
+                    async with stream.sending:
+                        await self._send_data(stream_id, message)
+        except (OSError, ConnectionError, ValueError) as exc:
             error = str(exc) or "read failed"
         finally:
             await self._end(stream_id, error)
+
+    async def _send_data(self, stream_id: str, data: bytes) -> None:
+        for start in range(0, len(data), CHUNK_BYTES):
+            encoded = base64.b64encode(data[start : start + CHUNK_BYTES]).decode("ascii")
+            await self._send(frames.encode("stream_data", stream=stream_id, data=encoded))
 
     async def _inbound(
         self,
@@ -181,8 +201,8 @@ class StreamMux:
                 stream.queued -= len(data)
                 passed, answer = check(data) if check is not None else (data, b"")
                 if answer:
-                    encoded = base64.b64encode(answer).decode("ascii")
-                    await self._send(frames.encode("stream_data", stream=stream_id, data=encoded))
+                    async with stream.sending:
+                        await self._send_data(stream_id, answer)
                 writer.write(passed)
                 await writer.drain()
         except Exception as exc:

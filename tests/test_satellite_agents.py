@@ -34,8 +34,15 @@ RESULTS: dict[str, dict[str, Any]] = {
     "connect": {"protocolVersion": 4, "ok": True, "version": "1.0.0"},
     "session.create": {"workspacePath": None},
     "session.send": {"messageId": "m1"},
+    "session.permissions.handlePendingPermissionRequest": {"success": True},
 }
 _REAL_BUILD = remote_agents._build_client
+
+
+def runtime_rpc() -> Any:
+    from precursor.backend.services.agents import runtime
+
+    return runtime.load_rpc()
 
 
 def _frame(message: dict[str, Any]) -> bytes:
@@ -204,6 +211,15 @@ async def test_the_real_sdk_creates_a_session_there(
     session = await asyncio.wait_for(client.create_session(**kwargs), 20)
     await asyncio.wait_for(client.create_session(session_id="s0", **kwargs), 20)
     await asyncio.wait_for(session.send("hello"), 20)
+    # How the SDK answers a permission the CLI asks for, as Precursor decides it.
+    rpc = runtime_rpc()
+    for decision in (rpc.PermissionDecisionApproveOnce(), rpc.PermissionDecisionReject("no")):
+        request = rpc.PermissionDecisionRequest(request_id="r1", result=decision)
+        await asyncio.wait_for(
+            session.rpc.permissions.handle_pending_permission_request(request), 20
+        )
+    answers = [m for m in cli.received if m.get("method", "").startswith("session.permissions")]
+    assert [m["params"]["result"]["kind"] for m in answers] == ["approve-once", "reject"]
     created = [m for m in cli.received if m.get("method") == "session.create"]
     assert [m["params"]["workingDirectory"] for m in created] == [str(mac)] * 2
     assert "s3" not in json.dumps(cli.received)  # the server's credentials stay here
@@ -254,6 +270,8 @@ async def test_an_mcp_server_the_gateway_runs_through_the_pipe(mac: Path) -> Non
     await process.stdin.drain()
     line = await asyncio.wait_for(process.stdout.readline(), 20)
     assert json.loads(line) == {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+    # The same token again while its server runs: nothing.
+    assert await _pipe_answer(config["command"], config["args"]) == b""
     process.stdin.close()
     await asyncio.wait_for(process.wait(), 20)
     # The server's settings stay here: the satellite gets a command and a token.
@@ -270,23 +288,28 @@ async def test_a_pipe_token_nobody_gave_this_satellite_runs_nothing(mac: Path) -
     remote_agents._pipes[other] = remote_agents._Pipe(
         satellite="laptop", argv=(sys.executable, "-c", ECHO), env=None, cwd=None
     )
+    released = runtime.pipe_config([sys.executable, "-c", ECHO], None, None, owner=42)
+    remote_agents.release(42)
     try:
-        for token in ("0" * 32, other):
-            process = await asyncio.create_subprocess_exec(
-                config["command"],
-                *pipe,
-                f"127.0.0.1:{port}:{token}",
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-            )
-            assert process.stdin is not None and process.stdout is not None
-            process.stdin.write(b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
-            with contextlib.suppress(ConnectionError):
-                await process.stdin.drain()
-            assert await asyncio.wait_for(process.stdout.read(), 20) == b""
-            await asyncio.wait_for(process.wait(), 20)
+        for token in ("0" * 32, other, released["args"][-1].rsplit(":", 1)[1]):
+            args = [*pipe, f"127.0.0.1:{port}:{token}"]
+            assert await _pipe_answer(config["command"], args) == b""
     finally:
         remote_agents._pipes.pop(other, None)
+
+
+async def _pipe_answer(command: str, args: list[str]) -> bytes:
+    """What a pipe the satellite's CLI would start answers a ping."""
+    process = await asyncio.create_subprocess_exec(
+        command, *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
+    )
+    assert process.stdin is not None and process.stdout is not None
+    process.stdin.write(b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
+    with contextlib.suppress(ConnectionError):
+        await process.stdin.drain()
+    out = await asyncio.wait_for(process.stdout.read(), 20)
+    await asyncio.wait_for(process.wait(), 20)
+    return out
 
 
 async def test_no_agents_without_a_folder_that_allows_them(mac: Path, tmp_path: Path) -> None:
@@ -319,9 +342,39 @@ def test_the_guard_checks_whole_messages(tmp_path: Path) -> None:
     # The gateway answering the CLI (a permission, a hook) passes.
     answer = _frame({"jsonrpc": "2.0", "id": 9, "result": {"kind": "approved"}})
     assert guard(answer) == (answer, b"")
-    for bad in (b"Content-Length: x\r\n\r\n", b"Content-Length: 2\r\n\r\n[]"):
+    for bad in (
+        b"Content-Length: x\r\n\r\n",
+        b"Content-Length: 2\r\n\r\n[]",
+        b"Content-Length: 2\r\nX-Other: 1\r\n\r\n{}",
+        b"Content-Length: \xd9\xa1\r\n\r\n{",
+        b"Content-Length: 6\r\n\r\n" + "{}".encode("utf-16"),
+    ):
         with pytest.raises(PolicyError):
             CliGuard(tmp_path, 5000)(bad)
+    # What the CLI writes goes out in whole messages, however it is read.
+    out = _frame({"jsonrpc": "2.0", "method": "session.event", "params": {"x": "y" * 50}})
+    assert guard.split(out[:7]) == [] and guard.split(out[7:] + out[:3]) == [out]
+    assert guard.split(out[3:]) == [out]
+
+
+def test_the_guard_passes_a_decision_on_one_request_only(tmp_path: Path) -> None:
+    guard, _work = _guard(tmp_path)
+    method = "session.permissions.handlePendingPermissionRequest"
+
+    def answer(result: dict[str, Any], **extra: Any) -> bytes:
+        params = {"sessionId": "s1", "requestId": "r1", "result": result, **extra}
+        return _frame({"id": 7, "method": method, "params": params})
+
+    for ok in ({"kind": "approve-once"}, {"kind": "reject", "feedback": "Denied by user"}):
+        assert guard(answer(ok))[1] == b""
+    for bad in (
+        answer({"kind": "approve-for-location", "approval": {"kind": "commands"}}),
+        answer({"kind": "approve-for-session"}),
+        answer({"kind": "approve-once", "rules": ["*"]}),
+        answer({"kind": "approve-once"}, decisionContext={"source": "human_response"}),
+    ):
+        passed, answered = guard(bad)
+        assert passed == b"" and b"one request" in answered
 
 
 def test_the_guard_answers_what_it_refuses(tmp_path: Path) -> None:
@@ -340,6 +393,8 @@ def test_the_guard_answers_what_it_refuses(tmp_path: Path) -> None:
         {"additionalDirectories": ["/"]},
         {"inference": {"reasoningEffort": {"x": 1}}},
         {"hooks": {"hasHandlers": True, "commands": ["sh"]}},
+        {"workingDirectory": "~/work"},
+        {"workingDirectory": "work"},
         {},
     ):
         message = (
@@ -362,6 +417,7 @@ def test_the_guard_runs_only_its_own_pipe(tmp_path: Path) -> None:
         {**ours, "args": [*pipe[1:], "10.0.0.1:5000:abc"]},
         {**ours, "args": [*pipe[1:], "127.0.0.1:5001:abc"]},
         {**ours, "args": [*pipe[1:], "127.0.0.1:5000:a/../b"]},
+        {**ours, "args": [*pipe[1:], "127.0.0.1:5000:abc\u0661"]},
         {**ours, "args": [pipe[1], "-c", "import os", "127.0.0.1:5000:abc"]},
         {**ours, "env": {"PYTHONPATH": "."}},
         {**ours, "cwd": str(work)},
@@ -471,7 +527,8 @@ class _FakeRuntime:
     def __init__(self) -> None:
         self.pipes: list[tuple[list[str], Any, Any]] = []
 
-    def pipe_config(self, argv: list[str], env: Any, cwd: Any) -> dict[str, Any]:
+    def pipe_config(self, argv: list[str], env: Any, cwd: Any, owner: Any = None) -> dict[str, Any]:
+        assert owner == 7
         self.pipes.append((argv, env, cwd))
         return {"type": "stdio", "command": "pipe", "args": ["127.0.0.1:1:t"], "tools": ["*"]}
 
@@ -608,3 +665,29 @@ async def test_a_moved_agent_s_next_turn_starts_where_it_runs_now(
             row.satellite, row.satellite_folder = "mac", "/Users/me/work"
             await db.commit()
         assert await store.resolve_run(agent_id) == "new run" and opened == [agent_id]
+
+
+async def test_a_folder_losing_agents_stops_them_at_once(tmp_path: Path) -> None:
+    from precursor.backend.services.satellite_node import config, policy
+    from precursor.backend.services.satellite_node.link import SatelliteLink
+    from precursor.backend.services.satellite_node.settings_service import SatelliteSettings
+
+    stopped: list[bool] = []
+
+    async def stop_agents() -> None:
+        stopped.append(True)
+
+    work = tmp_path / "work"
+    work.mkdir()
+    config.save(tmp_path, config.SatelliteConfig("https://gw.example", "mac", "s", "c"))
+    link = SatelliteLink(tmp_path)
+    link.stop_agents = stop_agents  # type: ignore[method-assign]
+    settings = SatelliteSettings(link, tmp_path, ui_origin="http://127.0.0.1:1")
+    policy.save(tmp_path, {"roots": [{"path": str(work), "agents": True, "write": True}]})
+    version = policy.load_with_version(tmp_path)[1]
+    narrower = {"roots": [{"path": str(work), "agents": True}]}
+    assert (await settings.save(narrower, version, "ui")).kind == "applied"
+    assert stopped == []  # agents still run there
+    version = policy.load_with_version(tmp_path)[1]
+    assert (await settings.save({"roots": [{"path": str(work)}]}, version, "ui")).kind == "applied"
+    assert stopped == [True]

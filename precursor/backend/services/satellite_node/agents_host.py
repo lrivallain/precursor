@@ -20,12 +20,15 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import secrets
+import signal
 import socket
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from precursor.backend import winproc
 from precursor.backend.services.satellite_node import policy
 from precursor.backend.services.satellite_node.cli_guard import CliGuard, pipe_command
 from precursor.backend.services.satellite_node.tools import clean_env
@@ -65,6 +68,29 @@ async def _accepts_without_token(port: int) -> bool:
         writer.close()
     result = reply.get("result") if isinstance(reply, dict) else None
     return isinstance(result, dict) and result.get("ok") is True
+
+
+def _own_group() -> dict[str, Any]:
+    """The CLI leads a process group, so what its agents run stops with it."""
+    if os.name == "nt":
+        return dict(winproc.no_window())
+    return {"start_new_session": True}
+
+
+async def _end_tree(process: Any, *, force: bool) -> None:
+    """Stop the CLI and every process under it (an agent's shell commands)."""
+    if not isinstance(process, asyncio.subprocess.Process):
+        (process.kill if force else process.terminate)()
+        return
+    try:
+        if os.name == "nt":
+            # taskkill /T: on Windows, ending the CLI alone leaves its children.
+            await asyncio.to_thread(winproc.kill_tree, process.pid)
+        else:
+            os.killpg(process.pid, signal.SIGKILL if force else signal.SIGTERM)
+    except OSError:
+        with contextlib.suppress(ProcessLookupError):
+            (process.kill if force else process.terminate)()
 
 
 class AgentsHost:
@@ -136,10 +162,11 @@ class AgentsHost:
                 stderr=out,
                 env=env,
                 cwd=str(home),
+                **_own_group(),
             )
         await self._wait_listening()
         if await _accepts_without_token(self._port):
-            await self.stop()
+            await self._stop()
             raise AgentsUnavailable(
                 "This Copilot CLI doesn't check its connection token: update it before "
                 "agents can run here."
@@ -157,7 +184,7 @@ class AgentsHost:
                 writer.close()
                 return
             await asyncio.sleep(0.2)
-        await self.stop()
+        await self._stop()
         raise AgentsUnavailable("The Copilot CLI didn't start in time.")
 
     async def connect_cli(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
@@ -181,13 +208,17 @@ class AgentsHost:
         await self.open_pipe(token, reader, writer)
 
     async def stop(self) -> None:
+        async with self._lock:  # not while it starts: it would run on, unlinked
+            await self._stop()
+
+    async def _stop(self) -> None:
         if self._pipes is not None:
             self._pipes.close()
             self._pipes = None
         process, self._process = self._process, None
         if process is not None and process.returncode is None:
-            process.terminate()
+            await _end_tree(process, force=False)
             with contextlib.suppress(TimeoutError, ProcessLookupError):
                 await asyncio.wait_for(process.wait(), 10)
             if process.returncode is None:
-                process.kill()
+                await _end_tree(process, force=True)
