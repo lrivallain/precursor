@@ -74,6 +74,23 @@ async def finish_link(ctx: Context) -> str:
     return "finished"
 
 
+# tag -> how many times ``count`` ran: what reached the server, once or twice.
+COUNTS: dict[str, int] = {}
+
+
+@server.tool()
+async def count(tag: str) -> str:
+    COUNTS[tag] = COUNTS.get(tag, 0) + 1
+    return f"{tag}:{COUNTS[tag]}"
+
+
+@server.tool()
+async def hold(seconds: float) -> str:
+    """Take a while: a call in flight for as long as a test needs."""
+    await asyncio.sleep(seconds)
+    return "held"
+
+
 @server.tool()
 async def slow(ctx: Context) -> str:
     await asyncio.sleep(0.1)
@@ -82,6 +99,7 @@ async def slow(ctx: Context) -> str:
 
 def http_app():  # type: ignore[no-untyped-def]
     _needs_link["pending"] = True
+    COUNTS.clear()
     return server.streamable_http_app()
 
 

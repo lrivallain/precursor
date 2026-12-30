@@ -39,6 +39,7 @@ from precursor.backend.services.mcp.failures import (
     is_transport_failure,
 )
 from precursor.backend.services.mcp.server_worker import ServerWorker as _ServerWorker
+from precursor.backend.services.mcp.server_worker import draining_workers
 from precursor.backend.services.mcp.session_open import (
     ExternalTransport,
     MCPTransport,
@@ -459,9 +460,6 @@ class MCPClientManager:
         # duplicate workers for the same server.
         self._workers: dict[str, _ServerWorker] = {}
         self._pool_lock = asyncio.Lock()
-        # Strong refs to fire-and-forget worker-retirement tasks so the GC
-        # doesn't cancel them mid-teardown.
-        self._retiring: set[asyncio.Task[None]] = set()
         # Whether the built-in ``workiq`` entry is in preview mode (hosted HTTP +
         # OAuth + writes) rather than the default local stdio launcher.
         self._workiq_preview: bool = False
@@ -838,13 +836,13 @@ class MCPClientManager:
         Unlike :meth:`retire_worker` this only unpools ``worker`` when it is
         *still* the pooled one for ``name``: a concurrent turn may already have
         replaced it with a healthy session, and closing that would break the
-        other turn for no reason. The worker is closed either way, since the
-        caller is abandoning it.
+        other turn for no reason. The worker is retired either way: calls sent
+        on it end there (never cut, never replayed), nothing new is sent (#735).
         """
         async with self._pool_lock:
             if self._workers.get(name) is worker:
                 del self._workers[name]
-        await worker.aclose()
+        worker.retire()
 
     @asynccontextmanager
     async def open_session(
@@ -999,10 +997,8 @@ class MCPClientManager:
                 )
                 if worker is None or not worker.alive or token_stale or pool_disabled:
                     if worker is not None:
-                        # Retire the stale/dead worker without blocking startup.
-                        retire = asyncio.create_task(worker.aclose())
-                        self._retiring.add(retire)
-                        retire.add_done_callback(self._retiring.discard)
+                        # Drained, not closed: the calls in flight end on it (#735).
+                        worker.retire()
                     worker = _ServerWorker(self, name, github_token)
                     if not pool_disabled:
                         self._workers[name] = worker
@@ -1068,7 +1064,8 @@ class MCPClientManager:
     async def aclose(self) -> None:
         """Tear down every warm worker (called on app shutdown)."""
         async with self._pool_lock:
-            workers = list(self._workers.values())
+            # Draining ones too: shutdown doesn't wait for their last calls.
+            workers = [*self._workers.values(), *draining_workers()]
             self._workers.clear()
         if workers:
             await asyncio.gather(*(w.aclose() for w in workers), return_exceptions=True)

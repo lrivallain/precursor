@@ -10,9 +10,10 @@ conversation:
   with the call to the server's worker task (``server_worker``), and the worker
   binds it around ``session.call_tool`` (``serving``);
 * over streamable HTTP the SDK runs the callback in the context that sent the
-  call, so the scope is right there;
-* over stdio it isn't: the one call the server is serving is the fallback.
-  With more than one, the request can't be placed and is declined.
+  call, so the scope is right there, however many calls run side by side;
+* over stdio it isn't: the one call the session is serving is the fallback
+  (stdio workers stay serial for this). A question that comes with no call's
+  context while several run (an HTTP server's standalone stream) is declined.
 
 A turn nobody attends (a scheduled run, a headless turn, no turn at all)
 declines at once. Either way the tool result gets a note, so the model knows
@@ -69,8 +70,14 @@ _SCOPE: ContextVar[CallScope | None] = ContextVar("elicitation_call_scope", defa
 _SERVING: dict[object, list[CallScope | None]] = {}
 
 
+# What ``serving`` binds for a call no turn made (a plugin's, a ticker's): its
+# question is declined, and pinned on no other call (#735).
+_NO_TURN = CallScope(owner=None, server="", tool="")
+
+
 def current_scope() -> CallScope | None:
-    return _SCOPE.get()
+    scope = _SCOPE.get()
+    return None if scope is _NO_TURN else scope
 
 
 def detach() -> None:
@@ -82,7 +89,7 @@ def detach() -> None:
 @contextmanager
 def serving(session: object, scope: CallScope | None) -> Iterator[None]:
     """Run a call on ``session`` for ``scope`` (inside the server's worker task)."""
-    token = _SCOPE.set(scope)
+    token = _SCOPE.set(_NO_TURN if scope is None else scope)
     calls = _SERVING.setdefault(session, [])
     calls.append(scope)
     try:
@@ -101,8 +108,11 @@ def _quote(message: str) -> str:
 
 def _resolve(server: str, session: object) -> CallScope | None:
     scope = _SCOPE.get()
-    if scope is not None and scope.server == server and not scope.ended.is_set():
-        return scope
+    if scope is _NO_TURN:
+        return None  # the question came with a call no turn made
+    if scope is not None and scope.server == server:
+        # A stopped call's question is its own: never another call's to answer.
+        return None if scope.ended.is_set() else scope
     # A call no turn made counts too: the question may be its own.
     calls = [c for c in _SERVING.get(session, []) if c is None or not c.ended.is_set()]
     if len(calls) == 1:

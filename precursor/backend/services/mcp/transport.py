@@ -13,6 +13,7 @@ import inspect
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import httpx2
@@ -98,6 +99,22 @@ class MCPHTTPStatusError(MCPError):
         self.status = status
 
 
+class _PostStatus:
+    """The status of the POST that carried one request, once its response came."""
+
+    __slots__ = ("seen", "status")
+
+    def __init__(self) -> None:
+        self.seen = False
+        self.status: int | None = None
+
+
+# Set by ``send_request`` for its own request. The SDK sends each POST in a copy
+# of the sending context, so the response hook writes into this request's cell
+# and no other: calls side by side on one session (#735) never trade statuses.
+_REQUEST_STATUS: ContextVar[_PostStatus | None] = ContextVar("mcp_post_status", default=None)
+
+
 class _StatusTrackingSession(ClientSession):
     """A ``ClientSession`` that re-attaches the HTTP status to failed requests.
 
@@ -110,15 +127,21 @@ class _StatusTrackingSession(ClientSession):
         self._last_error_status = last_error_status
 
     async def send_request(self, *args: Any, **kwargs: Any) -> Any:
+        own = _PostStatus()
+        token = _REQUEST_STATUS.set(own)
         try:
             return await super().send_request(*args, **kwargs)
         except MCPError as exc:
-            status = self._last_error_status()
+            # The request's own POST; the session's latest only if the hook
+            # never saw this context (it then sends one request at a time).
+            status = own.status if own.seen else self._last_error_status()
             # Exactly ``MCPError``: the SDK's subclasses carry their own meaning
             # (elicitation required, no back-channel) and must keep their type.
             if status is not None and type(exc) is MCPError:
                 raise MCPHTTPStatusError(status, exc) from exc
             raise
+        finally:
+            _REQUEST_STATUS.reset(token)
 
 
 def _post_status_recorder() -> tuple[
@@ -129,14 +152,20 @@ def _post_status_recorder() -> tuple[
     Only POSTs carry JSON-RPC requests; the long-lived GET stream is excluded.
     A later successful POST clears the value, so an OAuth 401 that the auth flow
     resolved is not mistaken for the status of a request that then failed, and a
-    JSON-RPC error delivered on a 200 is never tagged. The pooled worker sends one
-    request at a time, so "the latest POST" is the failing request's own.
+    JSON-RPC error delivered on a 200 is never tagged. The status goes to the
+    request whose context sent the POST (``_REQUEST_STATUS``), so concurrent calls
+    keep their own; "the latest POST" is only the fallback outside one.
     """
     last: list[int | None] = [None]
 
     async def hook(response: httpx2.Response) -> None:
-        if response.request.method == "POST":
-            last[0] = response.status_code if response.status_code >= 400 else None
+        if response.request.method != "POST":
+            return
+        status = response.status_code if response.status_code >= 400 else None
+        own = _REQUEST_STATUS.get()
+        if own is not None:
+            own.seen, own.status = True, status
+        last[0] = status
 
     return hook, lambda: last[0]
 
