@@ -24,7 +24,11 @@ from precursor.backend.models import AppSetting
 from precursor.backend.services.github_auth import resolve_github_token
 from precursor.backend.services.mcp.client import get_mcp_client_manager
 from precursor.backend.services.mcp.server import get_mcp_server
-from precursor.backend.services.mcp.user_servers import enrich_with_user_meta, get_row_by_name
+from precursor.backend.services.mcp.user_servers import (
+    apply_to_manager,
+    enrich_with_user_meta,
+    get_row_by_name,
+)
 
 router = APIRouter(prefix="/api/mcp", tags=["mcp"])
 
@@ -332,7 +336,8 @@ async def _renew_stale_sibling_credentials(
     from precursor.backend.config import get_settings
     from precursor.backend.services.mcp.oauth_registry import active_profiles
 
-    if not get_settings().workiq_chain_reauth_enabled:
+    # Only an Entra sign-in leaves the SSO cookie the hands-free pass would spend.
+    if not (get_settings().workiq_chain_reauth_enabled and signed_in.entra):
         return
 
     # Per-server (not credential-deduped) on purpose: the enabled/needs_auth
@@ -347,6 +352,8 @@ async def _renew_stale_sibling_credentials(
     seen_families = {signed_in.auth_family}
     for sibling in candidates:
         if sibling.auth_family in seen_families or not enabled.get(sibling.server, False):
+            continue
+        if not sibling.hands_free:
             continue
         entry = manager.get(sibling.server)
         if entry is None or entry.state != "needs_auth":
@@ -367,6 +374,57 @@ async def _renew_stale_sibling_credentials(
         )
 
 
+async def _signin_profile(name: str) -> Any:
+    """The profile ``name`` signs in with, or the 400 saying why it can't."""
+    from precursor.backend.services.mcp.agent365 import (
+        TENANT_REQUIRED_MESSAGE,
+        is_agent365_server,
+    )
+    from precursor.backend.services.mcp.oauth_registry import profile_for_server
+
+    profile = await profile_for_server(name)
+    if profile is not None:
+        return profile
+    if is_agent365_server(name):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, TENANT_REQUIRED_MESSAGE)
+    if name == "workiq":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Enable WorkIQ preview mode before signing in."
+        )
+    raise HTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        f"MCP server '{name}' does not use Precursor's browser sign-in.",
+    )
+
+
+async def _install_fresh_provider(manager: Any, profile: Any, session: AsyncSession) -> None:
+    """Give a signed-in server a background provider that reads its new tokens."""
+    from precursor.backend.services.mcp.agent365 import is_agent365_server
+    from precursor.backend.services.mcp.workiq_preview import build_oauth_provider
+
+    name = profile.server
+    if is_agent365_server(name):
+        manager.configure_agent365(
+            name, url=profile.url, auth_provider=build_oauth_provider(profile=profile)
+        )
+    elif name == "workiq":
+        manager.configure_workiq_preview(True, auth_provider=build_oauth_provider())
+    elif (row := await get_row_by_name(session, name)) is not None:
+        apply_to_manager(row, manager)
+        # As configure_agent365 does: the new provider may connect for real.
+        manager.clear_auth_required(name)
+    await manager.retire_worker(name)
+
+
+async def _server_status(
+    manager: Any, name: str, enabled: bool, session: AsyncSession
+) -> dict[str, Any]:
+    entry = manager.get(name)
+    assert entry is not None
+    row = None if entry.builtin else await get_row_by_name(session, name)
+    return enrich_with_user_meta(manager.status_dict(entry, enabled=enabled), row)
+
+
 @router.post("/servers/{name}/reauthenticate")
 async def reauthenticate_workiq_server(
     name: str,
@@ -377,9 +435,9 @@ async def reauthenticate_workiq_server(
 ) -> dict[str, Any]:
     """Restart an OAuth-protected server's browser sign-in on an explicit action.
 
-    Serves the hosted WorkIQ preview (``workiq``) and the Agent 365 servers
-    (the ``workiq-*`` family) — everything that authenticates through
-    Precursor's loopback authorization-code flow.
+    Serves the hosted WorkIQ preview (``workiq``), the Agent 365 servers
+    (the ``workiq-*`` family) and the user servers on ``oauth`` — everything
+    that authenticates through Precursor's loopback authorization-code flow.
 
     Background connects never pop a browser (they surface ``needs_auth``); this
     endpoint runs the interactive authorization-code grant, persists the fresh
@@ -403,57 +461,34 @@ async def reauthenticate_workiq_server(
     complete silently. Retained for callers that want the pure silent probe.
     """
     from precursor.backend.config import get_settings
-    from precursor.backend.services.mcp.agent365 import (
-        TENANT_REQUIRED_MESSAGE,
-        is_agent365_server,
-        profile_for,
-    )
     from precursor.backend.services.mcp.failures import _describe_exception, _find_in_exception
     from precursor.backend.services.mcp.workiq_preview import (
-        PREVIEW_PROFILE,
         WorkIQAuthCancelledError,
         WorkIQAuthInProgressError,
         WorkIQAuthPortBusyError,
         WorkIQAuthTimeoutError,
-        build_oauth_provider,
         reauthenticate_workiq,
-        resolve_workiq_preview,
     )
 
     manager = get_mcp_client_manager()
     if manager.get(name) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"MCP server '{name}' not found")
-
-    if is_agent365_server(name):
-        profile = await profile_for(name)
-        if profile is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, TENANT_REQUIRED_MESSAGE)
-    elif name == "workiq":
-        if not await resolve_workiq_preview():
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "Enable WorkIQ preview mode before signing in.",
-            )
-        profile = PREVIEW_PROFILE
-    else:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"MCP server '{name}' does not use Precursor's browser sign-in.",
-        )
+    profile = await _signin_profile(name)
 
     enabled = await _load_enabled(session)
     is_enabled = enabled.get(name, False)
 
-    # Hands-free auto re-auth turned off → don't self-trigger anything; report
-    # interaction required so the SPA shows the manual banner straight away.
-    if (silent_only or auto) and not get_settings().workiq_auto_reauth_enabled:
+    # Hands-free auto re-auth turned off (or not offered for this credential, as
+    # for user servers) → don't self-trigger anything; report interaction
+    # required so the SPA shows the manual banner straight away.
+    if (silent_only or auto) and not (
+        get_settings().workiq_auto_reauth_enabled and profile.hands_free
+    ):
         from precursor.backend.services.mcp import auth_trace
 
-        auth_trace.record(name, "hands-free re-auth is disabled by settings")
-        entry = manager.get(name)
-        assert entry is not None
-        base = manager.status_dict(entry, enabled=is_enabled)
-        return {**enrich_with_user_meta(base, None), "interaction_required": True}
+        auth_trace.record(name, "hands-free re-auth is disabled for this credential")
+        status_now = await _server_status(manager, name, is_enabled, session)
+        return {**status_now, "interaction_required": True}
 
     try:
         if silent_only:
@@ -509,24 +544,16 @@ async def reauthenticate_workiq_server(
             "returning interaction_required — the SPA will show the manual banner",
             mode="silent-only" if silent_only else "auto" if auto else "interactive",
         )
-        entry = manager.get(name)
-        assert entry is not None
-        base = manager.status_dict(entry, enabled=is_enabled)
+        status_now = await _server_status(manager, name, is_enabled, session)
         return {
-            **enrich_with_user_meta(base, None),
+            **status_now,
             "interaction_required": True,
             "auth_episode": auth_trace.current_episode(name),
         }
 
     # Swap in a fresh background (non-interactive) provider so it reads the newly
     # persisted tokens, drop the stale warm worker, then refresh the catalog.
-    if is_agent365_server(name):
-        manager.configure_agent365(
-            name, url=profile.url, auth_provider=build_oauth_provider(profile=profile)
-        )
-    else:
-        manager.configure_workiq_preview(True, auth_provider=build_oauth_provider())
-    await manager.retire_worker(name)
+    await _install_fresh_provider(manager, profile, session)
 
     github_token = await resolve_github_token(session)
     if is_enabled:
@@ -543,8 +570,6 @@ async def reauthenticate_workiq_server(
             name, "adopted the siblings sharing this credential", siblings=", ".join(adopted)
         )
 
-    entry = manager.get(name)
-    assert entry is not None
     # Wake any chat turn paused waiting for this sign-in so it resumes with the
     # freshly authenticated tools instead of timing out.
     manager.signal_auth_resolved()
@@ -570,8 +595,7 @@ async def reauthenticate_workiq_server(
         await get_agent_manager().refresh_oauth_sessions()
     except Exception:  # pragma: no cover - agents runtime is optional
         logger.warning("Could not refresh agent sessions after WorkIQ sign-in", exc_info=True)
-    base = manager.status_dict(entry, enabled=is_enabled)
-    return enrich_with_user_meta(base, None)
+    return await _server_status(manager, name, is_enabled, session)
 
 
 @router.post("/servers/{name}/reauthenticate/cancel")
@@ -584,13 +608,13 @@ async def cancel_reauthenticate_workiq_server(name: str) -> dict[str, bool]:
     window) until the callback times out. A no-op (``cancelled: false``) when no
     interactive sign-in is waiting, or once the redirect has already arrived.
     """
-    from precursor.backend.services.mcp.agent365 import is_agent365_server, profile_for
+    from precursor.backend.services.mcp.oauth_registry import profile_for_server
     from precursor.backend.services.mcp.workiq_preview import (
         PREVIEW_PROFILE,
         cancel_reauthenticate_workiq,
     )
 
-    profile = await profile_for(name) if is_agent365_server(name) else PREVIEW_PROFILE
+    profile = PREVIEW_PROFILE if name == "workiq" else await profile_for_server(name)
     if profile is None:
         return {"cancelled": False}
     return {"cancelled": cancel_reauthenticate_workiq(profile=profile)}

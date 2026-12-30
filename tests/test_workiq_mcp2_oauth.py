@@ -21,7 +21,7 @@ import asyncio
 import contextlib
 import socket
 from dataclasses import replace
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
@@ -30,6 +30,7 @@ from mcp.shared.auth import OAuthMetadata
 
 import precursor.backend.services.mcp.workiq_preview as wp
 from precursor.backend.db import init_db
+from tests.support import answer_loopback
 
 RESOURCE = wp.WORKIQ_PREVIEW_URL
 PRM_URL = "https://workiq.svc.cloud.microsoft/.well-known/oauth-protected-resource/mcp"
@@ -102,24 +103,6 @@ def _entra(requests: list[httpx2.Request]) -> httpx2.MockTransport:
     return httpx2.MockTransport(handler)
 
 
-async def _answer_loopback(port: int, query: dict[str, str]) -> None:
-    """Deliver the browser redirect once the loopback is listening."""
-    for _ in range(200):
-        try:
-            reader, writer = await asyncio.open_connection("127.0.0.1", port)
-        except OSError:
-            await asyncio.sleep(0.02)
-            continue
-        writer.write(
-            f"GET /callback?{urlencode(query)} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode()
-        )
-        await writer.drain()
-        await reader.read()
-        writer.close()
-        return
-    raise AssertionError("the loopback never started listening")
-
-
 async def _sign_in(
     monkeypatch: pytest.MonkeyPatch, *, prompt: str | None, iss: str | None = None
 ) -> tuple[list[str], httpx2.Response]:
@@ -138,7 +121,7 @@ async def _sign_in(
         query = {"code": "the-code", "state": parse_qs(urlsplit(url).query)["state"][0]}
         if iss is not None:
             query["iss"] = iss
-        pending.append(asyncio.create_task(_answer_loopback(profile.redirect_port, query)))
+        pending.append(asyncio.create_task(answer_loopback(profile.redirect_port, query)))
 
     # Seeding would reach the real network; the 401 branch discovers instead.
     monkeypatch.setattr(wp, "_discover_authorization_server", _no_seed)

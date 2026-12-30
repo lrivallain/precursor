@@ -18,6 +18,54 @@ export interface McpServerForm {
   auth: MCPServerAuth;
   authTenant: string;
   authResource: string;
+  oauthClientId: string;
+  /** Typed secret; empty keeps the stored one (the API never returns it). */
+  oauthClientSecret: string;
+  /** Whether a secret is stored for this server. */
+  oauthClientSecretSet: boolean;
+  /** Set to remove the stored secret (a public client). */
+  oauthClearSecret: boolean;
+  oauthScopes: string;
+  oauthParams: HeaderRow[];
+  oauthAuthorizationServer: string;
+  /** What the stored secret belongs to (client, URL, authorization server); null when none. */
+  oauthSecretFor: string | null;
+}
+
+function oauthIdentity(clientId: string, url: string, authorizationServer: string): string {
+  return [clientId.trim(), url.trim(), authorizationServer.trim()].join("\n");
+}
+
+/**
+ * Whether saving drops the stored secret: the backend never sends one client's
+ * secret to another, so a new client, URL or authorization server needs it again.
+ */
+export function secretWillBeDropped(form: McpServerForm): boolean {
+  if (!form.oauthClientSecretSet || form.oauthClearSecret || form.oauthClientSecret) return false;
+  const now = oauthIdentity(form.oauthClientId, form.url, form.oauthAuthorizationServer);
+  return form.oauthSecretFor !== null && form.oauthSecretFor !== now;
+}
+
+/** Named rows as a record; rows without a name are dropped. */
+export function rowsToRecord(rows: readonly HeaderRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    if (row.key.trim()) out[row.key.trim()] = row.value;
+  }
+  return out;
+}
+
+/** The OAuth sign-in fields of the payload; a secret is only sent when it changes. */
+function oauthPayload(form: McpServerForm): Partial<MCPServerCreate> {
+  if (form.auth !== "oauth") return {};
+  const secret = form.oauthClearSecret ? "" : form.oauthClientSecret;
+  return {
+    oauth_client_id: form.oauthClientId.trim(),
+    ...(secret || form.oauthClearSecret ? { oauth_client_secret: secret } : {}),
+    oauth_scopes: form.oauthScopes.trim(),
+    oauth_auth_params: rowsToRecord(form.oauthParams),
+    oauth_authorization_server: form.oauthAuthorizationServer.trim(),
+  };
 }
 
 /**
@@ -25,10 +73,7 @@ export interface McpServerForm {
  * fields are sent; header rows without a name are dropped.
  */
 export function mcpServerPayload(form: McpServerForm): MCPServerCreate {
-  const headers: Record<string, string> = {};
-  for (const h of form.headers) {
-    if (h.key.trim()) headers[h.key.trim()] = h.value;
-  }
+  const headers = rowsToRecord(form.headers);
   return {
     name: form.name.trim(),
     transport: form.transport,
@@ -40,6 +85,7 @@ export function mcpServerPayload(form: McpServerForm): MCPServerCreate {
           // Sent even when empty so clearing the tenant falls back to the CLI default.
           auth_tenant: form.auth === "azure_cli" ? form.authTenant.trim() : null,
           auth_resource: form.auth === "azure_cli" ? form.authResource.trim() : null,
+          ...oauthPayload(form),
         }
       : { command: form.command.trim(), args: form.args }),
   };
@@ -55,14 +101,48 @@ export function removeAt<T>(items: readonly T[], index: number): T[] {
   return items.filter((_, i) => i !== index);
 }
 
+type OAuthFormFields = Pick<
+  McpServerForm,
+  | "oauthClientId"
+  | "oauthClientSecret"
+  | "oauthClientSecretSet"
+  | "oauthClearSecret"
+  | "oauthScopes"
+  | "oauthParams"
+  | "oauthAuthorizationServer"
+  | "oauthSecretFor"
+>;
+
+/** What a stored server's secret belongs to, or null when it has none. */
+function storedSecretFor(server: MCPServerStatus | null): string | null {
+  if (!server?.oauth_client_secret_set) return null;
+  return oauthIdentity(server.oauth_client_id ?? "", server.url ?? "", server.oauth_authorization_server ?? "");
+}
+
+/** The OAuth sign-in fields of a stored server; the secret itself is never sent. */
+function oauthFormFields(server: MCPServerStatus | null): OAuthFormFields {
+  const params = server?.oauth_auth_params ?? {};
+  return {
+    oauthClientId: server?.oauth_client_id ?? "",
+    oauthClientSecret: "",
+    oauthClientSecretSet: server?.oauth_client_secret_set ?? false,
+    oauthClearSecret: false,
+    oauthScopes: server?.oauth_scopes ?? "",
+    oauthParams: Object.entries(params).map(([key, value]) => ({ key, value })),
+    oauthAuthorizationServer: server?.oauth_authorization_server ?? "",
+    oauthSecretFor: storedSecretFor(server),
+  };
+}
+
 /** The editor's auth fields for a stored server (or defaults for a new one). */
 export function authFormFields(
   server: MCPServerStatus | null,
-): Pick<McpServerForm, "auth" | "authTenant" | "authResource"> {
+): Pick<McpServerForm, "auth" | "authTenant" | "authResource"> & OAuthFormFields {
   return {
     auth: server?.auth ?? "none",
     authTenant: server?.auth_tenant ?? "",
     authResource: server?.auth_resource ?? "",
+    ...oauthFormFields(server),
   };
 }
 

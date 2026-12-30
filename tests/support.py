@@ -15,6 +15,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import uvicorn
 from fastapi.testclient import TestClient
@@ -192,12 +193,22 @@ def fake_login_items(monkeypatch: Any) -> list[tuple[str, str]]:
 
 
 @contextlib.asynccontextmanager
-async def serve_asgi(app: Any) -> AsyncIterator[str]:
-    """Serve ``app`` under uvicorn on a free loopback port; yield its origin."""
+async def serve_asgi(app: Any, *, graceful_shutdown: int | None = None) -> AsyncIterator[str]:
+    """Serve ``app`` under uvicorn on a free loopback port; yield its origin.
+
+    ``graceful_shutdown`` caps how long the shutdown waits for open connections.
+    """
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = int(sock.getsockname()[1])
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        timeout_graceful_shutdown=graceful_shutdown,
+    )
+    server = uvicorn.Server(config)
     task = asyncio.create_task(server.serve())
     try:
         while not server.started:
@@ -208,3 +219,31 @@ async def serve_asgi(app: Any) -> AsyncIterator[str]:
     finally:
         server.should_exit = True
         await asyncio.wait_for(task, timeout=15)
+
+
+async def read_asgi_body(receive: Any) -> bytes:
+    """The whole body of an ASGI HTTP request (a fake server's handler)."""
+    body = b""
+    while True:
+        event = await receive()
+        body += event.get("body", b"")
+        if not event.get("more_body"):
+            return body
+
+
+async def answer_loopback(port: int, query: dict[str, str]) -> None:
+    """Play the browser: deliver an OAuth redirect once the loopback is listening."""
+    for _ in range(200):
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        except OSError:
+            await asyncio.sleep(0.02)
+            continue
+        writer.write(
+            f"GET /callback?{urlencode(query)} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode()
+        )
+        await writer.drain()
+        await reader.read()
+        writer.close()
+        return
+    raise AssertionError("the loopback never started listening")

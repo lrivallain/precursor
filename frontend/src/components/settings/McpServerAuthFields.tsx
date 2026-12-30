@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { api } from "../../lib/api";
 import { useBusyAction } from "../../lib/useBusyAction";
 import type { MCPServerAuth } from "../../lib/types";
+import { OAuthFields } from "./McpOAuthFields";
 import { applyAuthDetection, azLoginCommand, type McpServerForm } from "./mcpServerForm";
 
 const INPUT = "w-full bg-surface border border-border rounded px-2 py-1.5 text-sm font-mono outline-none focus:border-accent";
@@ -76,10 +77,12 @@ export function AuthFields({ form, update, message }: { form: McpServerForm; upd
         <div className="flex gap-3 text-xs">
           {option("none", "None / headers")}
           {option("azure_cli", "Entra ID (Azure CLI)")}
+          {option("oauth", "OAuth sign-in")}
         </div>
         {message && <p className="text-[10px] text-muted mt-1">{message}</p>}
       </div>
       {form.auth === "azure_cli" && <AzureCliFields form={form} update={update} />}
+      {form.auth === "oauth" && <OAuthFields form={form} update={update} />}
     </div>
   );
 }

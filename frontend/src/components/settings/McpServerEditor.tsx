@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 import { api } from "../../lib/api";
 import type { MCPServerStatus } from "../../lib/types";
@@ -7,14 +7,13 @@ import {
   mcpServerPayload,
   removeAt,
   replaceAt,
-  type HeaderRow,
   type McpServerForm,
   type McpTransport,
 } from "./mcpServerForm";
 import { AuthFields, DetectAuthButton, useAuthDetection } from "./McpServerAuthFields";
+import { KeyValueRows, RemoveRow, ROW_INPUT, RowList } from "./McpRowList";
 
 const INPUT = "w-full bg-surface border border-border rounded px-2 py-1.5 text-sm outline-none focus:border-accent";
-const ROW_INPUT = "flex-1 bg-surface border border-border rounded px-2 py-1 text-xs font-mono outline-none focus:border-accent";
 
 function initialForm(server: MCPServerStatus | null): McpServerForm {
   return {
@@ -148,7 +147,6 @@ function TransportPicker({ value, onChange }: { value: McpTransport; onChange: (
 type FieldsProps = { form: McpServerForm; update: (patch: Partial<McpServerForm>) => void };
 
 function HttpFields({ form, update, hiddenValues }: FieldsProps & { hiddenValues: boolean }) {
-  const setHeaders = (headers: HeaderRow[]): void => update({ headers });
   const detection = useAuthDetection(form, update);
   return (
     <>
@@ -171,37 +169,20 @@ function HttpFields({ form, update, hiddenValues }: FieldsProps & { hiddenValues
         </div>
       </div>
       <AuthFields form={form} update={update} message={detection.message} />
-      <RowList
+      <KeyValueRows
         label="Headers"
         addLabel="+ Add header"
-        onAdd={() => setHeaders([...form.headers, { key: "", value: "" }])}
+        rows={form.headers}
+        onChange={(headers) => update({ headers })}
+        keyPlaceholder="Header-Name"
+        removeLabel="Remove header"
         note={hiddenValues && (
           <p className="text-[10px] text-muted mb-1">
             Existing header values are hidden — re-enter them to keep
             them, or remove the row to drop them.
           </p>
         )}
-      >
-        {form.headers.map((h, i) => (
-          <div key={i} className="flex gap-1">
-            <input
-              type="text"
-              value={h.key}
-              onChange={(e) => setHeaders(replaceAt(form.headers, i, { ...h, key: e.target.value }))}
-              placeholder="Header-Name"
-              className={ROW_INPUT}
-            />
-            <input
-              type="text"
-              value={h.value}
-              onChange={(e) => setHeaders(replaceAt(form.headers, i, { ...h, value: e.target.value }))}
-              placeholder="value"
-              className={ROW_INPUT}
-            />
-            <RemoveRow label="Remove header" onClick={() => setHeaders(removeAt(form.headers, i))} />
-          </div>
-        ))}
-      </RowList>
+      />
     </>
   );
 }
@@ -234,47 +215,5 @@ function StdioFields({ form, update }: FieldsProps) {
         ))}
       </RowList>
     </>
-  );
-}
-
-function RowList({
-  label,
-  addLabel,
-  onAdd,
-  note,
-  children,
-}: {
-  label: string;
-  addLabel: string;
-  onAdd: () => void;
-  /** Shown between the heading and the rows. */
-  note?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-1">
-        <label className="block text-xs text-muted">{label}</label>
-        <button type="button" onClick={onAdd} className="text-[10px] text-accent hover:underline">
-          {addLabel}
-        </button>
-      </div>
-      {note}
-      <div className="space-y-1">{children}</div>
-    </div>
-  );
-}
-
-function RemoveRow({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="p-1 rounded hover:bg-surface text-muted hover:text-red-500"
-      aria-label={label}
-      data-tooltip="Remove"
-    >
-      <X size={12} />
-    </button>
   );
 }

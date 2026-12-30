@@ -1671,10 +1671,15 @@ export interface MCPAuthDetectRequest {
 /** What an MCP server's endpoint says about the sign-in it expects. */
 export interface MCPAuthDetection {
   auth_required: boolean;
-  auth: "none" | "azure_cli";
+  auth: "none" | "azure_cli" | "oauth";
   tenant: string | null;
   resource: string | null;
   message: string;
+}
+
+/** The redirect URI to register with an OAuth provider for a user server. */
+export interface MCPOAuthRedirect {
+  redirect_uri: string;
 }
 
 export interface Me {
@@ -3459,25 +3464,35 @@ export interface UseMessageRequest {
 }
 
 export interface UserServerCreate {
+  oauth_client_id?: string | null;
+  oauth_client_secret?: string | null;
+  oauth_scopes?: string | null;
+  oauth_auth_params?: Record<string, string> | null;
+  oauth_authorization_server?: string | null;
   name: string;
   transport: string;
   url?: string | null;
   command?: string | null;
   args?: string[];
   headers?: Record<string, string>;
-  auth?: "none" | "azure_cli";
+  auth?: "none" | "azure_cli" | "oauth";
   auth_tenant?: string | null;
   auth_resource?: string | null;
 }
 
 export interface UserServerUpdate {
+  oauth_client_id?: string | null;
+  oauth_client_secret?: string | null;
+  oauth_scopes?: string | null;
+  oauth_auth_params?: Record<string, string> | null;
+  oauth_authorization_server?: string | null;
   name?: string | null;
   transport?: string | null;
   url?: string | null;
   command?: string | null;
   args?: string[] | null;
   headers?: Record<string, string> | null;
-  auth?: ("none" | "azure_cli") | null;
+  auth?: ("none" | "azure_cli" | "oauth") | null;
   auth_tenant?: string | null;
   auth_resource?: string | null;
 }
@@ -4994,6 +5009,9 @@ export interface Operations {
       limit?: number;
     };
     response: Record<string, unknown>;
+  };
+  "GET /api/mcp/oauth/redirect-uri": {
+    response: MCPOAuthRedirect;
   };
   "GET /api/mcp/server/info": {
     response: Record<string, unknown>;

@@ -89,6 +89,9 @@ class ServerWorker:
         self._draining = False
         # Calls waiting for a free slot (capped HTTP): a drain wakes them to fail.
         self._slot_waits: set[anyio.CancelScope] = set()
+        # Calls cut short with their session: failed once the session's own end is
+        # recorded (a sign-in it needs, say), so a retry sees why it ended.
+        self._cut: list[_WorkerItem] = []
         self._task = asyncio.create_task(self._run())
 
     @property
@@ -212,6 +215,8 @@ class ServerWorker:
             if not self._ready.done():
                 self._ready.set_exception(exc)
         finally:
+            for item in self._cut:
+                _fail(item, _closed(self.name))
             self._fail_pending(_closed(self.name))
 
     def _call_limit(self) -> int | None:
@@ -249,7 +254,8 @@ class ServerWorker:
         finally:
             self._serving -= 1
             # However it ended (a close cancels a call waiting for its slot): never left pending.
-            _fail(item, _closed(self.name))
+            if item not in self._cut:
+                _fail(item, _closed(self.name))
 
     async def _wait_for_slot(self, limiter: anyio.CapacityLimiter) -> bool:
         """Take a slot; ``False`` when a drain called the wait off."""
@@ -275,12 +281,12 @@ class ServerWorker:
         except Exception as exc:
             if not item.future.done():
                 item.future.set_exception(exc)
+        except BaseException:
+            self._cut.append(item)  # cut short: the worker closes, and _run fails it
+            raise
         else:
             if not item.future.done():
                 item.future.set_result(result)
-        finally:
-            if not item.future.done():  # cut short: the worker closes
-                item.future.set_exception(_closed(self.name))
 
     def _fail_pending(self, exc: Exception) -> None:
         """Reject any still-queued calls so callers don't hang after teardown."""

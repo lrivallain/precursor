@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { MCPServerStatus } from "../../lib/types";
 import {
   applyAuthDetection,
+  authFormFields,
   azLoginCommand,
+  secretWillBeDropped,
   mcpServerPayload,
   removeAt,
   replaceAt,
@@ -18,6 +21,23 @@ const form: McpServerForm = {
   auth: "none",
   authTenant: "",
   authResource: "",
+  oauthClientId: "",
+  oauthClientSecret: "",
+  oauthClientSecretSet: false,
+  oauthClearSecret: false,
+  oauthScopes: "",
+  oauthParams: [],
+  oauthAuthorizationServer: "",
+  oauthSecretFor: null,
+};
+
+const oauthForm: McpServerForm = {
+  ...form,
+  auth: "oauth",
+  oauthClientId: " id.apps ",
+  oauthScopes: " gmail.readonly openid ",
+  oauthParams: [{ key: " access_type ", value: "offline" }, { key: " ", value: "dropped" }],
+  oauthAuthorizationServer: " https://accounts.example.com ",
 };
 
 describe("mcpServerPayload", () => {
@@ -45,6 +65,30 @@ describe("mcpServerPayload", () => {
       auth_tenant: "contoso.onmicrosoft.com",
       auth_resource: "api://abc",
     });
+  });
+
+  it("sends the OAuth client, scopes and named parameters, without a secret to keep", () => {
+    expect(mcpServerPayload(oauthForm)).toMatchObject({
+      auth: "oauth",
+      oauth_client_id: "id.apps",
+      oauth_scopes: "gmail.readonly openid",
+      oauth_auth_params: { access_type: "offline" },
+      oauth_authorization_server: "https://accounts.example.com",
+    });
+    expect(mcpServerPayload(oauthForm)).not.toHaveProperty("oauth_client_secret");
+  });
+
+  it("sends a typed secret, and an empty one to remove the stored secret", () => {
+    expect(mcpServerPayload({ ...oauthForm, oauthClientSecret: "s3" })).toMatchObject({
+      oauth_client_secret: "s3",
+    });
+    expect(mcpServerPayload({ ...oauthForm, oauthClearSecret: true })).toMatchObject({
+      oauth_client_secret: "",
+    });
+  });
+
+  it("leaves the OAuth fields out for another auth mode", () => {
+    expect(mcpServerPayload({ ...oauthForm, auth: "none" })).not.toHaveProperty("oauth_client_id");
   });
 
   it("sends the command and arguments for stdio", () => {
@@ -89,5 +133,62 @@ describe("azLoginCommand", () => {
   it("names the tenant and the resource's default scope", () => {
     expect(azLoginCommand(" t1 ", "api://r/")).toBe("az login --tenant t1 --scope api://r/.default");
     expect(azLoginCommand("", "")).toBe("az login --scope <resource>/.default");
+  });
+});
+
+describe("authFormFields", () => {
+  it("loads a stored OAuth server without its secret", () => {
+    const fields = authFormFields({
+      auth: "oauth",
+      auth_tenant: null,
+      auth_resource: null,
+      oauth_client_id: "id.apps",
+      oauth_client_secret_set: true,
+      oauth_scopes: "openid",
+      oauth_auth_params: { access_type: "offline", prompt: "consent" },
+      oauth_authorization_server: null,
+    } as unknown as MCPServerStatus);
+    expect(fields).toMatchObject({
+      auth: "oauth",
+      oauthClientId: "id.apps",
+      oauthClientSecret: "",
+      oauthClientSecretSet: true,
+      oauthClearSecret: false,
+      oauthScopes: "openid",
+      oauthAuthorizationServer: "",
+    });
+    expect(fields.oauthParams).toEqual([
+      { key: "access_type", value: "offline" },
+      { key: "prompt", value: "consent" },
+    ]);
+  });
+
+  it("defaults a new server to no sign-in", () => {
+    expect(authFormFields(null)).toMatchObject({ auth: "none", oauthParams: [], oauthClientSecretSet: false });
+  });
+});
+
+describe("secretWillBeDropped", () => {
+  const stored = {
+    ...form,
+    auth: "oauth" as const,
+    url: "https://gmailmcp.example/mcp/v1",
+    oauthClientId: "id.apps",
+    oauthClientSecretSet: true,
+    oauthSecretFor: "id.apps\nhttps://gmailmcp.example/mcp/v1\n",
+  };
+
+  it("keeps the secret while the client, URL and authorization server stay", () => {
+    expect(secretWillBeDropped(stored)).toBe(false);
+  });
+
+  it("warns when the URL or the client changes and no secret is typed", () => {
+    expect(secretWillBeDropped({ ...stored, url: "https://gmailmcp.example/mcp/v1self" })).toBe(true);
+    expect(secretWillBeDropped({ ...stored, oauthClientId: "other" })).toBe(true);
+  });
+
+  it("says nothing once a new secret is typed, or the secret is removed anyway", () => {
+    expect(secretWillBeDropped({ ...stored, oauthClientId: "other", oauthClientSecret: "s" })).toBe(false);
+    expect(secretWillBeDropped({ ...stored, oauthClientId: "other", oauthClearSecret: true })).toBe(false);
   });
 });

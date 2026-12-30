@@ -332,4 +332,5 @@ Defaults suit an unattended instance (e.g. a
 | `PRECURSOR_WORKIQ_AUTO_REAUTH_ENABLED` | `true` | Start re-authentication automatically when a credential lapses. |
 | `PRECURSOR_WORKIQ_CHAIN_REAUTH_ENABLED` | `true` | After one sign-in, silently renew the other Entra credential too ([one prompt instead of two](/features/mcp#signing-in-to-workiq-and-agent-365)). |
 | `PRECURSOR_WORKIQ_LOOPBACK_PORT_FALLBACK` | `true` | If the OAuth callback port (`12798`–`12800`) is busy, use an ephemeral one. `false` = fail instead. |
+| `PRECURSOR_MCP_OAUTH_REDIRECT_PORT` | `12810` | Loopback port of the redirect URI (`http://localhost:<port>/callback`) that your own [OAuth MCP servers](/features/mcp#servers-that-sign-in-with-oauth) use. Register that URI with the provider; no fallback to another port. |
 | `PRECURSOR_WORKIQ_AUTH_LOG_LEVEL` | `debug` | Level of the `precursor.mcp.auth` [trace channel](/features/mcp#when-a-sign-in-prompt-needs-explaining), independent of `PRECURSOR_LOG_LEVEL`. `GET /api/mcp/auth/diagnostics` keeps the full trace regardless. |
