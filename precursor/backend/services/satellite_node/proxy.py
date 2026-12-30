@@ -272,7 +272,16 @@ class SatelliteProxy:
         """
         path = scope.get("path", "")
         if path == PROBE_PATH and self._area is not None:
-            body = json.dumps({"satellite": self._config().name, "area": self._area_url})
+            body = json.dumps(
+                {
+                    "satellite": self._config().name,
+                    "area": self._area_url,
+                    # Only the UI's own origin may frame the area: a page opened
+                    # by another name (localhost) gets the link instead.
+                    "embeddable": self._area.embeddable
+                    and f"http://{_header(scope, b'host')}" == self._area.ui_origin,
+                }
+            )
             await send(
                 {
                     "type": "http.response.start",

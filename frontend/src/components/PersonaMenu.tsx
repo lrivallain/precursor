@@ -197,6 +197,7 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
             onArchive={chooseArchive}
             onAbout={chooseAbout}
           onShortcuts={shell ? chooseShortcuts : undefined}
+          onCloseMenu={() => setMenuOpen(false)}
             onMobileAccess={chooseMobileAccess}
           />
         )}
@@ -245,6 +246,7 @@ export function PersonaMenu({ collapsed = false, onOpenSettings, onOpenArchive }
           onArchive={chooseArchive}
           onAbout={chooseAbout}
           onShortcuts={shell ? chooseShortcuts : undefined}
+          onCloseMenu={() => setMenuOpen(false)}
           onMobileAccess={chooseMobileAccess}
         />
       )}
@@ -263,6 +265,8 @@ interface PopoverProps {
   onAbout: () => void;
   /** Absent outside the app shell. */
   onShortcuts?: () => void;
+  /** Close the menu (an item that opens a panel of its own). */
+  onCloseMenu?: () => void;
   onMobileAccess: () => void;
 }
 
@@ -275,6 +279,7 @@ function PersonaMenuPopover({
   onAbout,
   onShortcuts,
   onMobileAccess,
+  onCloseMenu,
 }: PopoverProps) {
   // Hidden on a page opened through the tunnel: Remote access is local-only.
   const local = useRemoteContext() === false;
@@ -314,7 +319,10 @@ function PersonaMenuPopover({
           <span>Remote access</span>
         </button>
       )}
-      <SatelliteAreaLink className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-surface" />
+      <SatelliteAreaLink
+        className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-surface"
+        onDone={onCloseMenu}
+      />
       {onShortcuts && (
         <button
           type="button"

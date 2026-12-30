@@ -142,6 +142,13 @@ and parked approvals.
     that area but cannot call it. The gateway shows what each satellite
     shares, read only, from its `hello`. Added with issue #719.
 
+    The gateway's UI on the laptop shows the area inside its Settings, in a
+    frame (the area allows exactly that origin to frame it, and no other).
+    The frame's page and API stay the satellite's, so the gateway's scripts
+    still can't call it; what the frame gives up is protection against
+    clickjacking by that page (see Consequences). Chosen by the maintainer
+    for a settings tab rather than a separate window.
+
 ## Consequences
 
 - The gateway becomes a single point of failure for the user's state. That is
@@ -157,6 +164,13 @@ and parked approvals.
 - The satellite's own area (§16) is a second origin on the laptop. A browser
   can't hand a page a chosen folder's path, so the web page takes typed paths;
   the same page opened in Precursor Manager adds a native folder picker.
+- Framed in the gateway UI's Settings, the area can be clickjacked by a
+  compromised gateway: its page could hide the frame under a decoy and have
+  the user's clicks turn on a folder's commands and save. The gateway still
+  can't change the policy on its own, and every change is visible in the
+  area afterwards. A user who wants none of this opens the area in its own
+  window (Settings links to it, and Precursor Manager opens it natively),
+  where no other page can frame it.
 - With desktop capabilities free (§11), two satellites on one machine can
   collide. If that proves to be a problem in use, a machine-wide lock like
   `claim_data_dir` can be added later.
