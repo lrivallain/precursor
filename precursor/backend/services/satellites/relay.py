@@ -200,11 +200,11 @@ class _Calls:
         kept = 0
         for key, seen in reversed(done):  # newest first
             age = now - (seen.done_at or now)
-            if age > _SESSION_IDLE_SECONDS:
+            if age >= _SESSION_IDLE_SECONDS:
                 del self._seen[key]  # its session is gone: nothing can send it again
             elif seen.task is not None:
                 kept += 1
-                if age > _RESULT_SECONDS or kept > _MAX_RESULTS:
+                if age >= _RESULT_SECONDS or kept > _MAX_RESULTS:
                     seen.task = None
         while len(self._seen) > _MAX_SEEN:
             oldest = next(iter(self._seen))
