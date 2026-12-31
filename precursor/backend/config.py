@@ -354,6 +354,11 @@ class Settings(BaseSettings):
     # so it is kept between 30 and 270 s: under the 300 s an HTTP stream may stay
     # silent before it is dropped (services/elicitations.py).
     mcp_elicitation_timeout_seconds: int = 240
+    # An HTTP server that keeps no session forgets what ``initialize`` declared;
+    # when it offers MCP's stateless revision (2026-07-28), speak that instead, so
+    # every request says what Precursor can do (#740). False = always the
+    # handshake (services/mcp/negotiation.py).
+    mcp_stateless_protocol: bool = True
     # MCP warm-up (services/mcp/warmup.py) — a background task that connects the
     # enabled servers shortly after startup so the first prompt doesn't pay
     # connect + initialize + list_tools for all of them at once. It runs one

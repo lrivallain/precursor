@@ -43,7 +43,7 @@ from precursor.backend.services.mcp.server_worker import draining_workers
 from precursor.backend.services.mcp.session_open import (
     ExternalTransport,
     MCPTransport,
-    transport_session,
+    started_session,
 )
 
 if TYPE_CHECKING:
@@ -899,8 +899,7 @@ class MCPClientManager:
         entry.error = None
         opened = False
         try:
-            async with transport_session(entry, github_token=github_token) as session:
-                await session.initialize()
+            async with started_session(entry, github_token=github_token) as session:
                 tools = await self._fetch_tools(name, session)
                 await self._adopt_tools(entry, tools)
                 entry.state = "connected"

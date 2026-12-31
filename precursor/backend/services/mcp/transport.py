@@ -122,9 +122,22 @@ class _StatusTrackingSession(ClientSession):
     through ``send_request``, so this is the one place to intercept.
     """
 
-    def __init__(self, *args: Any, last_error_status: Callable[[], int | None], **kwargs: Any):
+    def __init__(
+        self,
+        *args: Any,
+        last_error_status: Callable[[], int | None],
+        kept_session: Callable[[], bool] = lambda: False,
+        **kwargs: Any,
+    ):
         super().__init__(*args, **kwargs)
         self._last_error_status = last_error_status
+        self._kept_session = kept_session
+
+    @property
+    def keeps_session(self) -> bool:
+        """Whether the server gave an ``Mcp-Session-Id``: it remembers this client
+        between requests, so what ``initialize`` declared still holds (#740)."""
+        return self._kept_session()
 
     async def send_request(self, *args: Any, **kwargs: Any) -> Any:
         own = _PostStatus()
@@ -145,7 +158,7 @@ class _StatusTrackingSession(ClientSession):
 
 
 def _post_status_recorder() -> tuple[
-    Callable[[httpx2.Response], Awaitable[None]], Callable[[], int | None]
+    Callable[[httpx2.Response], Awaitable[None]], Callable[[], int | None], Callable[[], bool]
 ]:
     """An ``httpx2`` response hook remembering the latest failed POST's status.
 
@@ -154,20 +167,24 @@ def _post_status_recorder() -> tuple[
     resolved is not mistaken for the status of a request that then failed, and a
     JSON-RPC error delivered on a 200 is never tagged. The status goes to the
     request whose context sent the POST (``_REQUEST_STATUS``), so concurrent calls
-    keep their own; "the latest POST" is only the fallback outside one.
+    keep their own; "the latest POST" is only the fallback outside one. It also
+    notes whether any response carried an ``Mcp-Session-Id``.
     """
     last: list[int | None] = [None]
+    session_id_seen = [False]
 
     async def hook(response: httpx2.Response) -> None:
         if response.request.method != "POST":
             return
+        if response.headers.get("mcp-session-id"):
+            session_id_seen[0] = True
         status = response.status_code if response.status_code >= 400 else None
         own = _REQUEST_STATUS.get()
         if own is not None:
             own.seen, own.status = True, status
         last[0] = status
 
-    return hook, lambda: last[0]
+    return hook, lambda: last[0], lambda: session_id_seen[0]
 
 
 def http_timeout() -> httpx2.Timeout:
@@ -195,14 +212,18 @@ async def streamable_http_session(
     ``auth`` must be an ``httpx2.Auth``: the SDK's OAuth providers subclass it,
     and an ``httpx.Auth`` would be rejected by the ``httpx2`` client.
     """
-    hook, last_error_status = _post_status_recorder()
+    hook, last_error_status, kept_session = _post_status_recorder()
     async with (
         httpx2.AsyncClient(
             headers=headers, auth=auth, timeout=http_timeout(), event_hooks={"response": [hook]}
         ) as http_client,
         streamable_http_client(url, http_client=http_client, **sse_cap()) as (read, write),
         _StatusTrackingSession(
-            read, write, last_error_status=last_error_status, **session_kwargs
+            read,
+            write,
+            last_error_status=last_error_status,
+            kept_session=kept_session,
+            **session_kwargs,
         ) as session,
     ):
         yield session

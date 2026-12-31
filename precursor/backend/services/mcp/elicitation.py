@@ -207,7 +207,7 @@ def _url_required(exc: BaseException) -> UrlElicitationRequiredError | None:
     return None
 
 
-def _error_result(text: str) -> types.CallToolResult:
+def error_result(text: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
 
 
@@ -269,7 +269,7 @@ async def call(active: Any, server: str, raw_name: str, args: dict[str, Any], to
                 raise
             why = await _complete_urls(scope, required)
             if why is not None:
-                return _error_result(
+                return error_result(
                     f"Tool '{tool}' needs the user to open a link from {server} first "
                     f'("{_quote(required.elicitations[0].message if required.elicitations else "")}"); '
                     f"{why}. Tell the user, and don't guess the answer."

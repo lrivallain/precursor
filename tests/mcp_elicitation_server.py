@@ -6,9 +6,12 @@ Imported for its streamable-HTTP app, or run as a script to serve over stdio.
 from __future__ import annotations
 
 import asyncio
+from typing import Annotated
 
 from mcp import UrlElicitationRequiredError
+from mcp.server.elicitation import ElicitationResult
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.resolve import Elicit, Resolve
 from mcp.types import ElicitRequestURLParams
 from pydantic import BaseModel, Field
 
@@ -29,6 +32,21 @@ async def confirm(subject: str, ctx: Context) -> str:
     if result.action == "accept":
         return f"accept ok={result.data.ok} note={result.data.note}"
     return result.action
+
+
+async def _ask_to_send(subject: str) -> Elicit[Confirm]:
+    return Elicit(f"Send {subject}?", Confirm)
+
+
+@server.tool()
+async def send_mail(
+    subject: str, answer: Annotated[ElicitationResult[Confirm], Resolve(_ask_to_send)]
+) -> str:
+    """Ask before sending, as Google's servers do: in the call (handshake) or by
+    ending it with the question (stateless revision, #740)."""
+    if answer.action == "accept":
+        return f"sent ok={answer.data.ok}"
+    return answer.action
 
 
 @server.tool()
@@ -97,10 +115,11 @@ async def slow(ctx: Context) -> str:
     return "slow"
 
 
-def http_app():  # type: ignore[no-untyped-def]
+def http_app(*, stateless: bool = False):  # type: ignore[no-untyped-def]
+    """``stateless``: keep no session between requests, as Google's servers do."""
     _needs_link["pending"] = True
     COUNTS.clear()
-    return server.streamable_http_app()
+    return server.streamable_http_app(stateless_http=stateless)
 
 
 if __name__ == "__main__":
