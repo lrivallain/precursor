@@ -189,8 +189,9 @@ Cloud console:
    also works: Google accepts any loopback port for it). Enable the product's
    MCP API in the same project.
 2. Add the server with its URL, the client ID and secret, the product's scopes
-   (for Gmail, `https://www.googleapis.com/auth/gmail.readonly`; see Google's
-   page for each product), and two extra parameters: `access_type` = `offline`
+   (for Gmail, `https://www.googleapis.com/auth/gmail.readonly` to read, plus
+   `https://www.googleapis.com/auth/gmail.send` to send; see Google's page for
+   each product), and two extra parameters: `access_type` = `offline`
    and `prompt` = `consent`. Without them Google issues no refresh token, and
    you would sign in again every hour.
 3. Enter `https://accounts.google.com` as the **Authorization server**: every
