@@ -164,7 +164,10 @@ def _machine_warnings(con: sqlite3.Connection) -> list[str]:
             "SELECT name, path FROM workspaces WHERE path IS NOT NULL AND path != ''"
         ):
             if not Path(path).exists():
-                out.append(f"Workspace {name!r} is attached to {path}, missing on this machine.")
+                out.append(
+                    f"Workspace {name!r} is attached to {path}, missing on this machine;"
+                    " point it at its folder here with Change folder… in Files."
+                )
     except sqlite3.DatabaseError:
         pass
     return out

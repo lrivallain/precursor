@@ -38,8 +38,9 @@ so canvases, artifacts and links into it keep working; nothing is copied. A
 workspace whose folder isn't on this machine shows a banner with the same
 action. The new folder is checked as when attaching (it must exist, be a folder
 no other workspace has, and stay out of Precursor's data directory), and a
-folder inside a git repository makes it a git workspace on its current branch.
-Only someone at this machine can change it.
+folder inside a git repository makes it a git workspace on its current branch
+(the folder backup leaves git workspaces out, even one ticked **Include in
+backups**). Only someone at this machine can change it.
 
 ## Syncing with git
 

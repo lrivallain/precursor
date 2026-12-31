@@ -42,6 +42,15 @@ def _listed(client: TestClient, ws_id: int) -> dict:
     return next(w for w in client.get("/api/workspaces").json() if w["id"] == ws_id)
 
 
+def _repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A clone at ``tmp_path/repo`` on ``main``, with this test's own git config."""
+    isolate_git(monkeypatch, tmp_path / "gitconfig")
+    (remote := tmp_path / "remote").mkdir()
+    repo = tmp_path / "repo"
+    run(tmp_path, "clone", "--quiet", seed_bare_remote(remote).as_uri(), str(repo))
+    return repo
+
+
 def test_a_moved_folder_is_shown_missing_and_repointed_in_place(
     client: TestClient, tmp_path: Path
 ) -> None:
@@ -106,10 +115,7 @@ def test_a_paired_phone_cannot_change_the_folder(client: TestClient, tmp_path: P
 def test_a_folder_in_a_repository_makes_it_a_git_workspace(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    isolate_git(monkeypatch, tmp_path / "gitconfig")
-    (remote := tmp_path / "remote").mkdir()
-    repo = tmp_path / "repo"
-    run(tmp_path, "clone", "--quiet", seed_bare_remote(remote).as_uri(), str(repo))
+    repo = _repo(tmp_path, monkeypatch)
     (repo / "sub").mkdir()
     ws = _attach(client, _folder(tmp_path))
 
@@ -122,4 +128,31 @@ def test_a_folder_in_a_repository_makes_it_a_git_workspace(
     plain = _folder(tmp_path)
     local = client.post(f"/api/workspaces/{ws['id']}/relocate", json={"path": str(plain)}).json()
     assert local["kind"] == "local" and local["subdir"] is None
+    client.delete(f"/api/workspaces/{ws['id']}")
+
+
+@needs_git
+def test_a_folder_in_a_repository_keeps_its_scope_when_the_repository_moves(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repo(tmp_path, monkeypatch)
+    (repo / "notes").mkdir()
+    (repo / "notes" / "x.md").write_text("x", encoding="utf-8")
+    ws = _attach(client, repo / "notes")
+    assert ws["subdir"] == "notes"
+
+    # The repository stays, the attached folder within it goes: still missing.
+    (repo / "notes").rename(repo / "renamed")
+    assert _listed(client, ws["id"])["folder_missing"] is True
+    (repo / "renamed").rename(repo / "notes")
+
+    moved_repo = tmp_path / "elsewhere"
+    shutil.move(str(repo), str(moved_repo))
+    assert _listed(client, ws["id"])["folder_missing"] is True
+    body = client.post(
+        f"/api/workspaces/{ws['id']}/relocate", json={"path": str(moved_repo / "notes")}
+    ).json()
+    assert body["path"] == str(moved_repo.resolve()) and body["subdir"] == "notes"
+    files = client.get(f"/api/workspaces/{ws['id']}/files").json()
+    assert [f["path"] for f in files] == ["x.md"]
     client.delete(f"/api/workspaces/{ws['id']}")

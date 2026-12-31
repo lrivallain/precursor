@@ -116,7 +116,8 @@ async def list_workspaces(
         read.hosts_definitions = definitions_home.holds_definitions(workspace_root(ws))
         read.hosts_canvases = ws.slug == CANVAS_WORKSPACE_SLUG
         if ws.path:
-            read.folder_missing = not Path(ws.path).is_dir()
+            # The attached folder itself: a repository's root may still be there.
+            read.folder_missing = not browse_root(ws).is_dir()
         reads.append(read)
     # The built-in workspaces lead the list: definitions, then canvases.
     return sorted(reads, key=lambda r: (not r.hosts_definitions, not r.hosts_canvases))

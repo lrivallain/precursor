@@ -7,12 +7,19 @@ import { workspaceChanges } from "../lib/workspaceChanges";
 import { Modal } from "./Modal";
 import { OpenInVSCode } from "./OpenInVSCode";
 import { useCopyLocalPath } from "./useCopyLocalPath";
+import { workspaceAbsolutePath } from "../lib/localPath";
 
 const ICON_BUTTON = "p-1 rounded hover:bg-surface text-muted hover:text-text";
 
+// The folder the user attached: inside a git repository, `path` is the
+// repository's root and `subdir` the folder within it.
+function attachedFolder(workspace: Workspace): string {
+  return workspace.path ? workspaceAbsolutePath(workspace.path, workspace.subdir) : "";
+}
+
 /** Point an attached workspace at the folder's new place; its links keep working. */
 function ChangeFolderDialog({ workspace, onClose }: { workspace: Workspace; onClose: () => void }) {
-  const [path, setPath] = useState(workspace.path ?? "");
+  const [path, setPath] = useState(() => attachedFolder(workspace));
   const { busy, error, run } = useBusyAction();
 
   async function save(): Promise<void> {
@@ -51,7 +58,7 @@ function ChangeFolderDialog({ workspace, onClose }: { workspace: Workspace; onCl
           value={path}
           onChange={(e) => setPath(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && path.trim()) void save();
+            if (e.key === "Enter" && path.trim() && !busy) void save();
           }}
           placeholder="~/Documents/notes"
           autoFocus
@@ -144,8 +151,8 @@ export function MissingFolderBanner({ workspace }: { workspace: Workspace }) {
       <TriangleAlert size={14} className="shrink-0 text-amber-500" />
       <span className="min-w-0 flex-1 truncate">
         This workspace's folder isn't on this machine:{" "}
-        <span className="font-mono" data-tooltip={workspace.path ?? undefined}>
-          {workspace.path}
+        <span className="font-mono" data-tooltip={attachedFolder(workspace)}>
+          {attachedFolder(workspace)}
         </span>
       </span>
       <button
