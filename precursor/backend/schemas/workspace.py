@@ -45,6 +45,10 @@ class WorkspaceRead(BaseModel):
     path: str | None = None
     # Attached folders only: whether the folder backup zips it.
     backup_enabled: bool = False
+    # Attached folders only, in the list: no folder at ``path`` on this machine
+    # (moved, renamed, or a restore from another machine). Change it with
+    # ``POST /api/workspaces/{id}/relocate``.
+    folder_missing: bool = False
     cloned_at: datetime | None = None
     last_synced_at: datetime | None = None
     # Holds the agent and workflow definition files (the built-in "Agents &
@@ -54,6 +58,13 @@ class WorkspaceRead(BaseModel):
     hosts_canvases: bool = False
     created_at: datetime
     updated_at: datetime
+
+
+class WorkspaceFolderChange(BaseModel):
+    """Point an attached workspace at another folder; its id and links stay."""
+
+    # Absolute path of the folder; ``~`` is expanded.
+    path: str = Field(min_length=1, max_length=4096)
 
 
 class WorkspaceUpdate(BaseModel):

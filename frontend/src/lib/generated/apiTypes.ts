@@ -3844,6 +3844,11 @@ export interface WorkspaceCreate {
   slug?: string | null;
 }
 
+/** Point an attached workspace at another folder; its id and links stay. */
+export interface WorkspaceFolderChange {
+  path: string;
+}
+
 export interface WorkspaceRead {
   id: number;
   name: string;
@@ -3854,6 +3859,7 @@ export interface WorkspaceRead {
   subdir: string | null;
   path: string | null;
   backup_enabled: boolean;
+  folder_missing: boolean;
   cloned_at: string | null;
   last_synced_at: string | null;
   hosts_definitions: boolean;
@@ -6643,6 +6649,13 @@ export interface Operations {
     };
     body: FileMove;
     response: FileMoveResult;
+  };
+  "POST /api/workspaces/{workspace_id}/relocate": {
+    path: {
+      workspace_id: number;
+    };
+    body: WorkspaceFolderChange;
+    response: WorkspaceRead;
   };
   "POST /api/workspaces/{workspace_id}/rename": {
     path: {

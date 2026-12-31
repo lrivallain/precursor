@@ -28,6 +28,19 @@ confined to it.
   once, and never one overlapping Precursor's data directory. Only someone at
   this machine can attach a folder: a paired phone can't.
 
+### Moving an attached folder
+
+When an attached folder moves (another disk, a new name, or the whole instance
+moved to another machine with [`precursor restore`](/features/restore)), point
+the workspace at its new place: **Change folder…**, the folder icon in the
+workspace's bar, takes the folder's path. The workspace keeps its id and name,
+so canvases, artifacts and links into it keep working; nothing is copied. A
+workspace whose folder isn't on this machine shows a banner with the same
+action. The new folder is checked as when attaching (it must exist, be a folder
+no other workspace has, and stay out of Precursor's data directory), and a
+folder inside a git repository makes it a git workspace on its current branch.
+Only someone at this machine can change it.
+
 ## Syncing with git
 
 The bar above a git workspace shows its branch and where it stands against the

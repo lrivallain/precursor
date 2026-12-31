@@ -77,7 +77,7 @@ new one), through a backup and [`precursor restore`](/features/restore).
    - folders attached to workspaces, and the backup folder: their paths are
      the old machine's
      ([after a restore on another machine](/features/restore#after-a-restore-on-another-machine)
-     says how to fix each one);
+     says how to fix each one: **Change folder…** on each attached workspace);
    - the GitHub sign-in (`gh auth login`) and the Azure CLI one (`az login`),
      which live in those tools, not in Precursor;
    - Node.js (`npx`), which the built-in Playwright server needs, and WorkIQ

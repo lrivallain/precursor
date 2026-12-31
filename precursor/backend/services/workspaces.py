@@ -175,6 +175,31 @@ async def _repo_of(folder: Path) -> tuple[Path, str | None] | None:
     return root, (None if inside == "." else inside)
 
 
+async def _placement(folder: Path) -> tuple[Path, str | None, str | None]:
+    """Where a workspace on ``folder`` sits: its root, its subdir and its git branch.
+
+    A folder inside a git repository is rooted at the repository and scoped to
+    the folder, on its checked-out branch; any other folder is its own root,
+    with no branch.
+    """
+    repo = await _repo_of(folder)
+    if repo is None:
+        return folder, None, None
+    root, subdir = repo
+    return root, subdir, (await git.current_branch(root)) or "main"
+
+
+async def _ensure_free(
+    session: AsyncSession, root: Path, subdir: str | None, *, but: int | None = None
+) -> None:
+    same_scope = Workspace.subdir == subdir if subdir else Workspace.subdir.is_(None)
+    query = select(Workspace.id).where(Workspace.path == str(root), same_scope)
+    if but is not None:
+        query = query.where(Workspace.id != but)
+    if (await session.execute(query)).first() is not None:
+        raise WorkspaceError("This folder is already a workspace.")
+
+
 async def attach_folder(session: AsyncSession, *, path: str, name: str | None = None) -> Workspace:
     """Make an existing folder a workspace, in place. Its files are never moved or deleted.
 
@@ -183,28 +208,42 @@ async def attach_folder(session: AsyncSession, *, path: str, name: str | None = 
     a local one.
     """
     folder = check_attachable(path)
-    repo = await _repo_of(folder)
-    root, subdir = repo if repo else (folder, None)
-    same_scope = Workspace.subdir == subdir if subdir else Workspace.subdir.is_(None)
-    taken = (
-        await session.execute(select(Workspace.id).where(Workspace.path == str(root), same_scope))
-    ).first()
-    if taken is not None:
-        raise WorkspaceError("This folder is already a workspace.")
-    branch = (await git.current_branch(root) if repo else None) or "main"
+    root, subdir, branch = await _placement(folder)
+    await _ensure_free(session, root, subdir)
     label = (name or "").strip() or folder.name
     now = utcnow()
     ws = Workspace(
         name=label,
         slug=await allocate_slug(session, slugify(label)),
-        kind="git" if repo else "local",
-        branch=branch,
+        kind="git" if branch else "local",
+        branch=branch or "main",
         subdir=subdir,
         path=str(root),
         cloned_at=now,
         last_synced_at=now,
     )
     session.add(ws)
+    await session.commit()
+    await session.refresh(ws)
+    return ws
+
+
+async def relocate_folder(session: AsyncSession, ws: Workspace, *, path: str) -> Workspace:
+    """Point an attached workspace at another folder, keeping its id, slug and links.
+
+    For a folder that moved (another disk, a renamed folder, a restore on
+    another machine). The new folder is checked as when attaching, and the
+    workspace becomes a git or a local one by what it finds there.
+    """
+    if not ws.path:
+        raise WorkspaceError("Only a workspace on an existing folder can change folders.")
+    folder = check_attachable(path)
+    root, subdir, branch = await _placement(folder)
+    await _ensure_free(session, root, subdir, but=ws.id)
+    ws.path = str(root)
+    ws.subdir = subdir
+    ws.kind = "git" if branch else "local"
+    ws.branch = branch or ws.branch
     await session.commit()
     await session.refresh(ws)
     return ws
