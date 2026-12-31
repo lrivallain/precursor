@@ -59,13 +59,12 @@ from precursor.backend.config import get_settings
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import AppSetting
 from precursor.backend.services.events import publish_mcp_auth_url
-from precursor.backend.services.mcp import auth_trace
+from precursor.backend.services.mcp import auth_trace, oauth_clients
 from precursor.backend.services.mcp.oauth_challenge import force_authorization
 from precursor.backend.services.mcp.oauth_profile import (
     DEFAULT_REDIRECT_PATH,
     RESERVED_AUTH_PARAMS,
     OAuthProfile,
-    with_supported_auth_method,
 )
 from precursor.backend.services.mcp.oauth_refresh import StoredTokenAdoption
 from precursor.backend.services.mcp.signin_locks import lock_for as _lock_for
@@ -418,24 +417,17 @@ async def set_workiq_preview(enabled: bool) -> None:
 class DbTokenStorage(TokenStorage):
     """OAuth token + client-info storage backed by the ``AppSetting`` table.
 
-    ``client_info`` is fixed: we always hand the SDK the profile's pre-registered
-    client (id, and secret if any) so it skips dynamic registration (see ``OAuthClientProvider``
-    step 4) — which Entra doesn't offer anyway. Only the issued tokens are
-    persisted, under the profile's own keys, so a successful login survives app
+    The client is the profile's pre-registered one (id, and secret if any), so
+    the SDK skips dynamic registration (Entra doesn't offer it anyway), or, for a
+    user server with no client ID, the one its server registered
+    (:mod:`~precursor.backend.services.mcp.oauth_clients`). The issued tokens are
+    persisted under the profile's own keys, so a successful login survives app
     restarts without one server's tokens overwriting another's.
     """
 
     def __init__(self, profile: WorkIQOAuthProfile = PREVIEW_PROFILE) -> None:
         self._profile = profile
-        self._client_info = OAuthClientInformationFull(
-            client_id=profile.client_id,
-            client_secret=profile.client_secret,
-            redirect_uris=[profile.redirect_uri],
-            token_endpoint_auth_method=profile.token_auth_method,
-            grant_types=["authorization_code", "refresh_token"],
-            response_types=["code"],
-            client_name=profile.client_name,
-        )
+        self._client_info = oauth_clients.static_client(profile)
 
     async def get_tokens(self) -> OAuthToken | None:
         async with SessionLocal() as session:
@@ -495,11 +487,10 @@ class DbTokenStorage(TokenStorage):
         )
 
     async def get_client_info(self) -> OAuthClientInformationFull | None:
-        return self._client_info
+        return self._client_info or await oauth_clients.load_registration(self._profile)
 
     async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
-        # The client is pre-registered; nothing to persist.
-        return None
+        await oauth_clients.store_registration(self._profile, client_info)
 
 
 async def clear_workiq_oauth_tokens(
@@ -1557,9 +1548,7 @@ class _WorkIQOAuthClientProvider(StoredTokenAdoption, OAuthClientProvider):
             # Pinned: the SDK's 401 branch keeps it too (_select_authorization_server).
             self.context.auth_server_url = self._profile.authorization_server
         await self._seed_authorization_server()
-        self.context.client_info = with_supported_auth_method(
-            self.context.client_info, self.context.oauth_metadata
-        )
+        self._apply_supported_auth_method()
         tokens = self.context.current_tokens
         expiry = await _stored_token_expiry(tokens, self._profile) if tokens else None
         if expiry is not None:

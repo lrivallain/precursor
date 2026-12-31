@@ -75,16 +75,19 @@ attached to agent sessions.
 Most hosted MCP servers expect you to sign in in a browser with OAuth 2.0.
 Precursor runs that sign-in itself, the same flow as
 [WorkIQ's](#signing-in-to-workiq-and-agent-365), with a client you register with
-the provider:
+the provider, or one the provider registers for Precursor itself:
 
-1. Register an OAuth client with the provider (a "desktop" or "web" app) and add
-   the **redirect URI** the editor shows, `http://localhost:12810/callback` by
-   default, exactly as written.
+1. If the provider registers clients itself (see
+   [below](#without-a-client-id)), skip this step. Otherwise register an OAuth
+   client with the provider (a "desktop" or "web" app) and add the **redirect
+   URI** the editor shows, `http://localhost:12810/callback` by default, exactly
+   as written.
 2. In **Settings → MCP servers**, add an HTTP server, set **Authentication** to
    **OAuth sign-in**, and fill in:
    - **Client ID**, and the **client secret** if the provider issued one. The
      secret is stored with the server and never shown again: leave the field
-     empty to keep it, or **Remove** it.
+     empty to keep it, or **Remove** it. Leave the client ID empty for a
+     provider that registers Precursor itself.
    - **Scopes**, space-separated. Empty asks for what the server advertises.
    - **Extra authorization parameters**, added to the sign-in URL as they are
      (`client_id`, `redirect_uri`, `response_type`, `scope`, `state`,
@@ -107,6 +110,30 @@ your servers always wait for your click.
 Changing the client ID, the server URL or the authorization server forgets the
 stored sign-in, and the stored secret unless you enter one again; changing the
 scopes keeps the sign-in until you sign in again.
+
+#### Without a client ID
+
+Some providers (Notion's and Linear's hosted servers, for instance) let an app
+register its own OAuth client (dynamic client registration, RFC 7591). Leave
+**Client ID** empty and the first **Sign in** registers Precursor with the
+provider's authorization server, with the redirect URI above, then signs you in
+as usual. The registered client is stored with the sign-in, its secret included
+when the provider issues one; no screen or API shows it, and every later sign-in
+and renewal uses it again.
+
+- Only a sign-in you start registers a client: a server waiting for one shows
+  **Sign in** and registers nothing in the background.
+- A provider that publishes no registration endpoint refuses the sign-in with a
+  message asking for a client ID. Google doesn't offer registration: use a
+  client of your own (example below).
+- If the provider forgets the registration (it answers `invalid_client` when the
+  token is renewed), Precursor drops it with its tokens and the next **Sign in**
+  registers again.
+- The registration asks for the scopes you configured. Adding scopes it
+  doesn't cover, or changing the redirect port, registers again at the next
+  **Sign in**.
+- Entering a client ID later, changing the URL or the authorization server, or
+  deleting the server forgets the registration with the sign-in.
 
 All your OAuth servers share the one redirect port, so their sign-ins run one at
 a time: starting one cancels another still waiting for its browser window, and

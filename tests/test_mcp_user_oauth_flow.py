@@ -56,6 +56,14 @@ class _Provider:
     # How the token endpoint takes the secret, and what the resource advertises.
     auth_methods: tuple[str, ...] = ("client_secret_post",)
     advertised: str | None = None
+    # Dynamic client registration (RFC 7591), published when set; each client gets
+    # ``registered_method`` and, for a secret method, a secret of its own.
+    registration: bool = False
+    registered_method: str = "none"
+    registrations: list[dict[str, Any]] = field(default_factory=list)
+    clients: dict[str, str | None] = field(default_factory=dict)
+    # Metadata the registration answers with in place of what was asked (RFC 7591 §3.2.1).
+    registered_overrides: dict[str, Any] = field(default_factory=dict)
 
     @property
     def issuer(self) -> str:
@@ -98,8 +106,33 @@ def _metadata(provider: _Provider, path: str) -> Any:
             "token_endpoint": f"{provider.origin}/oauth/token",
             "response_types_supported": ["code"],
             "token_endpoint_auth_methods_supported": list(provider.auth_methods),
+            **(
+                {"registration_endpoint": f"{provider.origin}/oauth/register"}
+                if provider.registration
+                else {}
+            ),
         }
     return None
+
+
+def _register_client(provider: _Provider, body: dict[str, Any]) -> tuple[int, Any]:
+    provider.registrations.append(body)
+    client_id = f"registered-{len(provider.registrations)}"
+    secret = None if provider.registered_method == "none" else f"minted-{client_id}"
+    provider.clients[client_id] = secret
+    reply = {
+        **body,
+        **provider.registered_overrides,
+        "client_id": client_id,
+        "token_endpoint_auth_method": provider.registered_method,
+    }
+    return 201, reply if secret is None else {**reply, "client_secret": secret}
+
+
+def _authenticates(provider: _Provider, form: dict[str, str], basic: bytes) -> bool:
+    if form.get("client_id") in provider.clients:  # a registered client, by its own secret
+        return form.get("client_secret") == provider.clients[form["client_id"]]
+    return _secret_of(provider, form, basic) == SECRET
 
 
 def _secret_of(provider: _Provider, form: dict[str, str], basic: bytes) -> str | None:
@@ -114,7 +147,7 @@ def _secret_of(provider: _Provider, form: dict[str, str], basic: bytes) -> str |
 
 def _token(provider: _Provider, form: dict[str, str], basic: bytes = b"") -> tuple[int, Any]:
     provider.token_requests.append(form)
-    if _secret_of(provider, form, basic) != SECRET:
+    if not _authenticates(provider, form, basic):
         return 401, {"error": "invalid_client"}
     if form["grant_type"] == "refresh_token" and provider.rotate:
         if form["refresh_token"] != provider.refresh_token:
@@ -157,6 +190,8 @@ def _app(provider: _Provider) -> Any:
         provider.paths.append(path)
         if (metadata := _metadata(provider, path)) is not None:
             await _respond(send, 200, metadata)
+        elif path == "/oauth/register" and provider.registration:
+            await _respond(send, *_register_client(provider, json.loads(body)))
         elif path == "/oauth/token":
             basic = dict(scope["headers"]).get(b"authorization", b"")
             await _respond(send, *_token(provider, dict(parse_qsl(body.decode())), basic))
@@ -274,6 +309,16 @@ def _register(manager: MCPClientManager, profile: Any) -> None:
     )
 
 
+async def _call_registered(profile: Any) -> Any:
+    """Call a tool on ``profile``'s server through a fresh manager, as a turn would."""
+    manager = MCPClientManager()
+    _register(manager, profile)
+    try:
+        return await asyncio.wait_for(_call(manager, profile.server), timeout=30)
+    finally:
+        await manager.aclose()
+
+
 async def test_a_401_on_tools_call_asks_for_a_sign_in(clean_profiles: list[Any]) -> None:
     async with _serve() as provider:
         profile = _profile(provider, 9002)
@@ -314,12 +359,7 @@ async def test_an_expired_token_is_refreshed_with_the_secret(
             row.value = stale
             await session.commit()
 
-        manager = MCPClientManager()
-        _register(manager, profile)
-        try:
-            result = await asyncio.wait_for(_call(manager, profile.server), timeout=30)
-        finally:
-            await manager.aclose()
+        result = await _call_registered(profile)
 
     assert result.content[0].text == "found"
     refresh = provider.token_requests[0]
@@ -517,12 +557,7 @@ async def test_an_entered_authorization_server_with_a_path_is_discovered(
         clean_profiles.append(profile)
         await _store_expired(profile, "refresh-1")
 
-        manager = MCPClientManager()
-        _register(manager, profile)
-        try:
-            result = await asyncio.wait_for(_call(manager, profile.server), timeout=30)
-        finally:
-            await manager.aclose()
+        result = await _call_registered(profile)
 
     assert result.content[0].text == "found"
     assert [r["grant_type"] for r in provider.token_requests] == ["refresh_token"]

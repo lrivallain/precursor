@@ -6,6 +6,7 @@ import {
   azLoginCommand,
   secretWillBeDropped,
   mcpServerPayload,
+  registersClient,
   removeAt,
   replaceAt,
   type McpServerForm,
@@ -76,6 +77,15 @@ describe("mcpServerPayload", () => {
       oauth_authorization_server: "https://accounts.example.com",
     });
     expect(mcpServerPayload(oauthForm)).not.toHaveProperty("oauth_client_secret");
+  });
+
+  it("sends no secret when the provider registers the client", () => {
+    const registering = { ...oauthForm, oauthClientId: "  ", oauthClientSecret: "typed" };
+    expect(registersClient(registering)).toBe(true);
+    expect(registersClient(oauthForm)).toBe(false);
+    const payload = mcpServerPayload(registering);
+    expect(payload).toMatchObject({ auth: "oauth", oauth_client_id: "" });
+    expect(payload).not.toHaveProperty("oauth_client_secret");
   });
 
   it("sends a typed secret, and an empty one to remove the stored secret", () => {

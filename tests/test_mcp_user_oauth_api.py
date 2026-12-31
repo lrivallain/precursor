@@ -111,7 +111,6 @@ def test_leaving_oauth_clears_its_fields(client: TestClient) -> None:
 @pytest.mark.parametrize(
     ("fields", "status"),
     [
-        ({"oauth_client_id": None}, 400),
         ({"oauth_auth_params": {"redirect_uri": "https://evil.example"}}, 422),
         ({"oauth_auth_params": {"client_id": "other"}}, 422),
         ({"oauth_auth_params": {"bad key": "x"}}, 422),

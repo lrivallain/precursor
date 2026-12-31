@@ -54,6 +54,8 @@ class OAuthProfile:
     label: str
     # The MCP endpoint whose 401 drives the OAuth discovery.
     url: str
+    # Empty: the authorization server registers a client for Precursor (RFC
+    # 7591), stored under :attr:`client_key`.
     client_id: str
     redirect_port: int
     client_name: str
@@ -86,6 +88,9 @@ class OAuthProfile:
     # Where the issuer of the current tokens is recorded at sign-in, so a refresh
     # only ever goes back to it (user servers; ``None`` for the built-ins).
     issuer_key: str | None = None
+    # Where the client an authorization server registered is stored (user
+    # servers with no client ID entered).
+    client_key: str | None = None
     # Entra's conventions: ask for ``offline_access`` (Entra's refresh token) and
     # drop the ``prompt=consent`` the SDK adds for it. Other providers get the
     # authorization URL as the SDK and the profile build it.
@@ -110,6 +115,11 @@ class OAuthProfile:
         rather than on :attr:`server`.
         """
         return self.tokens_key
+
+    @property
+    def registers_client(self) -> bool:
+        """Whether the client comes from dynamic registration, not the settings."""
+        return not self.client_id
 
     @property
     def token_auth_method(self) -> str:

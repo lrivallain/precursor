@@ -19,8 +19,10 @@ of the authorization server the credential belongs to:
   recorded at sign-in: a resource that starts advertising another server
   doesn't get the refresh token sent there.
 
-And the client authenticates the way that server's metadata says, checked right
-before each request (discovery may only have happened in the 401 branch).
+And an entered client authenticates the way that server's metadata says,
+checked right before each request (discovery may only have happened in the 401
+branch); a registered one the way its registration says (:mod:`oauth_clients`,
+which also guards the registration request itself).
 
 Entra profiles (WorkIQ, Agent 365) keep the SDK's behaviour: their endpoints are
 well known, their clients public, and Entra doesn't revoke on a reused token.
@@ -37,6 +39,7 @@ import httpx2
 from mcp.client.auth.utils import issuers_match
 
 from precursor.backend.services.loop_lock import LoopLock
+from precursor.backend.services.mcp import oauth_clients
 from precursor.backend.services.mcp.oauth_profile import with_supported_auth_method
 
 if TYPE_CHECKING:
@@ -103,6 +106,9 @@ class StoredTokenAdoption:
             return False
         expiry = await _stored_token_expiry(stored, self._profile)
         self.context.current_tokens = stored
+        if self._profile.registers_client:
+            # Tokens of a sign-in since: maybe issued to a client it registered.
+            self.context.client_info = await self.context.storage.get_client_info()
         self.context.token_expiry_time = (
             expiry.timestamp() - _TOKEN_EXPIRY_SKEW_SECONDS if expiry else None
         )
@@ -131,6 +137,9 @@ class StoredTokenAdoption:
             try:
                 outgoing = await flow.__anext__()
                 while True:
+                    outgoing = oauth_clients.check_registration_request(
+                        self._profile, self.context, outgoing, request, purpose=self._purpose
+                    )
                     outgoing = await flow.asend((yield outgoing))
             except StopAsyncIteration:
                 return
@@ -162,7 +171,32 @@ class StoredTokenAdoption:
                     f"{self._profile.label}: {issuer} is not the authorization server "
                     f"this sign-in belongs to ({expected})."
                 )
-        self.context.client_info = with_supported_auth_method(self.context.client_info, metadata)
+        self._apply_supported_auth_method()
+
+    def _apply_supported_auth_method(self) -> None:
+        """Authenticate an entered client the way the server's metadata says.
+
+        A registered client keeps the method its registration assigned.
+        """
+        if not self._profile.registers_client:
+            self.context.client_info = with_supported_auth_method(
+                self.context.client_info, self.context.oauth_metadata
+            )
+
+    async def _drop_rejected_registration(self, response: httpx2.Response) -> None:
+        """Forget a registration the authorization server no longer knows."""
+        client = self.context.client_info
+        if self._profile.registers_client and await oauth_clients.is_invalid_client(response):
+            if client is not None:
+                await oauth_clients.drop_registration(
+                    self._profile, client.client_id, reason="invalid_client"
+                )
+            self.context.client_info = None
+
+    async def _handle_refresh_response(self, response: httpx2.Response) -> bool:
+        if response.status_code != 200:
+            await self._drop_rejected_registration(response)
+        return await super()._handle_refresh_response(response)  # type: ignore[misc,no-any-return]
 
     async def _refresh_token(self) -> httpx2.Request:
         await self._prepare_token_request(refresh=True)
@@ -173,6 +207,8 @@ class StoredTokenAdoption:
         return await super()._exchange_token_authorization_code(*args)  # type: ignore[misc,no-any-return]
 
     async def _handle_token_response(self, response: Any) -> None:
+        if response.status_code not in (200, 201):
+            await self._drop_rejected_registration(response)
         await super()._handle_token_response(response)  # type: ignore[misc]
         metadata = self.context.oauth_metadata
         if self._profile.issuer_key and metadata is not None and self.context.current_tokens:
