@@ -30,6 +30,10 @@ export interface McpServerForm {
   oauthAuthorizationServer: string;
   /** What the stored secret belongs to (client, URL, authorization server); null when none. */
   oauthSecretFor: string | null;
+  /** Whose sign-in it uses: automatic, its own, or another server's (its id). */
+  oauthCredential: "auto" | "own" | number;
+  /** The edited server's id (null for a new one): never offered as its own sign-in. */
+  oauthServerId: number | null;
 }
 
 function oauthIdentity(clientId: string, url: string, authorizationServer: string): string {
@@ -49,6 +53,11 @@ export function secretWillBeDropped(form: McpServerForm): boolean {
 /** Whether the provider registers a client for Precursor (no client ID entered). */
 export function registersClient(form: Pick<McpServerForm, "oauthClientId">): boolean {
   return !form.oauthClientId.trim();
+}
+
+/** Whether it signs in as another server does ("same sign-in as"). */
+export function followsAnotherServer(form: Pick<McpServerForm, "oauthCredential">): boolean {
+  return typeof form.oauthCredential === "number";
 }
 
 /** Named rows as a record; rows without a name are dropped. */
@@ -71,6 +80,7 @@ function oauthPayload(form: McpServerForm): Partial<MCPServerCreate> {
     oauth_scopes: form.oauthScopes.trim(),
     oauth_auth_params: rowsToRecord(form.oauthParams),
     oauth_authorization_server: form.oauthAuthorizationServer.trim(),
+    oauth_credential: form.oauthCredential,
   };
 }
 
@@ -117,6 +127,8 @@ type OAuthFormFields = Pick<
   | "oauthParams"
   | "oauthAuthorizationServer"
   | "oauthSecretFor"
+  | "oauthCredential"
+  | "oauthServerId"
 >;
 
 /** What a stored server's secret belongs to, or null when it has none. */
@@ -137,6 +149,8 @@ function oauthFormFields(server: MCPServerStatus | null): OAuthFormFields {
     oauthParams: Object.entries(params).map(([key, value]) => ({ key, value })),
     oauthAuthorizationServer: server?.oauth_authorization_server ?? "",
     oauthSecretFor: storedSecretFor(server),
+    oauthCredential: server?.oauth_credential ?? "auto",
+    oauthServerId: server?.id ?? null,
   };
 }
 

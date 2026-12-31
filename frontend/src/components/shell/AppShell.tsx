@@ -13,6 +13,7 @@ import { useTabShortcuts } from "../tabs/useTabShortcuts";
 import { useTabs, useTabsWindowSync } from "../tabs/useTabs";
 import { agentListStore } from "../../lib/agentListStore";
 import { useAppNotifications } from "../../lib/appNotifications";
+import { loadMcpSignIns } from "../../lib/mcpSignIns";
 import { useStoreVersion } from "../../lib/externalStore";
 import { subscribeModelPresetSettingsOpen } from "../../lib/modelPresetSettingsOpen";
 import { registeredSections, resolveSections, sectionChanges, type SectionPlugin } from "../../lib/plugins";
@@ -107,6 +108,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   useReadSync();
   useWorkspaceEvents();
   useAppNotifications();
+  // Which MCP servers share a sign-in, before a sign-in prompt needs it.
+  useEffect(() => void loadMcpSignIns(), []);
   useTabsWindowSync(settings?.tabs_max_mounted);
   useTabShortcuts(openTabPicker);
   // After core's listeners, so core always wins a key.

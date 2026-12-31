@@ -21,14 +21,16 @@ from precursor.backend.schemas.mcp import (
     UserServerUpdate,
 )
 from precursor.backend.services.azure_cli import check_tenant
-from precursor.backend.services.mcp import user_oauth
+from precursor.backend.services.mcp import oauth_groups, user_oauth
 from precursor.backend.services.mcp.client import BUILTIN_CATALOG, get_mcp_client_manager
 from precursor.backend.services.mcp.entra_auth import detect_server_auth
 from precursor.backend.services.mcp.user_servers import (
     apply_to_manager,
     enrich_with_user_meta,
+    install_oauth,
     remove_from_manager,
     retire_session,
+    sync_oauth,
 )
 
 router = APIRouter(prefix="/api/mcp", tags=["mcp"])
@@ -73,6 +75,7 @@ def _normalize_row(row: MCPServer) -> None:
         for field in _OAUTH_COLUMNS:
             setattr(row, field, None)
         row.oauth_auth_params_json = "{}"
+        row.oauth_credential = None
     else:
         row.oauth_client_id = (row.oauth_client_id or "").strip() or None
         row.oauth_scopes = user_oauth.normalize_scopes(row.oauth_scopes)
@@ -97,6 +100,13 @@ def _apply_oauth(row: MCPServer, payload: UserServerCreate | UserServerUpdate) -
             setattr(row, field, value)
     if payload.oauth_auth_params is not None:
         row.oauth_auth_params_json = json.dumps(payload.oauth_auth_params)
+    if payload.oauth_credential is not None:
+        row.oauth_credential = oauth_groups.encode_credential(payload.oauth_credential)
+
+
+async def _check_credential(session: AsyncSession, row: MCPServer) -> None:
+    if (problem := await oauth_groups.check_target(session, row)) is not None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, problem)
 
 
 def _check_reserved(name: str) -> None:
@@ -107,8 +117,10 @@ def _check_reserved(name: str) -> None:
         )
 
 
-async def _commit_unique(session: AsyncSession, row: MCPServer) -> None:
+async def _commit_unique(session: AsyncSession, row: MCPServer) -> oauth_groups.Plan:
+    """Commit the change with its sign-ins reconciled (:func:`sync_oauth`)."""
     try:
+        plan = await sync_oauth(session)
         await session.commit()
     except IntegrityError:
         await session.rollback()
@@ -117,6 +129,7 @@ async def _commit_unique(session: AsyncSession, row: MCPServer) -> None:
             f"An MCP server named '{row.name}' already exists.",
         ) from None
     await session.refresh(row)
+    return plan
 
 
 async def _status_of(session: AsyncSession, row: MCPServer) -> dict[str, Any]:
@@ -146,6 +159,11 @@ async def create_user_server(
     payload: UserServerCreate,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
+    async with oauth_groups.changes:  # one change to the servers' sign-ins at a time
+        return await _create(payload, session)
+
+
+async def _create(payload: UserServerCreate, session: AsyncSession) -> dict[str, Any]:
     _check_reserved(payload.name)
     row = MCPServer(
         name=payload.name,
@@ -161,8 +179,12 @@ async def create_user_server(
     _apply_oauth(row, payload)
     _normalize_row(row)
     _validate_row(row)
+    await _check_credential(session, row)
     session.add(row)
-    await _commit_unique(session, row)
+    if row.oauth_client_secret:
+        await oauth_groups.share_secret(session, row)
+    plan = await _commit_unique(session, row)
+    await install_oauth(plan, skip=row.name)
     return await _status_of(session, row)
 
 
@@ -174,6 +196,13 @@ async def update_user_server(
     server_id: int,
     payload: UserServerUpdate,
     session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    async with oauth_groups.changes:
+        return await _update(server_id, payload, session)
+
+
+async def _update(
+    server_id: int, payload: UserServerUpdate, session: AsyncSession
 ) -> dict[str, Any]:
     row = await get_or_404(session, MCPServer, server_id, "MCP server not found")
     old_name = row.name
@@ -193,14 +222,20 @@ async def update_user_server(
     _apply_oauth(row, payload)
     _normalize_row(row)
     _validate_row(row)
+    if payload.oauth_credential is not None:
+        await _check_credential(session, row)
+    if not oauth_groups.can_be_followed(row):
+        await oauth_groups.unlink_followers(session, row.id)
     edited = user_oauth.profile_from_row(row)
-    if signed_in_as is not None and user_oauth.credential_changed(signed_in_as, edited):
-        # Another client, server or authorization server: never reuse the old
-        # tokens, nor send the old client's secret to it unless given again.
-        if payload.oauth_client_secret is None:
-            row.oauth_client_secret = None
-        await user_oauth.forget_credential(session, signed_in_as)
-    await _commit_unique(session, row)
+    # Another client, server or authorization server: never send the old
+    # client's secret to it unless given again. Its sign-in, no longer used,
+    # goes with the commit (sync_oauth).
+    changed = signed_in_as is not None and user_oauth.credential_changed(signed_in_as, edited)
+    if changed and payload.oauth_client_secret is None:
+        row.oauth_client_secret = None
+    if payload.oauth_client_secret is not None:
+        await oauth_groups.share_secret(session, row)
+    plan = await _commit_unique(session, row)
 
     await retire_session(old_name)
     if old_name != row.name:
@@ -210,6 +245,7 @@ async def update_user_server(
         if old_name in enabled:
             enabled[row.name] = enabled.pop(old_name)
             await _store_enabled(session, enabled)
+    await install_oauth(plan, skip=row.name)
     return await _status_of(session, row)
 
 
@@ -218,15 +254,23 @@ async def delete_user_server(
     server_id: int,
     session: AsyncSession = Depends(get_session),
 ) -> None:
+    async with oauth_groups.changes:
+        await _delete(server_id, session)
+
+
+async def _delete(server_id: int, session: AsyncSession) -> None:
     row = await get_or_404(session, MCPServer, server_id, "MCP server not found")
     name = row.name
-    if (signed_in_as := user_oauth.profile_from_row(row)) is not None:
-        await user_oauth.forget_credential(session, signed_in_as)
+    if row.oauth_client_secret:  # the others on its sign-in still renew with it
+        await oauth_groups.share_secret(session, row, only_missing=True)
+    await oauth_groups.unlink_followers(session, server_id)
     await session.delete(row)
+    plan = await sync_oauth(session)  # its sign-in goes, unless another server shares it
     await session.commit()
 
     await retire_session(name)
     remove_from_manager(name)
+    await install_oauth(plan)
     enabled = await _load_enabled(session)
     if name in enabled:
         del enabled[name]
