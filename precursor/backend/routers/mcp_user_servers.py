@@ -44,8 +44,6 @@ def _validate_row(row: MCPServer) -> None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "url is required for streamable_http")
     if row.transport == "stdio" and not row.command:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "command is required for stdio")
-    if row.auth == "oauth" and not row.oauth_client_id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "client ID is required for OAuth sign-in")
     if row.auth == "azure_cli" and not row.auth_resource:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -78,7 +76,8 @@ def _normalize_row(row: MCPServer) -> None:
     else:
         row.oauth_client_id = (row.oauth_client_id or "").strip() or None
         row.oauth_scopes = user_oauth.normalize_scopes(row.oauth_scopes)
-        row.oauth_client_secret = row.oauth_client_secret or None
+        # No client ID: the server registers a client, which brings its own secret.
+        row.oauth_client_secret = (row.oauth_client_secret or None) if row.oauth_client_id else None
         row.oauth_authorization_server = row.oauth_authorization_server or None
 
 

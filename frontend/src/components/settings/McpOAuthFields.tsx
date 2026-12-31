@@ -3,7 +3,7 @@ import { Check, Copy } from "lucide-react";
 import { api } from "../../lib/api";
 import { useFlash } from "../../lib/useFlash";
 import { KeyValueRows } from "./McpRowList";
-import { secretWillBeDropped, type McpServerForm } from "./mcpServerForm";
+import { registersClient, secretWillBeDropped, type McpServerForm } from "./mcpServerForm";
 
 const INPUT = "w-full bg-surface border border-border rounded px-2 py-1.5 text-sm font-mono outline-none focus:border-accent";
 
@@ -94,6 +94,7 @@ function RedirectUri() {
 
 /** Client, scopes and extra parameters of a server that signs in with OAuth. */
 export function OAuthFields({ form, update }: { form: McpServerForm; update: Update }) {
+  const registers = registersClient(form);
   return (
     <div className="space-y-2 border-l-2 border-border pl-2">
       <Field label="Client ID">
@@ -101,11 +102,18 @@ export function OAuthFields({ form, update }: { form: McpServerForm; update: Upd
           type="text"
           value={form.oauthClientId}
           onChange={(e) => update({ oauthClientId: e.target.value })}
-          placeholder="The client you registered with the provider"
+          placeholder="Optional: the client you registered with the provider"
           className={INPUT}
         />
+        {registers && (
+          <p className="text-[10px] text-muted mt-1">
+            Without a client ID, the server registers Precursor itself at the first sign-in (dynamic
+            client registration). Not every provider allows it: Google doesn&apos;t.
+            {form.oauthClientSecretSet && " Saving without a client ID also removes the stored secret."}
+          </p>
+        )}
       </Field>
-      <SecretField form={form} update={update} />
+      {!registers && <SecretField form={form} update={update} />}
       <Field label="Scopes">
         <input
           type="text"
@@ -132,7 +140,7 @@ export function OAuthFields({ form, update }: { form: McpServerForm; update: Upd
           className={INPUT}
         />
       </Field>
-      <RedirectUri />
+      {!registers && <RedirectUri />}
       <p className="text-[10px] text-muted">
         Save, then use Sign in on the server&apos;s card. Google only issues a refresh token with
         access_type=offline and prompt=consent among the extra parameters.

@@ -46,6 +46,11 @@ export function secretWillBeDropped(form: McpServerForm): boolean {
   return form.oauthSecretFor !== null && form.oauthSecretFor !== now;
 }
 
+/** Whether the provider registers a client for Precursor (no client ID entered). */
+export function registersClient(form: Pick<McpServerForm, "oauthClientId">): boolean {
+  return !form.oauthClientId.trim();
+}
+
 /** Named rows as a record; rows without a name are dropped. */
 export function rowsToRecord(rows: readonly HeaderRow[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -58,7 +63,8 @@ export function rowsToRecord(rows: readonly HeaderRow[]): Record<string, string>
 /** The OAuth sign-in fields of the payload; a secret is only sent when it changes. */
 function oauthPayload(form: McpServerForm): Partial<MCPServerCreate> {
   if (form.auth !== "oauth") return {};
-  const secret = form.oauthClearSecret ? "" : form.oauthClientSecret;
+  // A registered client brings its own secret: none is sent without a client ID.
+  const secret = form.oauthClearSecret || registersClient(form) ? "" : form.oauthClientSecret;
   return {
     oauth_client_id: form.oauthClientId.trim(),
     ...(secret || form.oauthClearSecret ? { oauth_client_secret: secret } : {}),
