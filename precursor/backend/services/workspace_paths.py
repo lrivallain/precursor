@@ -25,7 +25,8 @@ def local_folder(raw: str) -> Path | None:
     folder of that name happens to be there. Only a path that is absolute here
     (after ``~``) names a folder of this machine.
     """
-    path = Path(raw.strip()).expanduser()
+    # Verbatim: a folder name may end in a space; callers trim what users type.
+    path = Path(raw).expanduser()
     return path if _NATIVE(str(path)).is_absolute() else None
 
 

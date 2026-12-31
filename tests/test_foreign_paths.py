@@ -55,7 +55,10 @@ def test_a_windows_path_is_not_a_folder_of_posix(monkeypatch: pytest.MonkeyPatch
 
 
 def test_home_and_absolute_paths_are_local(tmp_path: Path) -> None:
-    assert local_folder(f"  {tmp_path}  ") == tmp_path
+    assert local_folder(str(tmp_path)) == tmp_path
+    # Kept verbatim: a folder whose name ends in a space is not its sibling.
+    spaced = local_folder(f"{tmp_path / 'notes'} ")
+    assert spaced is not None and spaced.name == "notes "
     assert local_folder("~") == Path.home()
     assert local_folder("relative/folder") is None
 
