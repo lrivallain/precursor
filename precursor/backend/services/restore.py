@@ -31,6 +31,7 @@ from precursor.backend.clock import utcnow
 from precursor.backend.config import CANVAS_WORKSPACE_SLUG, Settings
 from precursor.backend.services.backup import _sqlite_file_path, _vacuum_into
 from precursor.backend.services.backup_archive import archive_folder
+from precursor.backend.services.workspace_paths import local_folder
 
 SAFETY_DIR = "restore-backups"
 _STAMP = re.compile(r"(\d{8}-\d{6})")
@@ -158,21 +159,30 @@ def _machine_warnings(con: sqlite3.Connection) -> list[str]:
     try:
         row = con.execute("SELECT value FROM app_settings WHERE key = 'backup_dir'").fetchone()
         folder = (row[0] or "").strip().strip('"') if row else ""
-        if folder and not Path(folder).expanduser().exists():
-            out.append(f"The backup folder setting points at {folder}, missing on this machine.")
+        if folder and (shown := _not_here(folder, None)):
+            out.append(f"The backup folder setting points at {shown}.")
         for name, path, subdir in con.execute(
             "SELECT name, path, subdir FROM workspaces WHERE path IS NOT NULL AND path != ''"
         ):
-            # The attached folder itself: inside a repository, its root + subdir.
-            attached = Path(path) / (subdir or "").strip("/")
-            if not attached.exists():
+            if shown := _not_here(path, subdir):
                 out.append(
-                    f"Workspace {name!r} is attached to {attached}, missing on this machine;"
+                    f"Workspace {name!r} is attached to {shown};"
                     " point it at its folder here with Change folder… in Files."
                 )
     except sqlite3.DatabaseError:
         pass
     return out
+
+
+def _not_here(raw: str, subdir: str | None) -> str | None:
+    """``raw`` (+ ``subdir``) and why it isn't a folder of this machine; None when it is."""
+    root = local_folder(raw)
+    if root is None:
+        # Shown as stored: on Windows, a Mac's path would print as drive-relative.
+        return f"{raw}, a path of another system"
+    # The attached folder itself: inside a repository, its root + subdir.
+    folder = root / (subdir or "").strip("/")
+    return None if folder.exists() else f"{folder}, missing on this machine"
 
 
 def _check_target(dest: Path, name: str, archive: Path) -> None:
