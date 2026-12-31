@@ -282,6 +282,11 @@ def test_oauth_migration_round_trips(tmp_path: Any) -> None:
     assert not oauth & columns()
     alembic("upgrade", "e1f3a5c7b9d2")
     assert oauth <= columns()
+    # Part 3: the sign-in a server shares.
+    alembic("upgrade", "a7c2e4f6b8d1")
+    assert "oauth_credential" in columns()
+    alembic("downgrade", "-1")
+    assert "oauth_credential" not in columns() and oauth <= columns()
 
 
 def test_sign_in_route_resolves_and_reinstalls_a_user_server(client: TestClient) -> None:

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { MCPServerStatus } from "../../lib/types";
 import { patchServer, serverStateColor, signInOwners, signInRole } from "./mcpServerList";
 
-const server = (name: string, oauth = false) => ({ name, oauth, state: "disabled" }) as MCPServerStatus;
+const server = (name: string, oauth = false, auth_family: string | null = oauth ? name : null) =>
+  ({ name, oauth, auth_family, state: "disabled" }) as MCPServerStatus;
 
 describe("patchServer", () => {
   it("changes only the named server", () => {
@@ -14,7 +15,14 @@ describe("patchServer", () => {
 });
 
 describe("sign-in owners", () => {
-  const list = [server("local"), server("workiq-teams", true), server("workiq-word", true), server("workiq", true)];
+  const list = [
+    server("local"),
+    server("workiq-teams", true, "agent365"),
+    server("workiq-word", true, "agent365"),
+    server("workiq", true, "workiq-preview"),
+    server("gmail", true, "mcp_oauth:shared:1"),
+    server("drive", true, "mcp_oauth:shared:1"),
+  ];
   const owners = signInOwners(list);
 
   it("gives each credential family's first server the button", () => {
@@ -24,6 +32,8 @@ describe("sign-in owners", () => {
 
   it("points siblings at the server they sign in with", () => {
     expect(signInRole(list[2], owners)).toEqual({ owner: false, sharedWith: "WorkIQ Teams" });
+    expect(signInRole(list[4], owners)).toEqual({ owner: true });
+    expect(signInRole(list[5], owners)).toEqual({ owner: false, sharedWith: "gmail" });
   });
 
   it("offers nothing for servers without OAuth", () => {

@@ -21,11 +21,7 @@ import json
 import re
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from precursor.backend.config import get_settings
-from precursor.backend.models import AppSetting
 from precursor.backend.services.mcp.oauth_profile import DEFAULT_REDIRECT_PATH, OAuthProfile
 
 if TYPE_CHECKING:
@@ -128,18 +124,13 @@ def profiles() -> list[OAuthProfile]:
     return list(_profiles.values())
 
 
+def registered() -> dict[str, OAuthProfile]:
+    """The registered profiles by server name (a copy)."""
+    return dict(_profiles)
+
+
 def credential_changed(before: OAuthProfile | None, after: OAuthProfile | None) -> bool:
     """Whether an edit makes the stored tokens belong to another client or resource."""
     if before is None:
         return False
     return after is None or after.tokens_key != before.tokens_key
-
-
-async def forget_credential(session: AsyncSession, profile: OAuthProfile) -> None:
-    """Delete the sign-in stored for ``profile``, and nothing else.
-
-    Runs in the caller's transaction, so it goes (or stays) with the server row.
-    """
-    keys = [profile.tokens_key, profile.issued_at_key, profile.login_hint_key]
-    keys += [key for key in (profile.issuer_key, profile.client_key) if key]
-    await session.execute(delete(AppSetting).where(AppSetting.key.in_(keys)))

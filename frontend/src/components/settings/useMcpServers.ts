@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { api } from "../../lib/api";
+import { mcpSignInStore } from "../../lib/mcpSignIns";
 import { mcpAuthStore } from "../../lib/mcpAuth";
 import type { MCPServerStatus } from "../../lib/types";
 import { signInWorkiq } from "../../lib/workiqSignIn";
@@ -30,6 +31,7 @@ export function useMcpServers() {
       // cards render immediately instead of blocking on a slow server.
       list = await api.mcp.list(false);
       setServers(list);
+      mcpSignInStore.learn(list);
     } catch {
       setServers([]);
       return;

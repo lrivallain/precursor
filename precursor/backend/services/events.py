@@ -85,6 +85,9 @@ class Event(TypedDict, total=False):
     # (which server's sign-in was just renewed).
     server: str | None
     message: str | None
+    # Carried by ``mcp.auth_required``: the sign-in the server shares with
+    # others (oauth_registry.credential_key), so one banner covers them.
+    auth_family: str | None
     # Carried only by ``mcp.auth_url`` — the interactive OAuth authorization URL
     # the window that started the sign-in should open in a script-opened popup.
     url: str | None
@@ -244,6 +247,7 @@ class EventBus:
             "meeting_session_id": event.get("meeting_session_id"),
             "server": event.get("server"),
             "message": event.get("message"),
+            "auth_family": event.get("auth_family"),
             "url": event.get("url"),
             "workflow_id": event.get("workflow_id"),
             "step_plan_id": event.get("step_plan_id"),
@@ -321,13 +325,17 @@ async def publish_mcp_auth_required(
     browser, so it surfaces ``needs_auth`` and emits this so the app-global
     ``McpAuthBanner`` offers an inline re-authenticate action — the same UX a
     live turn gets, but reaching windows that weren't streaming the run.
+    ``auth_family`` names the sign-in it shares, so one banner covers them all.
     """
+    from precursor.backend.services.mcp.oauth_registry import credential_key
+
     await _bus.publish(
         {
             "type": "mcp.auth_required",
             "server": server,
             "message": message,
             "topic_id": topic_id,
+            "auth_family": credential_key(server),
         }
     )
 

@@ -3469,6 +3469,7 @@ export interface UserServerCreate {
   oauth_scopes?: string | null;
   oauth_auth_params?: Record<string, string> | null;
   oauth_authorization_server?: string | null;
+  oauth_credential?: ("auto" | "own") | number | null;
   name: string;
   transport: string;
   url?: string | null;
@@ -3486,6 +3487,7 @@ export interface UserServerUpdate {
   oauth_scopes?: string | null;
   oauth_auth_params?: Record<string, string> | null;
   oauth_authorization_server?: string | null;
+  oauth_credential?: ("auto" | "own") | number | null;
   name?: string | null;
   transport?: string | null;
   url?: string | null;

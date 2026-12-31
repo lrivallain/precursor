@@ -3,7 +3,14 @@ import { Check, Copy } from "lucide-react";
 import { api } from "../../lib/api";
 import { useFlash } from "../../lib/useFlash";
 import { KeyValueRows } from "./McpRowList";
-import { registersClient, secretWillBeDropped, type McpServerForm } from "./mcpServerForm";
+import { Select, type SelectOption } from "../Select";
+import { useOAuthServers } from "../../lib/mcpSignIns";
+import {
+  followsAnotherServer,
+  registersClient,
+  secretWillBeDropped,
+  type McpServerForm,
+} from "./mcpServerForm";
 
 const INPUT = "w-full bg-surface border border-border rounded px-2 py-1.5 text-sm font-mono outline-none focus:border-accent";
 
@@ -92,11 +99,10 @@ function RedirectUri() {
   );
 }
 
-/** Client, scopes and extra parameters of a server that signs in with OAuth. */
-export function OAuthFields({ form, update }: { form: McpServerForm; update: Update }) {
+function ClientFields({ form, update }: { form: McpServerForm; update: Update }) {
   const registers = registersClient(form);
   return (
-    <div className="space-y-2 border-l-2 border-border pl-2">
+    <>
       <Field label="Client ID">
         <input
           type="text"
@@ -114,6 +120,53 @@ export function OAuthFields({ form, update }: { form: McpServerForm; update: Upd
         )}
       </Field>
       {!registers && <SecretField form={form} update={update} />}
+    </>
+  );
+}
+
+/** The picker's value for a credential choice ("auto", "own" or a server id). */
+function credentialValue(credential: McpServerForm["oauthCredential"]): string {
+  return typeof credential === "number" ? `server:${credential}` : credential;
+}
+
+function parseCredential(value: string): McpServerForm["oauthCredential"] {
+  if (value.startsWith("server:")) return Number(value.slice("server:".length));
+  return value === "own" ? "own" : "auto";
+}
+
+/** Whose sign-in the server uses: automatic, its own, or another server's. */
+function SignInChoice({ form, update }: { form: McpServerForm; update: Update }) {
+  const others = useOAuthServers().filter((s) => s.id !== form.oauthServerId);
+  const options: SelectOption[] = [
+    { value: "auto", label: "Automatic" },
+    { value: "own", label: "Its own sign-in" },
+    ...others.map((s) => ({ value: `server:${s.id}`, label: `Same sign-in as ${s.name}` })),
+  ];
+  const hint = followsAnotherServer(form)
+    ? "Signs in with that server's client, authorization server and tokens; the scopes below are added to its sign-in."
+    : form.oauthCredential === "own"
+      ? "Never shares its sign-in, even with a server with the same client."
+      : "Servers with the same client ID and authorization server share one sign-in, with their scopes together.";
+  return (
+    <Field label="Sign-in">
+      <Select
+        value={credentialValue(form.oauthCredential)}
+        onChange={(value) => update({ oauthCredential: parseCredential(value) })}
+        options={options}
+      />
+      <p className="text-[10px] text-muted mt-1">{hint}</p>
+    </Field>
+  );
+}
+
+/** Client, scopes and extra parameters of a server that signs in with OAuth. */
+export function OAuthFields({ form, update }: { form: McpServerForm; update: Update }) {
+  const registers = registersClient(form);
+  const follows = followsAnotherServer(form);
+  return (
+    <div className="space-y-2 border-l-2 border-border pl-2">
+      <SignInChoice form={form} update={update} />
+      {!follows && <ClientFields form={form} update={update} />}
       <Field label="Scopes">
         <input
           type="text"
@@ -123,6 +176,20 @@ export function OAuthFields({ form, update }: { form: McpServerForm; update: Upd
           className={INPUT}
         />
       </Field>
+      {!follows && (
+        <ProviderFields form={form} update={update} registers={registers} />
+      )}
+      <p className="text-[10px] text-muted">
+        Save, then use Sign in on the server&apos;s card. Google only issues a refresh token with
+        access_type=offline and prompt=consent among the extra parameters.
+      </p>
+    </div>
+  );
+}
+
+function ProviderFields({ form, update, registers }: { form: McpServerForm; update: Update; registers: boolean }) {
+  return (
+    <>
       <KeyValueRows
         label="Extra authorization parameters"
         addLabel="+ Add parameter"
@@ -141,10 +208,6 @@ export function OAuthFields({ form, update }: { form: McpServerForm; update: Upd
         />
       </Field>
       {!registers && <RedirectUri />}
-      <p className="text-[10px] text-muted">
-        Save, then use Sign in on the server&apos;s card. Google only issues a refresh token with
-        access_type=offline and prompt=consent among the extra parameters.
-      </p>
-    </div>
+    </>
   );
 }
