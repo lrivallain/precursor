@@ -27,7 +27,7 @@ def _make_db(path: Path, *, revision: str | None = None, marker: str = "x") -> N
     con.execute("CREATE TABLE alembic_version (version_num TEXT)")
     con.execute("INSERT INTO alembic_version VALUES (?)", (rev,))
     con.execute("CREATE TABLE app_settings (key TEXT, value TEXT)")
-    con.execute("CREATE TABLE workspaces (name TEXT, path TEXT)")
+    con.execute("CREATE TABLE workspaces (name TEXT, path TEXT, subdir TEXT)")
     con.execute("CREATE TABLE marker (v TEXT)")
     con.execute("INSERT INTO marker VALUES (?)", (marker,))
     con.commit()
@@ -177,12 +177,16 @@ def test_machine_specific_settings_warn(tmp_path: Path, source: tuple[Path, Path
     snap = next((backup / "db").glob("precursor-*.db"))
     con = sqlite3.connect(snap)
     con.execute("INSERT INTO app_settings VALUES ('backup_dir', '\"/no/such/dir\"')")
-    con.execute("INSERT INTO workspaces VALUES ('notes', '/no/such/folder')")
+    con.execute("INSERT INTO workspaces VALUES ('notes', '/no/such/folder', NULL)")
+    # A folder inside a repository that is here, when the folder itself isn't.
+    con.execute("INSERT INTO workspaces VALUES ('docs', ?, 'gone')", (str(tmp_path),))
+    con.execute("INSERT INTO workspaces VALUES ('here', ?, NULL)", (str(tmp_path),))
     con.commit()
     con.close()
     cfg, _ = _target(tmp_path)
     warnings = restore.build_plan(backup, cfg).warnings
-    assert len(warnings) == 2
+    assert len(warnings) == 3
+    assert any("'docs'" in w and str(tmp_path / "gone") in w for w in warnings)
 
 
 def test_running_instance_refused_or_stopped(
