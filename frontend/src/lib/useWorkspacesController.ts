@@ -12,6 +12,7 @@ import { SATELLITE_SLUG, satelliteFilesUrl } from "./satelliteFiles";
 import { useRouteSource } from "./useRoute";
 import type { Workspace } from "./types";
 import { workspaceFileUrl, type OpenWorkspaceFileDetail } from "./workspaceLink";
+import { useWorkspaceChanges } from "./workspaceChanges";
 
 // Shell state the workspaces section reads or drives. The workspace's once-registered
 // `syncFromUrl` and the other sections' once-registered listeners keep the
@@ -95,6 +96,13 @@ export function useWorkspacesController(
     setWorkspaces(list);
     return list;
   }
+
+  // A workspace moved to another folder (#709), maybe from another tab: its row
+  // changed, its id didn't. Here, not in the Files view: the list outlives it.
+  useWorkspaceChanges(
+    () => workspaces !== null,
+    () => void loadWorkspaces(),
+  );
 
   // Lazily load workspaces the first time the user enters that mode, then pick
   // an active one (honouring a slug from the URL, else the first).

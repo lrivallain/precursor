@@ -7,7 +7,6 @@ import { SatelliteFilesView } from "./SatelliteFilesView";
 import { SatelliteList } from "./SatelliteList";
 import { SATELLITE_SLUG } from "../lib/satelliteFiles";
 import type { WorkspacesController } from "../lib/useWorkspacesController";
-import { useWorkspaceChanges } from "../lib/workspaceChanges";
 
 // The workspaces section's pieces of the app shell. Each one renders into a
 // slot App owns (header, main pane, modal layer, sidebar) and reads its state
@@ -33,8 +32,6 @@ export function WorkspacesMain({ controller }: { controller: WorkspacesControlle
     loadWorkspaces,
     setActiveWorkspaceId,
   } = controller;
-  // A workspace moved to another folder: its row changed, its id didn't.
-  useWorkspaceChanges(() => void loadWorkspaces());
   if (controller.wsRoute.slug === SATELLITE_SLUG) {
     if (!controller.activeSatellite) return <EmptyHero label="Pick a satellite in the sidebar." />;
     return <SatelliteFilesView key={controller.activeSatellite} name={controller.activeSatellite} />;

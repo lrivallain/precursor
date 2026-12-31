@@ -4,6 +4,7 @@ import { call } from "../lib/apiClient";
 import type { Workspace } from "../lib/types";
 import { useBusyAction } from "../lib/useBusyAction";
 import { workspaceChanges } from "../lib/workspaceChanges";
+import { clearResolvedPaths } from "../lib/workspaceRedirects";
 import { Modal } from "./Modal";
 import { OpenInVSCode } from "./OpenInVSCode";
 import { useCopyLocalPath } from "./useCopyLocalPath";
@@ -31,6 +32,8 @@ function ChangeFolderDialog({ workspace, onClose }: { workspace: Workspace; onCl
     );
     if (!done) return;
     onClose();
+    // A canvas or link read while the folder was missing resolves again.
+    clearResolvedPaths();
     workspaceChanges.emit();
   }
 
