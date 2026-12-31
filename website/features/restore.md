@@ -38,10 +38,11 @@ archives matching it are the ones written in the same run.
 
 Settings stored in the database can name paths of the old machine: the backup
 folder, and the folders attached to workspaces. The command warns about each one
-that does not exist here. After a restore from macOS or Linux onto Windows,
-check them even without a warning: a path such as `/Users/you/OneDrive/Backups`
-reads there as a folder of the current drive, so it can look present
-([#708](https://github.com/lrivallain/precursor/issues/708)).
+that does not exist here, or that is a path of another system: a macOS or Linux
+path such as `/Users/you/OneDrive/Backups` on Windows, or a `C:\...` path on
+macOS or Linux. Precursor never uses such a path, even when a folder of that
+name happens to be on the current drive: backups stop with an error in
+**Settings → Backup** until you pick a folder, and the workspace shows as missing.
 
 - **The backup folder:** pick a folder on this machine in **Settings → Backup**.
 - **An attached folder:** open the workspace in **Files**. A workspace whose

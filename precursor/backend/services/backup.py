@@ -55,7 +55,7 @@ from precursor.backend.services import backup_archive
 from precursor.backend.services.app_settings import _get_db_value
 from precursor.backend.services.canvases import canvas_root
 from precursor.backend.services.loop_lock import LoopLock
-from precursor.backend.services.workspace_paths import workspace_root
+from precursor.backend.services.workspace_paths import local_folder, workspace_root
 
 logger = logging.getLogger(__name__)
 
@@ -465,10 +465,20 @@ async def _run_backup(*, record: bool) -> BackupResult:
     if not cfg.dir:
         return BackupResult(ok=False, status="skipped", detail="No backup folder configured.")
 
+    dest_dir = local_folder(cfg.dir)
+    if dest_dir is None:
+        # Never resolved against this drive: it would back up into a folder nobody chose.
+        error = (
+            f"The backup folder {cfg.dir} is not a folder of this machine (a path of another"
+            " system, or not absolute); choose one in Settings → Backup."
+        )
+        if record:
+            await _record_state("error", error)
+        return BackupResult(ok=False, status="error", detail=error)
+
     settings = get_settings()
     db_file = _sqlite_file_path(settings.database_url)
     blobs_dir = Path(settings.blobs_dir)
-    dest_dir = Path(cfg.dir).expanduser()
 
     try:
         result = await asyncio.to_thread(

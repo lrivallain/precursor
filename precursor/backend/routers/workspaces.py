@@ -55,6 +55,7 @@ from precursor.backend.services.definitions import home as definitions_home
 from precursor.backend.services.definitions import overlay as definition_overlay
 from precursor.backend.services.definitions.loader import kind_for
 from precursor.backend.services.github_auth import resolve_github_token
+from precursor.backend.services.workspace_paths import local_folder
 from precursor.backend.services.workspaces import (
     WorkspaceError,
     attach_folder,
@@ -185,6 +186,10 @@ async def workspace_local_path(
 ) -> LocalPath:
     """Absolute path of the workspace's working copy, for use in a terminal/editor."""
     ws = await _get_workspace(workspace_id, session)
+    if ws.path and local_folder(ws.path) is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"{ws.path} is a path of another system, not of this machine."
+        )
     return LocalPath(path=str(workspace_root(ws).resolve()))
 
 
