@@ -5,6 +5,7 @@ import {
   authFormFields,
   azLoginCommand,
   secretWillBeDropped,
+  followsAnotherServer,
   mcpServerPayload,
   registersClient,
   removeAt,
@@ -30,6 +31,8 @@ const form: McpServerForm = {
   oauthParams: [],
   oauthAuthorizationServer: "",
   oauthSecretFor: null,
+  oauthCredential: "auto",
+  oauthServerId: null,
 };
 
 const oauthForm: McpServerForm = {
@@ -86,6 +89,14 @@ describe("mcpServerPayload", () => {
     const payload = mcpServerPayload(registering);
     expect(payload).toMatchObject({ auth: "oauth", oauth_client_id: "" });
     expect(payload).not.toHaveProperty("oauth_client_secret");
+  });
+
+  it("sends whose sign-in the server uses", () => {
+    expect(mcpServerPayload(oauthForm)).toMatchObject({ oauth_credential: "auto" });
+    const following = { ...oauthForm, oauthCredential: 7 as const };
+    expect(followsAnotherServer(following)).toBe(true);
+    expect(followsAnotherServer(oauthForm)).toBe(false);
+    expect(mcpServerPayload(following)).toMatchObject({ oauth_credential: 7 });
   });
 
   it("sends a typed secret, and an empty one to remove the stored secret", () => {
@@ -157,6 +168,7 @@ describe("authFormFields", () => {
       oauth_scopes: "openid",
       oauth_auth_params: { access_type: "offline", prompt: "consent" },
       oauth_authorization_server: null,
+      oauth_credential: 3,
     } as unknown as MCPServerStatus);
     expect(fields).toMatchObject({
       auth: "oauth",
@@ -166,6 +178,7 @@ describe("authFormFields", () => {
       oauthClearSecret: false,
       oauthScopes: "openid",
       oauthAuthorizationServer: "",
+      oauthCredential: 3,
     });
     expect(fields.oauthParams).toEqual([
       { key: "access_type", value: "offline" },

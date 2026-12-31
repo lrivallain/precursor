@@ -135,6 +135,39 @@ and renewal uses it again.
 - Entering a client ID later, changing the URL or the authorization server, or
   deleting the server forgets the registration with the sign-in.
 
+#### One sign-in for several servers
+
+Servers that take tokens from the same client and authorization server (Google's
+Gmail, Drive and Calendar servers, say) can share one sign-in: you sign in once
+for all of them, Precursor asks for their scopes together, and a sign-in that
+lapses raises one prompt for the whole group. The server cards show which server
+carries the **Sign in** button for the group.
+
+The **Sign-in** choice of each OAuth server decides:
+
+- **Automatic** (the default): servers with the same **client ID** and the same
+  **authorization server**, both entered, share one sign-in. Both must be
+  entered: the authorization server pins where the tokens come from, so a token
+  never reaches a server whose sign-in would have gone elsewhere. A server with
+  no authorization server entered, or one that registers its own client, keeps
+  its own sign-in.
+- **Same sign-in as** another server: signs in with that server's client,
+  authorization server and tokens, and adds its own scopes to them. That
+  server must sign in with OAuth with its authorization server entered, and not
+  use another server's sign-in itself; if it stops qualifying (changed to
+  another authentication, its authorization server cleared), the link goes
+  back to **Automatic**.
+- **Its own sign-in**: never shares, even with a server using the same client.
+  Use it for a provider that issues a token for one server only.
+
+A server with no scopes of its own asks for the group's. When a server joins,
+or a member's scopes grow, beyond what the stored sign-in was granted, the
+group is asked to **Sign in** again (one prompt for all of them). A sign-in stays stored
+while a server uses it: deleting one server of the group keeps it for the
+others. Deleting a server that others use with **Same sign-in as** sets them
+back to **Automatic**. A server that already had a sign-in of its own when it
+joins a group brings its tokens along if the group has none yet.
+
 All your OAuth servers share the one redirect port, so their sign-ins run one at
 a time: starting one cancels another still waiting for its browser window, and
 a sign-in in another Precursor instance on the same machine makes this one
@@ -158,10 +191,11 @@ Cloud console:
    page for each product), and two extra parameters: `access_type` = `offline`
    and `prompt` = `consent`. Without them Google issues no refresh token, and
    you would sign in again every hour.
-3. Save, enable, **Sign in**.
+3. Enter `https://accounts.google.com` as the **Authorization server**: every
+   Google server you add with the same client then shares one sign-in (or pick
+   **Same sign-in as** the first one).
+4. Save, enable, **Sign in**.
 
-Each Google server has its own sign-in for now; one sign-in shared by servers
-using the same client is [planned](https://github.com/lrivallain/precursor/issues/731).
 Google's servers that ask you to confirm an action during a call need MCP
 elicitation ([#730](https://github.com/lrivallain/precursor/issues/730)); until
 then, use their `/mcp/v1self` endpoints.

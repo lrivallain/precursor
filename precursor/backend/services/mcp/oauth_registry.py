@@ -22,13 +22,13 @@ place that knows:
   — the live :class:`WorkIQOAuthProfile` objects, which *do* need configuration
   (preview toggle, resolved tenant) and so are async.
 
-``credential_key`` mirrors ``OAUTH_AUTH_FAMILIES`` in ``frontend/src/lib/
-mcpServers.ts``; the two must stay in step or the SPA and the backend will
-disagree about how many prompts a lapse is worth.
+``credential_key`` is what the API serves as each server's ``auth_family``,
+the one table the SPA's sign-in families come from.
 
 User-added servers with ``auth = "oauth"`` are answered from the profiles
 :mod:`~precursor.backend.services.mcp.user_oauth` keeps in memory, so these
-lookups stay sync for them too. Each has a credential of its own.
+lookups stay sync for them too. Several may share one credential
+(:mod:`~precursor.backend.services.mcp.oauth_groups`).
 """
 
 from __future__ import annotations

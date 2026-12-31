@@ -9,6 +9,7 @@
 
 import { CLIENT_ID } from "./clientId";
 import { mcpAuthStore } from "./mcpAuth";
+import { mcpSignInStore } from "./mcpSignIns";
 import { authLog } from "./workiqAuthLog";
 import { emitWorkiqAuthUrl } from "./workiqSignIn";
 
@@ -178,8 +179,10 @@ function connect(): void {
       const payload = JSON.parse((e as MessageEvent).data) as {
         server?: string;
         message?: string;
+        auth_family?: string | null;
       };
       const server = payload.server ?? "workiq";
+      mcpSignInStore.learnOne(server, payload.auth_family);
       authLog(server, "SSE mcp.auth_required", { message: payload.message });
       mcpAuthStore.report(server, payload.message ?? "Sign-in required.");
     } catch {

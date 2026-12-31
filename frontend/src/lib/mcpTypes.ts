@@ -49,6 +49,12 @@ export interface MCPServerStatus {
   oauth_scopes: string | null;
   oauth_auth_params: Record<string, string>;
   oauth_authorization_server: string | null;
+  // Whose sign-in it uses: "auto" (shared with the servers with the same client
+  // and authorization server), "own", or another server's id.
+  oauth_credential: "auto" | "own" | number;
+  // OAuth servers only: the sign-in it shares with others (servers with the same
+  // value sign in once between them); null for the rest.
+  auth_family: string | null;
 }
 
 /**

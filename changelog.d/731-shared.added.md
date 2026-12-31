@@ -1,0 +1,1 @@
+- **One OAuth sign-in for several MCP servers.** User servers with the same client ID and authorization server now share one sign-in: you sign in once for all of them, with their scopes together, and a lapse raises one prompt. Each OAuth server's new **Sign-in** setting can also reuse another server's sign-in or keep its own.

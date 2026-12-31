@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { autoReauthWorkiq } from "./workiqSignIn";
 import { OAUTH_SERVERS, mcpAuthFamily } from "./mcpServers";
+import { loadMcpSignIns, mcpSignInStore } from "./mcpSignIns";
 import { authLog, authLogEnd, authLogStart } from "./workiqAuthLog";
 
 /**
@@ -70,6 +71,8 @@ class McpAuthStore {
   getSnapshot = (): readonly McpAuthNotice[] => this.snapshot;
 
   report(server: string, message: string): void {
+    // Not listed yet (or the first load failed): look the families up again.
+    if (!mcpSignInStore.knows(server)) void loadMcpSignIns();
     const family = mcpAuthFamily(server);
     const existing = this.families.get(family);
     if (!existing) authLogStart(server);
@@ -120,10 +123,31 @@ class McpAuthStore {
    */
   resolve(server: string): void {
     const family = mcpAuthFamily(server);
-    if (!this.families.delete(family)) return;
+    // Also a notice filed under the server's name before its family was known.
+    const keys = new Set([family]);
+    for (const [key, state] of this.families) if (state.notice.server === server) keys.add(key);
+    let removed = false;
+    for (const key of keys) removed = this.families.delete(key) || removed;
+    if (!removed) return;
     authLog(server, "notice resolved — credential is fresh", { family });
     authLogEnd(server);
     this.chainPendingFamilies();
+    this.emit();
+  }
+
+  /** File the notices again under their families, once the server list says. */
+  rekey(): void {
+    let moved = false;
+    const next = new Map<string, FamilyState>();
+    for (const [key, state] of this.families) {
+      const family = mcpAuthFamily(state.notice.server);
+      moved ||= family !== key;
+      const other = next.get(family);
+      if (other) other.autoReauthTried ||= state.autoReauthTried;
+      else next.set(family, state);
+    }
+    if (!moved) return;
+    this.families = next;
     this.emit();
   }
 
@@ -230,3 +254,6 @@ export function useMcpAuthNotices(): readonly McpAuthNotice[] {
     mcpAuthStore.getSnapshot,
   );
 }
+
+// Notices reported before the families were known move to theirs.
+mcpSignInStore.subscribe(() => mcpAuthStore.rekey());

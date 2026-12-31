@@ -47,3 +47,7 @@ class MCPServer(Base, TimestampMixin):
         Text, nullable=False, default="{}", server_default="{}"
     )
     oauth_authorization_server: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # oauth only: whose sign-in it uses. Empty: automatic (one sign-in for the
+    # servers with the same client and authorization server); "own": its own;
+    # a server's id: that server's (services/mcp/oauth_groups.py).
+    oauth_credential: Mapped[str | None] = mapped_column(String(32), nullable=True)

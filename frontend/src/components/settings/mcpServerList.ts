@@ -10,9 +10,14 @@ export function patchServer(
   return servers.map((s) => (s.name === name ? { ...s, ...patch } : s));
 }
 
+/** The sign-in a server shares: its status says so, else what the store learned. */
+function familyOf(server: Pick<MCPServerStatus, "name" | "auth_family">): string {
+  return server.auth_family ?? mcpAuthFamily(server.name);
+}
+
 /**
  * One sign-in control per *credential*, not per server. The Agent 365
- * endpoints share a single Entra token, so a button on each row invited six
+ * endpoints (and user servers sharing a sign-in) share a single token, so a button on each row invited six
  * sign-ins for the two credentials Precursor actually holds. The first server
  * of each auth family owns the button; its siblings say who they sign in with.
  */
@@ -20,7 +25,7 @@ export function signInOwners(servers: readonly MCPServerStatus[]): Map<string, s
   const owner = new Map<string, string>();
   for (const server of servers) {
     if (!server.oauth) continue;
-    const family = mcpAuthFamily(server.name);
+    const family = familyOf(server);
     if (!owner.has(family)) owner.set(family, server.name);
   }
   return owner;
@@ -31,11 +36,11 @@ export function signInOwners(servers: readonly MCPServerStatus[]): Map<string, s
  * `sharedWith` (a label) when a sibling's sign-in covers it.
  */
 export function signInRole(
-  server: Pick<MCPServerStatus, "name" | "oauth">,
+  server: Pick<MCPServerStatus, "name" | "oauth" | "auth_family">,
   owners: ReadonlyMap<string, string>,
 ): { owner: boolean; sharedWith?: string } {
   if (!server.oauth) return { owner: false };
-  const owner = owners.get(mcpAuthFamily(server.name)) ?? "";
+  const owner = owners.get(familyOf(server)) ?? "";
   return owner === server.name ? { owner: true } : { owner: false, sharedWith: mcpServerLabel(owner) };
 }
 

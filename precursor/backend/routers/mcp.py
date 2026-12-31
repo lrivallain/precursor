@@ -273,6 +273,7 @@ async def _adopt_shared_credential(
     manager: Any,
     enabled: dict[str, bool],
     github_token: str | None,
+    session: AsyncSession | None = None,
 ) -> list[str]:
     """Point every *other* server on the just-signed-in credential at the token.
 
@@ -290,24 +291,16 @@ async def _adopt_shared_credential(
     Returns the servers that were adopted, for the trace.
     """
     from precursor.backend.services.events import publish_mcp_auth_resolved
-    from precursor.backend.services.mcp.agent365 import is_agent365_server
     from precursor.backend.services.mcp.oauth_registry import active_profiles
-    from precursor.backend.services.mcp.workiq_preview import build_oauth_provider
 
     adopted: list[str] = []
     for sibling in await active_profiles():
         if sibling.server == signed_in.server or sibling.auth_family != signed_in.auth_family:
             continue
-        # Only the Agent 365 endpoints ever share a credential; the preview is
-        # alone in its family, so it can only be the server we just signed in.
-        if manager.get(sibling.server) is None or not is_agent365_server(sibling.server):
+        # The Agent 365 endpoints, and user servers sharing a sign-in.
+        if manager.get(sibling.server) is None:
             continue
-        manager.configure_agent365(
-            sibling.server,
-            url=sibling.url,
-            auth_provider=build_oauth_provider(profile=sibling),
-        )
-        await manager.retire_worker(sibling.server)
+        await _install_fresh_provider(manager, sibling, session)
         if enabled.get(sibling.server, False):
             await manager.probe(sibling.server, github_token=github_token)
         # Clear any banner other windows are showing for a sign-in it now has.
@@ -397,7 +390,7 @@ async def _signin_profile(name: str) -> Any:
     )
 
 
-async def _install_fresh_provider(manager: Any, profile: Any, session: AsyncSession) -> None:
+async def _install_fresh_provider(manager: Any, profile: Any, session: AsyncSession | None) -> None:
     """Give a signed-in server a background provider that reads its new tokens."""
     from precursor.backend.services.mcp.agent365 import is_agent365_server
     from precursor.backend.services.mcp.workiq_preview import build_oauth_provider
@@ -409,7 +402,7 @@ async def _install_fresh_provider(manager: Any, profile: Any, session: AsyncSess
         )
     elif name == "workiq":
         manager.configure_workiq_preview(True, auth_provider=build_oauth_provider())
-    elif (row := await get_row_by_name(session, name)) is not None:
+    elif session is not None and (row := await get_row_by_name(session, name)) is not None:
         apply_to_manager(row, manager)
         # As configure_agent365 does: the new provider may connect for real.
         manager.clear_auth_required(name)
@@ -562,7 +555,7 @@ async def reauthenticate_workiq_server(
     # The token just persisted authenticates every server on this credential, so
     # adopt them here instead of leaving them showing a sign-in they already
     # have. One click clears the whole Agent 365 family.
-    adopted = await _adopt_shared_credential(profile, manager, enabled, github_token)
+    adopted = await _adopt_shared_credential(profile, manager, enabled, github_token, session)
     if adopted:
         from precursor.backend.services.mcp import auth_trace
 

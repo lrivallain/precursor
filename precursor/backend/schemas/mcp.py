@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator
 
 from precursor.backend.services.mcp.oauth_profile import RESERVED_AUTH_PARAMS
 
@@ -83,6 +83,11 @@ class _OAuthFields(BaseModel):
     oauth_auth_params: dict[str, str] | None = None
     # Pins sign-in and renewal to this authorization server (empty: discovered).
     oauth_authorization_server: str | None = Field(default=None, max_length=2048)
+    # Whose sign-in it uses: "auto" (shared with the servers that have the same
+    # client and authorization server), "own", or another server's id.
+    oauth_credential: (
+        Literal["auto", "own"] | Annotated[StrictInt, Field(ge=1, le=2**31 - 1)] | None
+    ) = None
 
     @field_validator("oauth_scopes")
     @classmethod
