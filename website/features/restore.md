@@ -44,10 +44,11 @@ reads there as a folder of the current drive, so it can look present
 ([#708](https://github.com/lrivallain/precursor/issues/708)).
 
 - **The backup folder:** pick a folder on this machine in **Settings → Backup**.
-- **An attached folder:** its path can't be changed yet
-  ([#709](https://github.com/lrivallain/precursor/issues/709)). Attach the folder
-  again as a new workspace; links into the old one (canvases, artifacts) don't
-  follow, so delete the old workspace only once you no longer need them.
+- **An attached folder:** open the workspace in **Files**. A workspace whose
+  folder isn't on this machine shows a banner; **Change folder…** (in the banner,
+  or the folder icon in the workspace's bar) takes the folder's path here. The
+  workspace keeps its id, so links into it (canvases, artifacts) still work.
+  See [Moving an attached folder](/features/workspaces#moving-an-attached-folder).
 
 Files of local workspaces are not restored by the command. With
 [Back up local workspaces](/reference/configuration#backup) on, the backup

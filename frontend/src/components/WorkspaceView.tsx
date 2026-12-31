@@ -30,7 +30,7 @@ import { useSaveShortcut } from "../lib/useSaveShortcut";
 import { useWorkspaceRootPath } from "../lib/useWorkspaceRootPath";
 import { useOpenFileSync } from "../lib/useDiskSync";
 import { DiskChangeNotice } from "./DiskChangeNotice";
-import { useCopyLocalPath } from "./useCopyLocalPath";
+import { WorkspaceFolderButtons } from "./WorkspaceFolder";
 import { useWorkspaceTree } from "./useWorkspaceTree";
 import { workspaceAbsolutePath } from "../lib/localPath";
 import { useResizableWidth } from "../lib/useResizableWidth";
@@ -1297,31 +1297,12 @@ function LocalWorkspaceBar({
   onError: (msg: string | null) => void;
   rootPath: string | null;
 }) {
-  const { copied, copy: copyLocalPath } = useCopyLocalPath(area.id, onError);
   const removeArea = useRemoveWorkspace(area, onDeleted, onError);
 
   return (
     <div className="flex items-center gap-3 px-4 h-10 border-b border-border bg-surface/40 text-sm">
       <LocalWorkspaceLabel workspace={area} />
-      <button
-        className="p-1 rounded hover:bg-surface text-muted hover:text-text"
-        aria-label="Copy local path"
-        data-tooltip={copied ? "Copied!" : "Copy local folder path"}
-        onClick={() => void copyLocalPath()}
-      >
-        {copied ? (
-          <ClipboardCheck size={13} className="text-emerald-500" />
-        ) : (
-          <ClipboardCopy size={13} />
-        )}
-      </button>
-      {rootPath && (
-        <OpenInVSCode
-          path={rootPath}
-          label="Open folder in VS Code"
-          size={13}
-        />
-      )}
+      <WorkspaceFolderButtons area={area} rootPath={rootPath} onError={onError} />
       <div className="flex-1" />
       {discuss}
       {/* Built-in: its folder holds every definition file, or every canvas. */}
@@ -1378,7 +1359,6 @@ function GitBar({
   rootPath: string | null;
 }) {
   const [busy, setBusy] = useState<"pull" | "push" | null>(null);
-  const { copied, copy: copyLocalPath } = useCopyLocalPath(area.id, onError);
 
   const changeCount = status?.files.length ?? 0;
   const detached = status?.detached ?? false;
@@ -1479,25 +1459,7 @@ function GitBar({
             <CloudOff size={13} />
           </span>
         )}
-        <button
-          className="p-1 rounded hover:bg-surface text-muted hover:text-text"
-          aria-label="Copy local path"
-          data-tooltip={copied ? "Copied!" : "Copy local folder path"}
-          onClick={() => void copyLocalPath()}
-        >
-          {copied ? (
-            <ClipboardCheck size={13} className="text-emerald-500" />
-          ) : (
-            <ClipboardCopy size={13} />
-          )}
-        </button>
-        {rootPath && (
-          <OpenInVSCode
-            path={rootPath}
-            label="Open folder in VS Code"
-            size={13}
-          />
-        )}
+        <WorkspaceFolderButtons area={area} rootPath={rootPath} onError={onError} />
 
         <div className="flex-1" />
         {discuss}

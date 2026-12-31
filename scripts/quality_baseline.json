@@ -7,7 +7,7 @@
     "frontend/src/components/PluginsSettings.tsx": 1083,
     "frontend/src/components/TopicSettingsPanel.tsx": 865,
     "frontend/src/components/WorkflowView.tsx": 1650,
-    "frontend/src/components/WorkspaceView.tsx": 1569,
+    "frontend/src/components/WorkspaceView.tsx": 1531,
     "frontend/src/lib/api.ts": 1705,
     "frontend/src/lib/types.ts": 1996,
     "precursor/backend/__main__.py": 823,

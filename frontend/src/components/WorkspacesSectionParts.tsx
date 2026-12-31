@@ -2,6 +2,7 @@ import { EmptyHero } from "./EmptyHero";
 import { WorkspaceList } from "./WorkspaceList";
 import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
 import { WorkspaceView } from "./WorkspaceView";
+import { MissingFolderBanner } from "./WorkspaceFolder";
 import { SatelliteFilesView } from "./SatelliteFilesView";
 import { SatelliteList } from "./SatelliteList";
 import { SATELLITE_SLUG } from "../lib/satelliteFiles";
@@ -38,20 +39,26 @@ export function WorkspacesMain({ controller }: { controller: WorkspacesControlle
   return workspaces === null ? (
     <EmptyHero label="Loading workspaces…" />
   ) : activeWorkspace ? (
-    <WorkspaceView
-      key={activeWorkspace.id}
-      workspace={activeWorkspace}
-      initialPath={workspaceInitialPath}
-      onPathChange={(p) => navigateWorkspace(activeWorkspace.slug, p)}
-      discussion={controller.wsRoute.discussion}
-      onDiscussionChange={(d, p) => navigateWorkspace(activeWorkspace.slug, p, d)}
-      onDeleted={async () => {
-        const list = await loadWorkspaces();
-        const next = list[0] ?? null;
-        setActiveWorkspaceId(next?.id ?? null);
-        navigateWorkspace(next?.slug ?? null, null);
-      }}
-    />
+    <div className="h-full flex flex-col">
+      <MissingFolderBanner workspace={activeWorkspace} />
+      <div className="flex-1 min-h-0">
+        <WorkspaceView
+          // A new folder is a new tree: start over on it.
+          key={`${activeWorkspace.id}:${activeWorkspace.path ?? ""}:${activeWorkspace.subdir ?? ""}`}
+          workspace={activeWorkspace}
+          initialPath={workspaceInitialPath}
+          onPathChange={(p) => navigateWorkspace(activeWorkspace.slug, p)}
+          discussion={controller.wsRoute.discussion}
+          onDiscussionChange={(d, p) => navigateWorkspace(activeWorkspace.slug, p, d)}
+          onDeleted={async () => {
+            const list = await loadWorkspaces();
+            const next = list[0] ?? null;
+            setActiveWorkspaceId(next?.id ?? null);
+            navigateWorkspace(next?.slug ?? null, null);
+          }}
+        />
+      </div>
+    </div>
   ) : (
     <EmptyHero label="No workspaces yet." />
   );

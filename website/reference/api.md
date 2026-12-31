@@ -308,6 +308,10 @@ a workspace in place. Inside a git repository, the workspace's `path` is the
 repository root and `subdir` the folder within it; otherwise `path` is the
 folder. `DELETE /{id}` then leaves the folder on disk (`400` for a missing,
 relative, already attached folder or one overlapping the data directory).
+`POST /{id}/relocate` `{path}` (local callers only) points an attached
+workspace at its folder's new place, keeping its id and slug, with the same
+checks (`400` also for a workspace Precursor created). The list sets
+`folder_missing` on an attached workspace whose folder isn't a directory here.
 
 Moving files ([move to workspace](/features/workspaces#moving-a-file-to-another-workspace)):
 `POST /{id}/move` `{path, target_workspace_id, target_path}` moves a file or

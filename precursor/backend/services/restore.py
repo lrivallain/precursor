@@ -160,11 +160,16 @@ def _machine_warnings(con: sqlite3.Connection) -> list[str]:
         folder = (row[0] or "").strip().strip('"') if row else ""
         if folder and not Path(folder).expanduser().exists():
             out.append(f"The backup folder setting points at {folder}, missing on this machine.")
-        for name, path in con.execute(
-            "SELECT name, path FROM workspaces WHERE path IS NOT NULL AND path != ''"
+        for name, path, subdir in con.execute(
+            "SELECT name, path, subdir FROM workspaces WHERE path IS NOT NULL AND path != ''"
         ):
-            if not Path(path).exists():
-                out.append(f"Workspace {name!r} is attached to {path}, missing on this machine.")
+            # The attached folder itself: inside a repository, its root + subdir.
+            attached = Path(path) / (subdir or "").strip("/")
+            if not attached.exists():
+                out.append(
+                    f"Workspace {name!r} is attached to {attached}, missing on this machine;"
+                    " point it at its folder here with Change folder… in Files."
+                )
     except sqlite3.DatabaseError:
         pass
     return out
