@@ -1,7 +1,8 @@
 """Open an MCP client session over an entry's transport.
 
-One branch per transport, so the client manager only initializes the session
-and adopts its tools, whatever carries it.
+One branch per transport, so the client manager only adopts the session's
+tools, whatever carries it. ``started_session`` also starts it, in the protocol
+revision its server is best served by (``negotiation.py``).
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, Literal
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
+from precursor.backend.services.mcp import negotiation
 from precursor.backend.services.mcp.elicitation import session_kwargs
 from precursor.backend.services.mcp.transport import streamable_http_session
 from precursor.backend.services.work_dirs import stdio_cwd
@@ -81,3 +83,13 @@ async def transport_session(
         raise RuntimeError(
             f"MCP server '{entry.name}' has unsupported transport {entry.transport!r}"
         )
+
+
+@asynccontextmanager
+async def started_session(
+    entry: MCPServerEntry, *, github_token: str = ""
+) -> AsyncIterator[ClientSession]:
+    """A session for ``entry``, started (handshake or stateless revision), closed with the context."""
+    async with transport_session(entry, github_token=github_token) as session:
+        await negotiation.connect(session, entry)
+        yield session

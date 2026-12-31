@@ -162,9 +162,10 @@ Cloud console:
 
 Each Google server has its own sign-in for now; one sign-in shared by servers
 using the same client is [planned](https://github.com/lrivallain/precursor/issues/731).
-Google's servers that ask you to confirm an action during a call need MCP
-elicitation ([#730](https://github.com/lrivallain/precursor/issues/730)); until
-then, use their `/mcp/v1self` endpoints.
+Google's servers ask you to confirm before they send a mail or delete
+something: the question shows as a [card](#when-a-server-asks-you-something)
+in your conversation. They keep no session, so Precursor speaks MCP's
+[stateless revision](#servers-that-keep-no-session) with them.
 :::
 
 ### Tools loaded on demand
@@ -210,6 +211,23 @@ cut nor sent again because of it. Only the calls it hadn't sent yet move to the
 new session. A server that signs you in with OAuth and answers a call with
 plain JSON rather than a stream still takes those calls one at a time: the
 sign-in holds the session until each answer arrives.
+
+### Servers that keep no session
+
+Precursor connects to every server with MCP's `initialize` handshake, where it
+says what it can do (answer [questions](#when-a-server-asks-you-something),
+for one). A remote server that keeps no session between requests (it sends no
+`Mcp-Session-Id`, as Google Workspace's servers do) has forgotten that by the
+next request. When such a server offers MCP's **stateless revision**
+(2026-07-28, `server/discover`), Precursor switches to it: what it can do then
+travels with every request, and the server asks its questions by ending the
+call with them. A server that keeps a session stays on the handshake, where
+it can ask in the middle of a call.
+
+What each server speaks is remembered until Precursor restarts, so the extra
+request is paid once. Local (stdio) servers and satellites always use the
+handshake. Set `PRECURSOR_MCP_STATELESS_PROTOCOL=false` to keep every server
+on the handshake.
 
 ### When a server can't be reached
 
@@ -381,6 +399,12 @@ default), or as soon as you press **Stop**. Other conversations' calls to an
 HTTP server go on meanwhile (see [calls side by side](#calls-side-by-side));
 a local (stdio) server takes one call at a time, so its other calls wait until
 the question is answered or cancelled.
+
+A server on MCP's [stateless revision](#servers-that-keep-no-session) asks
+the same way, through the same card. It ends the call with its question, and
+Precursor sends the call again with your answer; **Stop** cancels the question
+and the call isn't sent again. A call that keeps asking for more than 10
+rounds ends with an error.
 
 Scheduled runs and headless turns (plugins, sub-sessions, wake-ups) have
 nobody to ask: they **decline at once**, and the tool result tells

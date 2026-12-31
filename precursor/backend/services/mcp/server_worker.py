@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import anyio
 
 from precursor.backend.config import get_settings
-from precursor.backend.services.mcp import elicitation
+from precursor.backend.services.mcp import elicitation, input_required
 
 if TYPE_CHECKING:
     from mcp import ClientSession
@@ -275,9 +275,9 @@ class ServerWorker:
                 result: Any = await self._manager._fetch_tools(self.name, session)
             else:
                 with elicitation.serving(session, item.scope):
-                    # ``meta`` only when there is one: a plain call stays as it was.
-                    extra = {"meta": item.meta} if item.meta is not None else {}
-                    result = await session.call_tool(item.raw_name, item.args, **extra)
+                    result = await input_required.call_tool(
+                        session, item.raw_name, item.args, meta=item.meta, scope=item.scope
+                    )
         except Exception as exc:
             if not item.future.done():
                 item.future.set_exception(exc)
