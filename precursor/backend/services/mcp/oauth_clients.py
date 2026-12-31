@@ -26,11 +26,13 @@ from typing import TYPE_CHECKING, Any
 import httpx2
 from mcp.client.auth.utils import issuers_match
 from mcp.shared.auth import OAuthClientInformationFull
-from sqlalchemy import delete
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from precursor.backend.db import SessionLocal
 from precursor.backend.models import AppSetting
 from precursor.backend.services.mcp import auth_trace
+from precursor.backend.services.retention_sweep import rowcount
 from precursor.backend.services.setting_rows import store_setting
 
 if TYPE_CHECKING:
@@ -95,8 +97,10 @@ def _fits(profile: OAuthProfile, stored: _Registration) -> bool:
     """
     if stored.redirect_uri != profile.redirect_uri:
         return False
-    wanted = set((profile.scopes or "").split())
-    return wanted <= set((stored.scopes or "").split()) if wanted else True
+    if not profile.scopes:
+        # What's advertised now, where the registration may hold a narrower set.
+        return stored.scopes is None
+    return set(profile.scopes.split()) <= set((stored.scopes or "").split())
 
 
 async def _stored(profile: OAuthProfile) -> _Registration | None:
@@ -106,12 +110,36 @@ async def _stored(profile: OAuthProfile) -> _Registration | None:
     return _parse(row.value) if row is not None else None
 
 
-async def load_registration(profile: OAuthProfile) -> OAuthClientInformationFull | None:
-    """The client the authorization server registered for ``profile``, if it fits."""
+async def load_registration(
+    profile: OAuthProfile, *, for_new_grant: bool = False
+) -> OAuthClientInformationFull | None:
+    """The client the authorization server registered for ``profile``.
+
+    The tokens it holds keep renewing with it whatever changed since; a new
+    authorization (``for_new_grant``) only takes it while it still fits.
+    """
     if not profile.client_key:
         return None
     stored = await _stored(profile)
-    return stored.client if stored is not None and _fits(profile, stored) else None
+    if stored is None or (for_new_grant and not _fits(profile, stored)):
+        return None
+    return stored.client
+
+
+async def still_registered(
+    session: AsyncSession, profile: OAuthProfile, client_id: str | None
+) -> bool:
+    """Whether ``client_id`` is still ``profile``'s registration, in ``session``.
+
+    Called once the caller's token writes are flushed, so the stored client
+    can't change before it commits: SQLite has one writer at a time, and the row
+    lock covers other databases.
+    """
+    if not profile.client_key:
+        return True
+    query = select(AppSetting.value).where(AppSetting.key == profile.client_key)
+    stored = _parse(await session.scalar(query.with_for_update()))
+    return stored is not None and stored.client.client_id == client_id
 
 
 async def store_registration(profile: OAuthProfile, client: OAuthClientInformationFull) -> None:
@@ -153,11 +181,18 @@ async def drop_registration(profile: OAuthProfile, client_id: str, *, reason: st
         return
     async with SessionLocal() as session:
         row = await session.get(AppSetting, profile.client_key)
-        stored = _parse(row.value) if row is not None else None
+        raw = row.value if row is not None else None
+        stored = _parse(raw)
         if stored is None or stored.client.client_id != client_id:
             return
-        keys = [profile.client_key, *_token_keys(profile)]
-        await session.execute(delete(AppSetting).where(AppSetting.key.in_(keys)))
+        # Delete that exact value: a registration stored since is never touched.
+        gone = await session.execute(
+            delete(AppSetting).where(AppSetting.key == profile.client_key, AppSetting.value == raw)
+        )
+        if rowcount(gone) != 1:
+            await session.rollback()
+            return
+        await session.execute(delete(AppSetting).where(AppSetting.key.in_(_token_keys(profile))))
         await session.commit()
     auth_trace.record(profile.server, "client registration dropped", reason=reason)
 

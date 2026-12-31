@@ -202,8 +202,11 @@ async def test_the_registration_asks_for_the_configured_scopes(
         await _sign_in(profile, monkeypatch)
         # The configured scopes grow: the registration no longer covers them.
         wider = replace(profile, scopes="notes.read notes.write openid")
-        assert await oauth_clients.load_registration(profile) is not None
-        assert await oauth_clients.load_registration(wider) is None
+        assert await oauth_clients.load_registration(wider, for_new_grant=True) is None
+        # Cleared scopes ask for what's advertised: more than was registered.
+        cleared = replace(profile, scopes=None)
+        assert await oauth_clients.load_registration(cleared, for_new_grant=True) is None
+        assert await oauth_clients.load_registration(profile, for_new_grant=True) is not None
         urls = await _sign_in(wider, monkeypatch)
 
     assert [r["scope"] for r in provider.registrations] == [
@@ -234,6 +237,44 @@ async def test_a_registration_the_server_narrowed_keeps_renewing(
     assert result.content[0].text == "found"
     assert len(provider.registrations) == 1
     assert [r["grant_type"] for r in provider.token_requests][-1] == "refresh_token"
+
+
+async def test_tokens_keep_renewing_with_a_registration_a_sign_in_would_replace(
+    clean_profiles: list[Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _serve() as provider:
+        provider.registration = True
+        profile = replace(_dcr_profile(provider, 9112), scopes="notes.read")
+        clean_profiles.append(profile)
+        await _sign_in(profile, monkeypatch)
+        wider = replace(profile, scopes="notes.read notes.write")
+        await _store_expired(wider, "refresh-1")
+        result = await _call_registered(wider)
+
+    assert result.content[0].text == "found"
+    assert len(provider.registrations) == 1
+    refresh = provider.token_requests[-1]
+    assert (refresh["grant_type"], refresh["client_id"]) == ("refresh_token", "registered-1")
+
+
+async def test_tokens_of_a_replaced_client_are_never_stored(
+    clean_profiles: list[Any],  # noqa: F811
+) -> None:
+    profile = _dcr_profile(_Provider(origin="http://127.0.0.1:9"), 9113)
+    clean_profiles.append(profile)
+    old = OAuthClientInformationFull(client_id="old", redirect_uris=[profile.redirect_uri])
+    new = OAuthClientInformationFull(client_id="new", redirect_uris=[profile.redirect_uri])
+    holder = wp.DbTokenStorage(profile)
+    await holder.set_client_info(old)  # a renewal starts with "old"...
+    signin = wp.DbTokenStorage(profile)
+    await signin.set_client_info(new)  # ...a sign-in registers "new" meanwhile
+    await signin.set_tokens(OAuthToken(access_token="for-new", token_type="Bearer"))
+
+    await holder.set_tokens(OAuthToken(access_token="for-old", token_type="Bearer"))
+
+    tokens = await signin.get_tokens()
+    assert tokens is not None and tokens.access_token == "for-new"
 
 
 async def test_a_registration_for_another_redirect_uri_is_not_reused(

@@ -72,6 +72,7 @@ from precursor.backend.services.mcp.signin_locks import lock_holders as _lock_ho
 from precursor.backend.services.mcp.signin_locks import lock_key as _lock_key
 from precursor.backend.services.mcp.signin_locks import wait_lock_free as _wait_lock_free
 from precursor.backend.services.mcp.transport import streamable_http_session
+from precursor.backend.services.setting_rows import store_setting
 
 logger = logging.getLogger(__name__)
 
@@ -428,6 +429,8 @@ class DbTokenStorage(TokenStorage):
     def __init__(self, profile: WorkIQOAuthProfile = PREVIEW_PROFILE) -> None:
         self._profile = profile
         self._client_info = oauth_clients.static_client(profile)
+        # The registered client this holder's tokens belong to (see set_tokens).
+        self._registered: str | None = None
 
     async def get_tokens(self) -> OAuthToken | None:
         async with SessionLocal() as session:
@@ -440,34 +443,24 @@ class DbTokenStorage(TokenStorage):
             return None
 
     async def set_tokens(self, tokens: OAuthToken) -> None:
-        encoded = tokens.model_dump_json()
         # The SDK calls this whenever it issues or refreshes tokens, so "now" is
         # the moment they became valid — stamp it so we can compute their real
-        # expiry later (``expires_in`` is relative to this instant). Store it
-        # JSON-encoded so it satisfies the all-JSON ``AppSetting.value`` contract
-        # the settings router relies on (a raw ISO string isn't valid JSON).
-        issued_at = json.dumps(datetime.now(UTC).isoformat())
+        # expiry later (``expires_in`` is relative to this instant).
+        issued_at = datetime.now(UTC).isoformat()
         # Best-effort: remember the account so we can pre-select it on re-auth.
         login_hint = _login_hint_from_access_token(tokens.access_token)
         previous = await self.get_tokens()
         async with SessionLocal() as session:
-            row = await session.get(AppSetting, self._profile.tokens_key)
-            if row is None:
-                session.add(AppSetting(key=self._profile.tokens_key, value=encoded))
-            else:
-                row.value = encoded
-            issued_row = await session.get(AppSetting, self._profile.issued_at_key)
-            if issued_row is None:
-                session.add(AppSetting(key=self._profile.issued_at_key, value=issued_at))
-            else:
-                issued_row.value = issued_at
+            await store_setting(session, self._profile.tokens_key, tokens.model_dump(mode="json"))
+            await store_setting(session, self._profile.issued_at_key, issued_at)
             if login_hint:
-                encoded_hint = json.dumps(login_hint)
-                hint_row = await session.get(AppSetting, self._profile.login_hint_key)
-                if hint_row is None:
-                    session.add(AppSetting(key=self._profile.login_hint_key, value=encoded_hint))
-                else:
-                    hint_row.value = encoded_hint
+                await store_setting(session, self._profile.login_hint_key, login_hint)
+            await session.flush()
+            if not await oauth_clients.still_registered(session, self._profile, self._registered):
+                # Issued to a client a sign-in has replaced since: never stored.
+                await session.rollback()
+                auth_trace.record(self._profile.server, "tokens of a replaced client discarded")
+                return
             await session.commit()
         # Whether Entra *rotated* the refresh token decides how long this
         # credential can survive unattended: a rotated token restarts its own
@@ -487,10 +480,15 @@ class DbTokenStorage(TokenStorage):
         )
 
     async def get_client_info(self) -> OAuthClientInformationFull | None:
-        return self._client_info or await oauth_clients.load_registration(self._profile)
+        if self._client_info:
+            return self._client_info
+        client = await oauth_clients.load_registration(self._profile)
+        self._registered = client.client_id if client else None
+        return client
 
     async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
         await oauth_clients.store_registration(self._profile, client_info)
+        self._registered = client_info.client_id
 
 
 async def clear_workiq_oauth_tokens(

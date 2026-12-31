@@ -115,6 +115,15 @@ class StoredTokenAdoption:
         self._trace("adopted the tokens another holder of this credential renewed")
         return True
 
+    async def _initialize(self) -> None:
+        await super()._initialize()  # type: ignore[misc]
+        if self._profile.registers_client and self._purpose != "background":
+            # A sign-in authorizes anew: a registration that no longer fits
+            # (redirect port, scopes) is replaced, not presented.
+            self.context.client_info = await oauth_clients.load_registration(
+                self._profile, for_new_grant=True
+            )
+
     def _may_renew(self) -> bool:
         """Whether this request may refresh: not loaded here yet, or expired."""
         return not (self._initialized and self.context.is_token_valid())

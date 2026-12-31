@@ -130,8 +130,8 @@ and renewal uses it again.
   token is renewed), Precursor drops it with its tokens and the next **Sign in**
   registers again.
 - The registration asks for the scopes you configured. Adding scopes it
-  doesn't cover, or changing the redirect port, registers again at the next
-  **Sign in**.
+  doesn't cover, clearing them, or changing the redirect port registers again
+  at the next **Sign in**; until then the current sign-in keeps renewing.
 - Entering a client ID later, changing the URL or the authorization server, or
   deleting the server forgets the registration with the sign-in.
 
