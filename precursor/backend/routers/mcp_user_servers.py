@@ -181,6 +181,8 @@ async def _create(payload: UserServerCreate, session: AsyncSession) -> dict[str,
     _validate_row(row)
     await _check_credential(session, row)
     session.add(row)
+    if row.oauth_client_secret:
+        await oauth_groups.share_secret(session, row)
     plan = await _commit_unique(session, row)
     await install_oauth(plan, skip=row.name)
     return await _status_of(session, row)
@@ -231,6 +233,8 @@ async def _update(
     changed = signed_in_as is not None and user_oauth.credential_changed(signed_in_as, edited)
     if changed and payload.oauth_client_secret is None:
         row.oauth_client_secret = None
+    if payload.oauth_client_secret is not None:
+        await oauth_groups.share_secret(session, row)
     plan = await _commit_unique(session, row)
 
     await retire_session(old_name)
@@ -257,6 +261,8 @@ async def delete_user_server(
 async def _delete(server_id: int, session: AsyncSession) -> None:
     row = await get_or_404(session, MCPServer, server_id, "MCP server not found")
     name = row.name
+    if row.oauth_client_secret:  # the others on its sign-in still renew with it
+        await oauth_groups.share_secret(session, row, only_missing=True)
     await oauth_groups.unlink_followers(session, server_id)
     await session.delete(row)
     plan = await sync_oauth(session)  # its sign-in goes, unless another server shares it

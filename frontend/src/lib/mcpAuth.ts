@@ -135,6 +135,14 @@ class McpAuthStore {
     this.emit();
   }
 
+  /** The notice an attempt started on: the same object, else ``server``'s family's. */
+  private locate(server: string, tracked: FamilyState | undefined): [string, FamilyState] | null {
+    for (const [key, state] of this.families) if (state === tracked) return [key, state];
+    const family = mcpAuthFamily(server);
+    const state = this.families.get(family);
+    return state ? [family, state] : null;
+  }
+
   /** File the notices again under their families, once the server list says. */
   rekey(): void {
     let moved = false;
@@ -143,7 +151,10 @@ class McpAuthStore {
       const family = mcpAuthFamily(state.notice.server);
       moved ||= family !== key;
       const other = next.get(family);
-      if (other) other.autoReauthTried ||= state.autoReauthTried;
+      if (other) {
+        other.autoReauthTried ||= state.autoReauthTried;
+        other.silentInFlight ||= state.silentInFlight;
+      }
       else next.set(family, state);
     }
     if (!moved) return;
@@ -195,7 +206,7 @@ class McpAuthStore {
     this.draining = true;
     try {
       for (let server = this.queue.shift(); server; server = this.queue.shift()) {
-        const family = mcpAuthFamily(server);
+        const tracked = this.families.get(mcpAuthFamily(server));
         let authenticated = false;
         try {
           authenticated = await autoReauthWorkiq(server);
@@ -203,12 +214,14 @@ class McpAuthStore {
           // A background attempt never surfaces an error; fall back to the banner.
           authenticated = false;
         }
-        const state = this.families.get(family);
+        // Found again even if ``rekey`` filed it under its family meanwhile.
+        const found = this.locate(server, tracked);
         // Cleared while we were away (dismissed, or resolved by another window).
-        if (!state) {
+        if (!found) {
           authLog(server, "hands-free result discarded — notice already cleared");
           continue;
         }
+        const [family, state] = found;
         state.silentInFlight = false;
         if (authenticated) {
           this.families.delete(family);

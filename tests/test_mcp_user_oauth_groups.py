@@ -268,6 +268,46 @@ async def test_a_new_secret_retires_every_session_of_the_group(
         client.delete(f"/api/mcp/servers/user/{server['id']}")
 
 
+def test_a_secret_holds_for_the_whole_sign_in(client: TestClient) -> None:
+    first = _create(client, oauth_client_secret="first-secret")
+    second = _create(client, oauth_client_id=first["oauth_client_id"])
+    assert user_oauth.profile_of(second["name"]).client_secret == "first-secret"  # type: ignore[union-attr]
+
+    # A rotation on any member is the group's, never shadowed by an old copy.
+    client.patch(f"/api/mcp/servers/user/{second['id']}", json={"oauth_client_secret": "rotated"})
+    for server in (first, second):
+        assert user_oauth.profile_of(server["name"]).client_secret == "rotated"  # type: ignore[union-attr]
+
+    # The member holding it goes: the others keep renewing with it.
+    third = _create(client, oauth_client_id=first["oauth_client_id"])
+    client.delete(f"/api/mcp/servers/user/{first['id']}")
+    client.delete(f"/api/mcp/servers/user/{second['id']}")
+    assert user_oauth.profile_of(third["name"]).client_secret == "rotated"  # type: ignore[union-attr]
+    client.delete(f"/api/mcp/servers/user/{third['id']}")
+
+
+async def test_startup_asks_again_for_scopes_a_stored_sign_in_lacks(
+    client: TestClient,
+) -> None:
+    from precursor.backend.services.mcp.client import get_mcp_client_manager
+    from precursor.backend.services.mcp.user_servers import hydrate_user_entries
+
+    first = _create(client, oauth_scopes="gmail.read")
+    token = {"access_token": "x", "token_type": "Bearer", "scope": "gmail.read"}
+    await _store(first["auth_family"], json.dumps(token))
+    async with SessionLocal() as session:  # scopes added, then a restart
+        row = await session.get(MCPServer, first["id"])
+        assert row is not None
+        row.oauth_scopes = "gmail.read drive.read"
+        await session.commit()
+
+    await hydrate_user_entries()
+
+    entry = get_mcp_client_manager().get(first["name"])
+    assert entry is not None and entry.state == "needs_auth"
+    client.delete(f"/api/mcp/servers/user/{first['id']}")
+
+
 async def test_the_auth_required_event_names_the_shared_sign_in(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

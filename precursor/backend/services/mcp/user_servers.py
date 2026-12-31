@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterable
 from typing import Any
 
 import httpx2
@@ -18,6 +19,7 @@ from precursor.backend.services.mcp.client import (
     get_mcp_client_manager,
 )
 from precursor.backend.services.mcp.entra_auth import build_auth
+from precursor.backend.services.mcp.oauth_profile import OAuthProfile
 
 logger = logging.getLogger(__name__)
 
@@ -120,12 +122,20 @@ async def install_oauth(
             if row.name in plan.rekeyed:
                 manager.clear_auth_required(row.name)
                 await manager.retire_worker(row.name)
-    grown = {profiles[name].tokens_key: profiles[name] for name in plan.grown if name in profiles}
-    for family, profile in grown.items():
+    await flag_missing_scopes(profiles, plan.grown, manager)
+
+
+async def flag_missing_scopes(
+    profiles: dict[str, OAuthProfile], names: Iterable[str], manager: MCPClientManager
+) -> None:
+    """Ask the sign-ins of ``names`` again where their stored token lacks scopes
+    their group asks for (the whole group: one sign-in covers it)."""
+    families = {profiles[name].tokens_key: profiles[name] for name in names if name in profiles}
+    for family, profile in families.items():
         granted = await oauth_groups.granted_scopes(profile)
         if granted is None or not set((profile.scopes or "").split()) - granted:
             continue
-        for name, member in profiles.items():  # the whole group: one sign-in covers it
+        for name, member in profiles.items():
             if member.tokens_key == family and manager.get(name) is not None:
                 manager.mark_auth_required(name)
 
@@ -140,7 +150,7 @@ async def hydrate_user_entries() -> None:
                 await session.commit()
         except Exception:  # never keep the servers from loading over it
             logger.warning("Could not reconcile the stored MCP sign-ins.", exc_info=True)
-        await oauth_groups.install()
+        profiles = await oauth_groups.install()
     async with SessionLocal() as session:
         rows = (await session.execute(select(MCPServer))).scalars().all()
     for row in rows:
@@ -148,6 +158,9 @@ async def hydrate_user_entries() -> None:
             apply_to_manager(row, manager)
         except ValueError as exc:
             logger.warning("Skipping user MCP server '%s': %s", row.name, exc)
+    # Scopes added before a restart, or tokens adopted from an earlier build,
+    # may not cover a group's scopes: ask for that sign-in again now.
+    await flag_missing_scopes(profiles, profiles, manager)
 
 
 def to_public_dict(row: MCPServer) -> dict[str, Any]:

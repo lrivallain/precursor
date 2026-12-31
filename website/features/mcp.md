@@ -160,7 +160,9 @@ The **Sign-in** choice of each OAuth server decides:
 - **Its own sign-in**: never shares, even with a server using the same client.
   Use it for a provider that issues a token for one server only.
 
-A server with no scopes of its own asks for the group's. When a server joins,
+A client secret entered on one server of an automatic group holds for the whole
+group, so a new one replaces the old for all of them. A server with no scopes of
+its own asks for the group's. When a server joins,
 or a member's scopes grow, beyond what the stored sign-in was granted, the
 group is asked to **Sign in** again (one prompt for all of them). A sign-in stays stored
 while a server uses it: deleting one server of the group keeps it for the

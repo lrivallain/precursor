@@ -92,6 +92,36 @@ async def check_target(session: AsyncSession, row: MCPServer) -> str | None:
     return None
 
 
+async def share_secret(
+    session: AsyncSession, row: MCPServer, *, only_missing: bool = False
+) -> None:
+    """Give ``row``'s client secret to the other servers on its automatic sign-in.
+
+    One sign-in, one client, one secret: a secret entered (or cleared) on one
+    member holds for the group, so a rotation is never shadowed by a sibling's
+    old copy. ``only_missing``: just to those without one, for a member about to
+    be deleted, so the others can still renew. Runs in the caller's transaction.
+    """
+    if not row.oauth_client_id or credential_target(row.oauth_credential) is not None:
+        return
+    await session.flush()
+    rows = (await session.execute(select(MCPServer))).scalars().all()
+    profiles = resolve(rows)
+    mine = profiles.get(row.name)
+    if mine is None:
+        return
+    for other in rows:
+        theirs = profiles.get(other.name)
+        if other.id == row.id or theirs is None or theirs.tokens_key != mine.tokens_key:
+            continue
+        if credential_target(other.oauth_credential) is not None:
+            continue  # a follower: its own client fields aren't used
+        if other.oauth_client_id == row.oauth_client_id and not (
+            only_missing and other.oauth_client_secret
+        ):
+            other.oauth_client_secret = row.oauth_client_secret
+
+
 async def unlink_followers(session: AsyncSession, server_id: int) -> None:
     """Point the servers sharing ``server_id``'s sign-in back at automatic.
 

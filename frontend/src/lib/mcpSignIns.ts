@@ -2,13 +2,25 @@ import { api } from "./api";
 import { VersionedStore, useStoreVersion } from "./externalStore";
 import type { MCPServerStatus } from "./types";
 
-/** A user server that signs in with OAuth: what "same sign-in as" can name. */
+/** A user server whose sign-in another can use: what "same sign-in as" can name. */
 export interface OAuthServerChoice {
   id: number;
   name: string;
 }
 
-type StatusFields = Pick<MCPServerStatus, "name" | "id" | "auth" | "auth_family">;
+type StatusFields = Pick<
+  MCPServerStatus,
+  "name" | "id" | "auth" | "auth_family" | "oauth_authorization_server" | "oauth_credential"
+>;
+
+/**
+ * Whether another server may use ``s``'s sign-in: it signs in with OAuth with its
+ * authorization server entered, and doesn't use another server's sign-in (the
+ * backend's ``oauth_groups.can_be_followed``).
+ */
+function canBeFollowed(s: StatusFields): boolean {
+  return s.auth === "oauth" && s.id != null && !!s.oauth_authorization_server && typeof s.oauth_credential !== "number";
+}
 
 /**
  * What the server list says about sign-ins: which servers share one (their
@@ -28,9 +40,7 @@ class McpSignInStore extends VersionedStore {
   /** Take in a server list (``GET /api/mcp/servers``). */
   learn(statuses: readonly StatusFields[]): void {
     for (const s of statuses) if (s.auth_family) this.families.set(s.name, s.auth_family);
-    this.choices = statuses
-      .filter((s) => s.auth === "oauth" && s.id != null)
-      .map((s) => ({ id: s.id as number, name: s.name }));
+    this.choices = statuses.filter(canBeFollowed).map((s) => ({ id: s.id as number, name: s.name }));
     this.notify();
   }
 
