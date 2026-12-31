@@ -265,20 +265,26 @@ class _Probed:
     keeps_session = False
     protocol_version = "2025-11-25"
 
-    def __init__(self, probe: BaseException | None, *, held: asyncio.Event | None = None) -> None:
-        self.probe = probe
+    def __init__(self, *probes: BaseException | None, held: asyncio.Event | None = None) -> None:
+        # One outcome per probe, the last one repeating; ``None`` offers 2026-07-28.
+        self.outcomes = list(probes)
         self.held = held
         self.probes = 0
 
     async def initialize(self) -> None:
         return None
 
+    def adopt(self, result: types.DiscoverResult) -> None:
+        return None
+
     async def send_discover(self, version: str) -> dict[str, Any]:
         self.probes += 1
         if self.held is not None:
             await self.held.wait()
-        assert self.probe is not None
-        raise self.probe
+        outcome = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
+        if outcome is not None:
+            raise outcome
+        return {"supportedVersions": ["2026-07-28"], "capabilities": {}}
 
 
 class _Entry:
@@ -327,6 +333,17 @@ async def test_a_learned_server_that_stops_answering_the_probe_is_asked_afresh()
     await negotiation.connect(session, _Entry())  # type: ignore[arg-type]
     assert negotiation.learned(*key) is None  # two: found out again on the next connect
     assert session.probes == 2
+
+
+async def test_an_answered_probe_ends_the_miss_streak() -> None:
+    key = (_Entry.name, _Entry.url)
+    negotiation._LEARNED[key] = "stateless"
+    timeout = MCPError(types.REQUEST_TIMEOUT, "timed out")
+    session = _Probed(timeout, None, timeout)
+    for _ in range(3):
+        await negotiation.connect(session, _Entry())  # type: ignore[arg-type]
+    # Miss, answer, miss: never two misses in a row, so the revision is kept.
+    assert negotiation.learned(*key) == "stateless"
 
 
 async def test_a_probe_in_flight_or_cancelled_tells_other_connects_nothing() -> None:

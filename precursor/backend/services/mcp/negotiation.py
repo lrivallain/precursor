@@ -127,6 +127,7 @@ async def connect(session: ClientSession, entry: MCPServerEntry) -> None:
     if known == "stateless":
         found = await _discover(session)
         if found:
+            _learn(entry, key, "stateless", session)  # answered: a miss streak ends here
             return
         if found is None:  # no answer: the handshake for now, the probe again next time
             if _missed(key):  # never answers now: the first-contact path finds out again
